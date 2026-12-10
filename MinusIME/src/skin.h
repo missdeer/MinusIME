@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cell_dictionary.h"
+
 #include <windows.h>
 
 #include <array>
@@ -28,7 +30,11 @@ enum class StatusButton
     Horizontal,
     Vertical,
     Settings,
-    Dictionaries
+    Dictionaries,
+    RimeDictionary,
+    QqDictionary,
+    SogouDictionary,
+    BaiduDictionary
 };
 inline constexpr UINT statusCommandFirst = 100;
 inline constexpr wchar_t skinCacheVersion[] = L"2";
@@ -48,6 +54,12 @@ struct SkinLine
     SkinText role;
 };
 
+struct BaseDictionaryMenu
+{
+    std::array<bool, static_cast<size_t>(BaseDictionarySource::Count)> available{};
+    BaseDictionarySource selected{};
+};
+
 void selectSkin(HWND window, const std::filesystem::path& root);
 
 class SkinWindows
@@ -60,7 +72,7 @@ class SkinWindows
     void showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal);
     void showStatus(HWND owner, std::wstring_view name, bool chinese, bool fullWidth, bool chinesePunctuation,
                     bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
-                    bool manageDictionaries = false);
+                    BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept = nullptr);
     void hideCandidates();
     void hideStatus();
 

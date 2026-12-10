@@ -131,6 +131,39 @@ void testQpyd(const std::filesystem::path& scratch, const std::filesystem::path&
     const auto pinyinDictionary = ime::Dictionary::load(pinyinMerged, pinyin);
     require(pinyinDictionary && contains(pinyinDictionary->decode("aba"), L"阿巴"),
             "decode a QPYD word using its Pinyin spelling");
+
+    using ime::BaseDictionarySource;
+    const auto tsv = scratch / L"alternate.txt";
+    const auto alternate = scratch / L"alternate.v1.dict";
+    std::ofstream(tsv) << "重启\tchong qi\t1\n";
+    require(ime::Dictionary::compile(tsv, alternate, pinyin, ime::Dictionary::SourceFormat::Tsv),
+            "compile an alternate base for switching");
+    const auto selection = scratch / L"selection" / pinyinBase.filename();
+    require(ime::selectBaseDictionary(alternate, selection, pinyin, BaseDictionarySource::Qq) &&
+                ime::selectedBaseDictionary(selection) == BaseDictionarySource::Qq &&
+                ime::listCellDictionaries(selection) == std::vector<std::wstring>{} &&
+                !ime::Dictionary::load(selection, pinyin),
+            "persist a selection without copying the base when no cells have been imported");
+    require(ime::selectedBaseDictionary(pinyinMerged) == BaseDictionarySource::Rime &&
+                ime::selectBaseDictionary(alternate, pinyinMerged, pinyin, BaseDictionarySource::Qq),
+            "switch the base of a legacy Rime merged dictionary");
+    const auto switched = ime::Dictionary::load(pinyinMerged, pinyin, pinyinDictionary);
+    require(switched && switched != pinyinDictionary && contains(switched->decode("chongqi"), L"重启") &&
+                contains(switched->decode("aba"), L"阿巴") &&
+                ime::selectedBaseDictionary(pinyinMerged) == BaseDictionarySource::Qq &&
+                ime::selectedBaseDictionary(merged) == BaseDictionarySource::Rime,
+            "load the changed base, preserve cells, and keep the schemes independent");
+    require(!ime::selectBaseDictionary(tsv, pinyinMerged, pinyin, BaseDictionarySource::Baidu) &&
+                ime::removeCellDictionary(pinyinBase, pinyinMerged, pinyin, source.filename().native()) ==
+                    CellDictionaryResult::Unavailable &&
+                ime::Dictionary::load(pinyinMerged, pinyin, switched) == switched &&
+                ime::selectedBaseDictionary(pinyinMerged) == BaseDictionarySource::Qq,
+            "preserve the selection and cached dictionary if a switch or stale cell edit fails");
+    require(ime::removeCellDictionary(alternate, pinyinMerged, pinyin, source.filename().native(),
+                                      BaseDictionarySource::Qq) == CellDictionaryResult::Saved &&
+                ime::selectedBaseDictionary(pinyinMerged) == BaseDictionarySource::Qq &&
+                ime::listCellDictionaries(pinyinMerged) == std::vector<std::wstring>{},
+            "preserve the selected base across later cell edits");
 }
 
 void testCellDictionaries(const std::filesystem::path& scratch, const std::filesystem::path& data)

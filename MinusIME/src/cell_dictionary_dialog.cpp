@@ -14,6 +14,7 @@ struct DialogState
     const std::filesystem::path& base;
     const std::filesystem::path& merged;
     const Profile& profile;
+    BaseDictionarySource selection;
     std::vector<std::wstring> names;
 };
 
@@ -98,14 +99,15 @@ try
     case IDC_CELL_IMPORT:
         if (const auto path = chooseSource(dialog); !path.empty())
         {
-            result = importCellDictionary(state.base, state.merged, state.profile.scheme, path);
+            result = importCellDictionary(state.base, state.merged, state.profile.scheme, path, state.selection);
             break;
         }
         return TRUE;
     case IDC_CELL_REMOVE:
         if (hasSelection)
         {
-            result = removeCellDictionary(state.base, state.merged, state.profile.scheme, state.names[selected]);
+            result = removeCellDictionary(state.base, state.merged, state.profile.scheme, state.names[selected],
+                                          state.selection);
             break;
         }
         return TRUE;
@@ -137,9 +139,9 @@ catch (...)
 } // namespace
 
 void showCellDictionaries(HWND owner, const std::filesystem::path& base, const std::filesystem::path& merged,
-                          const Profile& profile)
+                          const Profile& profile, BaseDictionarySource selection)
 {
-    DialogState state{base, merged, profile};
+    DialogState state{base, merged, profile, selection};
     DialogBoxParamW(module, MAKEINTRESOURCEW(IDD_CELL_DICTIONARIES), owner, manageDictionaries,
                     reinterpret_cast<LPARAM>(&state));
 }

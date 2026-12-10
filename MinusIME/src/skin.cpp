@@ -579,7 +579,7 @@ struct SkinWindows::State
     std::optional<Drag> drag;
     std::optional<POINT> statusPosition;
     bool horizontalCandidates{};
-    bool manageDictionaries{};
+    BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept {};
     void (*click)(void*, StatusButton, HWND){};
     void* context{};
 
@@ -732,10 +732,41 @@ struct SkinWindows::State
                 if (AppendMenuW(menu, MF_STRING, horizontal, L"候选窗口横版") &&
                     AppendMenuW(menu, MF_STRING, vertical, L"候选窗口竖版") &&
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) && AppendMenuW(menu, MF_STRING, settings, L"设置") &&
-                    (!state.manageDictionaries || AppendMenuW(menu, MF_STRING, dictionaries, L"词库管理…")))
+                    (!state.dictionaryMenu || AppendMenuW(menu, MF_STRING, dictionaries, L"词库管理…")))
                 {
                     CheckMenuRadioItem(menu, horizontal, vertical, state.horizontalCandidates ? horizontal : vertical,
                                        MF_BYCOMMAND);
+                    if (state.dictionaryMenu)
+                    {
+                        const auto sources = state.dictionaryMenu(state.context);
+                        if (std::ranges::any_of(sources.available,
+                                                [](bool available)
+                                                {
+                                                    return available;
+                                                }))
+                        {
+                            if (const HMENU submenu = CreatePopupMenu())
+                            {
+                                constexpr UINT first =
+                                    statusCommandFirst + static_cast<UINT>(StatusButton::RimeDictionary);
+                                constexpr std::array labels{L"Rime", L"QQ", L"搜狗", L"百度"};
+                                static_assert(labels.size() == sources.available.size());
+                                for (UINT i = 0; i < labels.size(); ++i)
+                                {
+                                    if (sources.available[i])
+                                    {
+                                        AppendMenuW(submenu, MF_STRING, first + i, labels[i]);
+                                    }
+                                }
+                                CheckMenuRadioItem(submenu, first, first + static_cast<UINT>(labels.size()) - 1,
+                                                   first + static_cast<UINT>(sources.selected), MF_BYCOMMAND);
+                                if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(submenu), L"基础码表"))
+                                {
+                                    DestroyMenu(submenu);
+                                }
+                            }
+                        }
+                    }
                     command =
                         TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, window, nullptr);
                 }
@@ -749,8 +780,8 @@ struct SkinWindows::State
         }
         case WM_COMMAND:
             if (key >= statusCommandFirst &&
-                key <= statusCommandFirst + static_cast<UINT>(state.manageDictionaries ? StatusButton::Dictionaries
-                                                                                       : StatusButton::Settings) &&
+                key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::BaiduDictionary
+                                                                                   : StatusButton::Settings) &&
                 state.click)
             {
                 state.click(state.context, static_cast<StatusButton>(key - statusCommandFirst), window);
@@ -941,7 +972,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
 
 void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, bool fullWidth, bool chinesePunctuation,
                              bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
-                             bool manageDictionaries)
+                             BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept)
 {
     if (!state_ || !state_->gdiplus || !owner || !state_->status.ensure(owner, true))
     {
@@ -955,7 +986,7 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
     state_->click = click;
     state_->context = context;
     state_->horizontalCandidates = horizontal;
-    state_->manageDictionaries = manageDictionaries;
+    state_->dictionaryMenu = dictionaryMenu;
     RECT anchor{};
     GetWindowRect(owner, &anchor);
     if (const auto& saved = state_->statusPosition)

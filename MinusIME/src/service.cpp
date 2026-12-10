@@ -86,9 +86,14 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
     return FAILED(hr) ? hr : result;
 }
 
-std::filesystem::path baseDictionaryPath(Scheme scheme, const std::filesystem::path& data)
+constexpr const wchar_t* baseNames[][static_cast<size_t>(BaseDictionarySource::Count)]{
+    {L"pinyin.v1.dict", L"qq_pinyin.v1.dict", L"sogou_pinyin.v1.dict", L"baidu_pinyin.v1.dict"},
+    {L"wubi.v1.dict", L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict"},
+};
+
+std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource source, const std::filesystem::path& data)
 {
-    const auto name = scheme == Scheme::Pinyin ? L"pinyin.v1.dict" : L"wubi.v1.dict";
+    const auto name = baseNames[static_cast<size_t>(scheme)][static_cast<size_t>(source)];
     if (data.parent_path().filename() == L"x86")
     {
         // Both DLLs in the dual-architecture package map the native package's files.
@@ -102,11 +107,12 @@ std::filesystem::path baseDictionaryPath(Scheme scheme, const std::filesystem::p
     return data / name;
 }
 
-std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& base,
+std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& data,
                                                 const std::filesystem::path& merged)
 {
     static std::mutex mutex;
-    static std::array<std::weak_ptr<const Dictionary>, 2> dictionaries;
+    static std::array<std::weak_ptr<const Dictionary>, static_cast<size_t>(BaseDictionarySource::Count)>
+        dictionaries[2];
     static std::array<std::weak_ptr<const Dictionary>, 2> mergedDictionaries;
     std::scoped_lock lock(mutex);
     const auto index = scheme == Scheme::Pinyin ? 0 : 1;
@@ -120,14 +126,21 @@ std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesy
             return result;
         }
     }
-    auto& entry = dictionaries[index];
-    auto result = entry.lock();
-    if (!result)
+    const auto source = merged.empty() ? BaseDictionarySource::Rime
+                                       : selectedBaseDictionary(merged).value_or(BaseDictionarySource::Rime);
+    const auto loadBase = [&](BaseDictionarySource selection)
     {
-        result = Dictionary::load(base, scheme);
-        entry = result;
-    }
-    return result;
+        auto& entry = dictionaries[index][static_cast<size_t>(selection)];
+        auto result = entry.lock();
+        if (!result)
+        {
+            result = Dictionary::load(baseDictionaryPath(scheme, selection, data), scheme);
+            entry = result;
+        }
+        return result;
+    };
+    auto result = loadBase(source);
+    return result || source == BaseDictionarySource::Rime ? result : loadBase(BaseDictionarySource::Rime);
 }
 
 struct LearningSession
@@ -387,14 +400,13 @@ class Service final : public ITfTextInputProcessorEx,
         }
         try
         {
-            const auto data = modulePath().parent_path() / L"data";
+            dataDirectory_ = modulePath().parent_path() / L"data";
             const auto local = userDirectory();
-            baseDictionary_ = baseDictionaryPath(profile_.scheme, data);
             if (!local.empty())
             {
-                mergedDictionary_ = local / L"dictionaries" / baseDictionary_.filename();
+                mergedDictionary_ = local / L"dictionaries" / baseNames[static_cast<size_t>(profile_.scheme)][0];
             }
-            dictionary_ = dictionaryFor(profile_.scheme, baseDictionary_, mergedDictionary_);
+            dictionary_ = dictionaryFor(profile_.scheme, dataDirectory_, mergedDictionary_);
             if (!dictionary_)
             {
                 return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
@@ -406,7 +418,7 @@ class Service final : public ITfTextInputProcessorEx,
                 skinDirectory_ = local / L"skins";
             }
             retryLearning();
-            learning_.emplace_back(data / L"association.txt", std::move(learning));
+            learning_.emplace_back(dataDirectory_ / L"association.txt", std::move(learning));
             reloadSettings();
             skin_.load(skinDirectory_);
             manager_ = manager;
@@ -1142,7 +1154,7 @@ class Service final : public ITfTextInputProcessorEx,
     {
         if (!mergedDictionary_.empty())
         {
-            dictionary_ = dictionaryFor(profile_.scheme, baseDictionary_, mergedDictionary_);
+            dictionary_ = dictionaryFor(profile_.scheme, dataDirectory_, mergedDictionary_);
         }
         if (!dictionary_ || learning_.empty())
         {
@@ -1418,7 +1430,8 @@ class Service final : public ITfTextInputProcessorEx,
                     {
                         skin_.load(skinDirectory_);
                         skin_.showStatus(owner, profile_.chinese, chinese_, fullWidth_, chinesePunctuation_,
-                                         horizontal_, statusClick, this, !mergedDictionary_.empty());
+                                         horizontal_, statusClick, this,
+                                         mergedDictionary_.empty() ? nullptr : dictionaryMenu);
                         return;
                     }
                 }
@@ -1428,6 +1441,27 @@ class Service final : public ITfTextInputProcessorEx,
         {
         }
         skin_.hideStatus();
+    }
+
+    static BaseDictionaryMenu dictionaryMenu(void* context) noexcept
+    try
+    {
+        const auto& service = *static_cast<Service*>(context);
+        BaseDictionaryMenu menu;
+        menu.selected = selectedBaseDictionary(service.mergedDictionary_).value_or(BaseDictionarySource::Rime);
+        for (size_t i = 0; i < menu.available.size(); ++i)
+        {
+            std::error_code error;
+            menu.available[i] = std::filesystem::is_regular_file(
+                baseDictionaryPath(service.profile_.scheme, static_cast<BaseDictionarySource>(i),
+                                   service.dataDirectory_),
+                error);
+        }
+        return menu;
+    }
+    catch (...)
+    {
+        return {};
     }
 
     static void statusClick(void* context, StatusButton button, HWND window) noexcept
@@ -1464,15 +1498,40 @@ class Service final : public ITfTextInputProcessorEx,
             case StatusButton::Dictionaries:
                 if (!service.showingSettings_ && !service.mergedDictionary_.empty())
                 {
+                    const auto source =
+                        selectedBaseDictionary(service.mergedDictionary_).value_or(BaseDictionarySource::Rime);
+                    const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
                     service.showingSettings_ = true;
                     service.boundary();
-                    showCellDictionaries(GetAncestor(window, GA_ROOTOWNER), service.baseDictionary_,
-                                         service.mergedDictionary_, service.profile_);
+                    showCellDictionaries(GetAncestor(window, GA_ROOTOWNER), base, service.mergedDictionary_,
+                                         service.profile_, source);
                     service.showingSettings_ = false;
                     if (service.manager_)
                     {
                         service.dictionary_ =
-                            dictionaryFor(service.profile_.scheme, service.baseDictionary_, service.mergedDictionary_);
+                            dictionaryFor(service.profile_.scheme, service.dataDirectory_, service.mergedDictionary_);
+                    }
+                }
+                break;
+            case StatusButton::RimeDictionary:
+            case StatusButton::QqDictionary:
+            case StatusButton::SogouDictionary:
+            case StatusButton::BaiduDictionary:
+                if (!service.showingSettings_ && !service.mergedDictionary_.empty())
+                {
+                    const auto source = static_cast<BaseDictionarySource>(
+                        static_cast<unsigned>(button) - static_cast<unsigned>(StatusButton::RimeDictionary));
+                    const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
+                    if (selectBaseDictionary(base, service.mergedDictionary_, service.profile_.scheme, source))
+                    {
+                        service.boundary();
+                        service.dictionary_ =
+                            dictionaryFor(service.profile_.scheme, service.dataDirectory_, service.mergedDictionary_);
+                    }
+                    else
+                    {
+                        MessageBoxW(GetAncestor(window, GA_ROOTOWNER), L"无法切换基础码表。请检查码表文件后重试。",
+                                    L"基础码表", MB_OK | MB_ICONERROR);
                     }
                 }
                 break;
@@ -1618,7 +1677,7 @@ class Service final : public ITfTextInputProcessorEx,
     bool selectingSkin_{};
     bool showingSettings_{};
     InputSettings settings_;
-    std::filesystem::path baseDictionary_;
+    std::filesystem::path dataDirectory_;
     std::filesystem::path mergedDictionary_;
     std::shared_ptr<const Dictionary> dictionary_;
     std::list<LearningSession> learning_;

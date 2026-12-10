@@ -23,6 +23,7 @@ constexpr uint32_t maxSourceSize = 64 * 1024 * 1024;
 constexpr uint32_t maxSourceBytes = 128 * 1024 * 1024;
 constexpr size_t maxEntries = 1'000'000;
 constexpr std::array sourceMagic{'M', 'I', 'M', 'E', 'C', 'E', 'L', '1'};
+constexpr std::array selectedSourceMagic{'M', 'I', 'M', 'E', 'C', 'E', 'L', '2'};
 
 struct InvalidData
 {
@@ -334,6 +335,12 @@ struct SourceFooter
     uint32_t byteCount;
 };
 
+struct SourceMetadata
+{
+    BaseDictionarySource selection{};
+    uint32_t byteCount{};
+};
+
 static_assert(sizeof(SourceFooter) == 12);
 
 Handle openFile(const std::filesystem::path& file, DWORD access, DWORD share, DWORD disposition)
@@ -361,34 +368,64 @@ void seekFile(HANDLE file, LONGLONG offset, DWORD origin)
     }
 }
 
-std::vector<Source> readSources(const std::filesystem::path& merged, bool includeBytes)
+Handle openSources(const std::filesystem::path& merged)
 {
-    const auto file = openFile(merged, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING);
+    auto file = openFile(merged, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING);
     if (!file)
     {
         const auto error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
         {
-            return {};
+            return file;
         }
         throw InvalidData{};
     }
+    return file;
+}
+
+SourceMetadata readMetadata(HANDLE file)
+{
     LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file.get(), &size) || size.QuadPart < sizeof(SourceFooter))
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < sizeof(SourceFooter))
     {
         throw InvalidData{};
     }
     SourceFooter footer;
-    seekFile(file.get(), -static_cast<LONGLONG>(sizeof(footer)), FILE_END);
-    readBytes(file.get(), &footer, sizeof(footer));
-    if (footer.magic != sourceMagic || footer.byteCount > maxSourceBytes ||
-        footer.byteCount > size.QuadPart - sizeof(footer))
+    seekFile(file, -static_cast<LONGLONG>(sizeof(footer)), FILE_END);
+    readBytes(file, &footer, sizeof(footer));
+    uint32_t selection = 0;
+    LONGLONG trailerSize = sizeof(footer);
+    if (footer.magic == selectedSourceMagic)
+    {
+        trailerSize += sizeof(selection);
+        seekFile(file, -trailerSize, FILE_END);
+        readBytes(file, &selection, sizeof(selection));
+    }
+    else if (footer.magic != sourceMagic)
     {
         throw InvalidData{};
     }
-    seekFile(file.get(), -static_cast<LONGLONG>(sizeof(footer)) - footer.byteCount, FILE_END);
+    if (selection >= static_cast<uint32_t>(BaseDictionarySource::Count) || footer.byteCount > maxSourceBytes ||
+        footer.byteCount > size.QuadPart - trailerSize)
+    {
+        throw InvalidData{};
+    }
+    seekFile(file, -trailerSize - footer.byteCount, FILE_END);
+    return {static_cast<BaseDictionarySource>(selection), footer.byteCount};
+}
+
+std::vector<Source> readSources(const std::filesystem::path& merged, bool includeBytes, BaseDictionarySource& selection)
+{
+    const auto file = openSources(merged);
+    if (!file)
+    {
+        selection = BaseDictionarySource::Rime;
+        return {};
+    }
+    const auto metadata = readMetadata(file.get());
+    selection = metadata.selection;
     std::vector<Source> sources;
-    auto remaining = footer.byteCount;
+    auto remaining = metadata.byteCount;
     while (remaining)
     {
         std::array<uint32_t, 2> lengths;
@@ -449,7 +486,7 @@ bool publish(const std::filesystem::path& temporary, const std::filesystem::path
 }
 
 bool rebuild(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
-             const std::vector<Source>& sources)
+             const std::vector<Source>& sources, BaseDictionarySource selection, bool selectionOnly = false)
 {
     Entries entries;
     uint32_t size = 0;
@@ -492,7 +529,14 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
         }
     } cleanup{temporary};
 
-    if (!Dictionary::merge(base, temporary, scheme, entries))
+    if (selectionOnly)
+    {
+        if (!Dictionary::load(base, scheme) || !std::ofstream(temporary, std::ios::binary | std::ios::trunc))
+        {
+            return false;
+        }
+    }
+    else if (!Dictionary::merge(base, temporary, scheme, entries))
     {
         return false;
     }
@@ -504,29 +548,50 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
         output.write(reinterpret_cast<const char*>(name.data()), name.size() * sizeof(wchar_t));
         output.write(bytes.data(), bytes.size());
     }
-    const SourceFooter footer{sourceMagic, size};
+    const bool hasSelection = selection != BaseDictionarySource::Rime;
+    if (hasSelection)
+    {
+        const auto sourceId = static_cast<uint32_t>(selection);
+        output.write(reinterpret_cast<const char*>(&sourceId), sizeof(sourceId));
+    }
+    const SourceFooter footer{hasSelection ? selectedSourceMagic : sourceMagic, size};
     output.write(reinterpret_cast<const char*>(&footer), sizeof(footer));
     output.close();
     return output && publish(temporary, merged);
 }
 
-CellDictionaryResult update(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
-                            std::wstring_view name, const std::filesystem::path* source)
+Handle lockDictionary(const std::filesystem::path& merged)
 {
+    Handle unavailable(nullptr, CloseHandle);
     if (merged.empty())
     {
-        return CellDictionaryResult::Unavailable;
+        return unavailable;
     }
     std::error_code error;
     std::filesystem::create_directories(merged.parent_path(), error);
+    if (error)
+    {
+        return unavailable;
+    }
     auto lockPath = merged;
     lockPath += L".lock";
-    const auto lock = openFile(lockPath, GENERIC_WRITE, 0, OPEN_ALWAYS);
-    if (error || !lock)
+    return openFile(lockPath, GENERIC_WRITE, 0, OPEN_ALWAYS);
+}
+
+CellDictionaryResult update(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
+                            std::wstring_view name, const std::filesystem::path* source, BaseDictionarySource selection)
+{
+    const auto lock = lockDictionary(merged);
+    if (!lock)
     {
         return CellDictionaryResult::Unavailable;
     }
-    auto sources = readSources(merged, true);
+    BaseDictionarySource active;
+    auto sources = readSources(merged, true, active);
+    if (active != selection)
+    {
+        return CellDictionaryResult::Unavailable;
+    }
     const auto found = std::ranges::find_if(
         sources,
         [name](const Source& item)
@@ -557,8 +622,8 @@ CellDictionaryResult update(const std::filesystem::path& base, const std::filesy
         }
         try
         {
-            return rebuild(base, merged, scheme, sources) ? CellDictionaryResult::Saved
-                                                          : CellDictionaryResult::Unavailable;
+            return rebuild(base, merged, scheme, sources, active) ? CellDictionaryResult::Saved
+                                                                  : CellDictionaryResult::Unavailable;
         }
         catch (const InvalidData&)
         {
@@ -570,7 +635,8 @@ CellDictionaryResult update(const std::filesystem::path& base, const std::filesy
         return CellDictionaryResult::Unavailable;
     }
     sources.erase(found);
-    return rebuild(base, merged, scheme, sources) ? CellDictionaryResult::Saved : CellDictionaryResult::Unavailable;
+    return rebuild(base, merged, scheme, sources, active) ? CellDictionaryResult::Saved
+                                                          : CellDictionaryResult::Unavailable;
 }
 
 } // namespace
@@ -579,7 +645,8 @@ std::optional<std::vector<std::wstring>> listCellDictionaries(const std::filesys
 try
 {
     std::vector<std::wstring> names;
-    for (auto& source : readSources(merged, false))
+    BaseDictionarySource selection;
+    for (auto& source : readSources(merged, false, selection))
     {
         names.push_back(std::move(source.name));
     }
@@ -590,11 +657,41 @@ catch (...)
     return std::nullopt;
 }
 
-CellDictionaryResult importCellDictionary(const std::filesystem::path& base, const std::filesystem::path& merged,
-                                          Scheme scheme, const std::filesystem::path& source)
+std::optional<BaseDictionarySource> selectedBaseDictionary(const std::filesystem::path& merged) noexcept
 try
 {
-    return update(base, merged, scheme, source.filename().native(), &source);
+    const auto file = openSources(merged);
+    return file ? readMetadata(file.get()).selection : BaseDictionarySource::Rime;
+}
+catch (...)
+{
+    return std::nullopt;
+}
+
+bool selectBaseDictionary(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
+                          BaseDictionarySource selection) noexcept
+try
+{
+    const auto lock = lockDictionary(merged);
+    if (!lock || selection >= BaseDictionarySource::Count)
+    {
+        return false;
+    }
+    BaseDictionarySource active;
+    const auto sources = readSources(merged, true, active);
+    return selection == active || rebuild(base, merged, scheme, sources, selection, sources.empty());
+}
+catch (...)
+{
+    return false;
+}
+
+CellDictionaryResult importCellDictionary(const std::filesystem::path& base, const std::filesystem::path& merged,
+                                          Scheme scheme, const std::filesystem::path& source,
+                                          BaseDictionarySource selection)
+try
+{
+    return update(base, merged, scheme, source.filename().native(), &source, selection);
 }
 catch (...)
 {
@@ -602,10 +699,10 @@ catch (...)
 }
 
 CellDictionaryResult removeCellDictionary(const std::filesystem::path& base, const std::filesystem::path& merged,
-                                          Scheme scheme, std::wstring_view name)
+                                          Scheme scheme, std::wstring_view name, BaseDictionarySource selection)
 try
 {
-    return update(base, merged, scheme, name, nullptr);
+    return update(base, merged, scheme, name, nullptr, selection);
 }
 catch (...)
 {

@@ -133,7 +133,11 @@ void checkNarrowStatus(const fs::path& root)
                     {
                         *static_cast<ime::StatusButton*>(context) = button;
                     },
-                    &clicked);
+                    &clicked,
+                    [](void*) noexcept -> ime::BaseDictionaryMenu
+                    {
+                        return {{true, false, false, true}, ime::BaseDictionarySource::Baidu};
+                    });
     const auto popup = FindWindowW(L"STATIC", L"MinusIME narrow status test  中  半  .,  皮");
     RECT client{};
     require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) && client.right >= 4,
@@ -151,16 +155,25 @@ void checkNarrowStatus(const fs::path& root)
                     if (message == WM_INITMENUPOPUP)
                     {
                         const auto menu = reinterpret_cast<HMENU>(key);
-                        wchar_t horizontal[32]{}, vertical[32]{}, settings[32]{};
+                        wchar_t horizontal[32]{}, vertical[32]{}, settings[32]{}, dictionary[32]{};
                         GetMenuStringW(menu, 0, horizontal, ARRAYSIZE(horizontal), MF_BYPOSITION);
                         GetMenuStringW(menu, 1, vertical, ARRAYSIZE(vertical), MF_BYPOSITION);
                         GetMenuStringW(menu, 3, settings, ARRAYSIZE(settings), MF_BYPOSITION);
+                        GetMenuStringW(menu, 5, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
+                        const auto submenu = GetSubMenu(menu, 5);
+                        MENUITEMINFOW selected{sizeof(selected)};
+                        selected.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID;
                         *reinterpret_cast<bool*>(data) =
-                            GetMenuItemCount(menu) == 4 && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                            GetMenuItemCount(menu) == 6 && std::wstring_view(horizontal) == L"候选窗口横版" &&
                             std::wstring_view(vertical) == L"候选窗口竖版" && std::wstring_view(settings) == L"设置" &&
                             GetMenuItemID(menu, 3) ==
                                 ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings) &&
-                            (GetMenuState(menu, 1, MF_BYPOSITION) & MF_CHECKED);
+                            (GetMenuState(menu, 1, MF_BYPOSITION) & MF_CHECKED) &&
+                            std::wstring_view(dictionary) == L"基础码表" && GetMenuItemCount(submenu) == 2 &&
+                            GetMenuItemInfoW(submenu, 1, TRUE, &selected) && (selected.fType & MFT_RADIOCHECK) &&
+                            (selected.fState & MFS_CHECKED) &&
+                            selected.wID ==
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::BaiduDictionary);
                         PostMessageW(window, WM_CANCELMODE, 0, 0);
                     }
                     if (message == WM_CANCELMODE)
@@ -172,7 +185,8 @@ void checkNarrowStatus(const fs::path& root)
                 2, reinterpret_cast<DWORD_PTR>(&layoutMenu)),
             "observe status context menu");
     SendMessageW(popup, WM_RBUTTONUP, 0, point);
-    require(layoutMenu && clicked == ime::StatusButton::Skin, "status menu includes checked layout and settings");
+    require(layoutMenu && clicked == ime::StatusButton::Skin,
+            "status menu lists and checks installed base dictionaries");
 }
 
 } // namespace
