@@ -1,5 +1,6 @@
 #include "cell_dictionary.h"
 #include "engine.h"
+#include "miniz.h"
 
 #include <windows.h>
 
@@ -256,6 +257,71 @@ void parseBaidu(std::span<const char> data, Entries& entries)
     }
 }
 
+void parseQpyd(std::span<const char> data, Entries& entries)
+{
+    constexpr size_t headerSize = 0x60;
+    if (data.size() < headerSize || field<uint32_t>(data, 0) != 0x7d1ea609 || field<uint32_t>(data, 4) != 1)
+    {
+        throw InvalidData{};
+    }
+    const auto offset = field<uint32_t>(data, 0x38);
+    const auto size = field<uint32_t>(data, 0x3c);
+    const auto rawSize = field<uint32_t>(data, 0x40);
+    const auto count = field<uint32_t>(data, 0x44);
+    if (offset < headerSize || offset > data.size() || !size || size != data.size() - offset || !rawSize ||
+        rawSize > maxSourceSize || !count || count > maxEntries - entries.size() || count > rawSize / 10)
+    {
+        throw InvalidData{};
+    }
+    std::vector<char> raw(rawSize);
+    auto inflated = static_cast<mz_ulong>(rawSize);
+    auto consumed = static_cast<mz_ulong>(size);
+    if (mz_uncompress2(reinterpret_cast<unsigned char*>(raw.data()), &inflated,
+                       reinterpret_cast<const unsigned char*>(data.data() + offset), &consumed) != MZ_OK ||
+        inflated != rawSize || consumed != size)
+    {
+        throw InvalidData{};
+    }
+
+    const auto pool = std::span<const char>(raw);
+    size_t nextRecord = count * 10;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto entry = pool.subspan(static_cast<size_t>(i) * 10, 10);
+        // Bytes 2..5 are an f32 weight that only ranks candidates; the lengths delimit the record.
+        const auto pinyinLength = static_cast<uint8_t>(entry[0]);
+        const auto wordLength = static_cast<uint8_t>(entry[1]);
+        const auto record = field<uint32_t>(entry, 6);
+        if (!pinyinLength || !wordLength || (wordLength & 1) || record != nextRecord ||
+            static_cast<size_t>(pinyinLength) + wordLength > raw.size() - nextRecord)
+        {
+            throw InvalidData{};
+        }
+        nextRecord += pinyinLength + wordLength;
+        std::string pinyin(pool.data() + record, pinyinLength);
+        for (auto& ch : pinyin)
+        {
+            if (ch == '\'')
+            {
+                ch = ' ';
+            }
+            else if (ch >= 'A' && ch <= 'Z')
+            {
+                ch = static_cast<char>(ch - 'A' + 'a');
+            }
+            else if (ch < 'a' || ch > 'z')
+            {
+                throw InvalidData{};
+            }
+        }
+        addEntry(entries, pinyin, Reader(pool.subspan(record + pinyinLength, wordLength)).text(wordLength));
+    }
+    if (nextRecord != pool.size())
+    {
+        throw InvalidData{};
+    }
+}
+
 struct Source
 {
     std::wstring name;
@@ -399,6 +465,10 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
         if (data.size() >= 4 && std::string_view(data.data(), 4) == "bipt")
         {
             parseBaidu(data, entries);
+        }
+        else if (data.size() >= 4 && field<uint32_t>(data, 0) == 0x7d1ea609)
+        {
+            parseQpyd(data, entries);
         }
         else
         {

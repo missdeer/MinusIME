@@ -48,9 +48,10 @@ std::filesystem::path chooseSource(HWND dialog)
         return {};
     }
     constexpr COMDLG_FILTERSPEC formats[]{
-        {L"细胞词库", L"*.scel;*.qcel;*.bdict"},
+        {L"细胞词库", L"*.scel;*.qcel;*.bdict;*.qpyd"},
         {L"搜狗 SCEL", L"*.scel"},
         {L"QQ QCEL", L"*.qcel"},
+        {L"QQ QPYD", L"*.qpyd"},
         {L"百度 BDICT", L"*.bdict"},
     };
     picker->SetFileTypes(ARRAYSIZE(formats), formats);

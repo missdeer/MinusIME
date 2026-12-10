@@ -1,9 +1,11 @@
 #include "engine.h"
 #include "cell_dictionary.h"
+#include "miniz.h"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -16,6 +18,98 @@ void require(bool condition, const char* reason) {
 
 bool contains(const std::vector<ime::Candidate>& candidates, std::wstring_view word) {
     return std::ranges::any_of(candidates, [word](const auto& entry) { return entry.text == word; });
+}
+
+void testQpyd(const std::filesystem::path& scratch, const std::filesystem::path& data)
+{
+    using ime::CellDictionaryResult;
+    constexpr size_t headerSize = 0x60;
+    constexpr size_t payloadOffset = 0x70;
+    const auto put = [](std::string& bytes, size_t offset, uint32_t value)
+    {
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    };
+    const auto makeQpyd = [&put](std::string_view raw)
+    {
+        const auto rawLength = static_cast<mz_ulong>(raw.size());
+        auto compressed = mz_compressBound(rawLength);
+        std::string file(payloadOffset + compressed, '\0');
+        require(mz_compress(reinterpret_cast<unsigned char*>(file.data() + payloadOffset), &compressed,
+                            reinterpret_cast<const unsigned char*>(raw.data()), rawLength) == MZ_OK,
+                "compress the QPYD sample");
+        file.resize(payloadOffset + compressed);
+        put(file, 0, 0x7d1ea609u);
+        put(file, 4, 1);
+        put(file, 0x38, payloadOffset);
+        put(file, 0x3c, compressed);
+        put(file, 0x40, rawLength);
+        put(file, 0x44, 2);
+        return file;
+    };
+    const auto write = [](const std::filesystem::path& path, std::string_view bytes)
+    {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "write the QPYD fixture");
+    };
+    std::string raw(38, '\0');
+    const uint8_t index[]{4, 4, 0, 0, 0, 0, 20, 0, 0, 0, 6, 4, 0, 0, 0, 0, 28, 0, 0, 0};
+    std::memcpy(raw.data(), index, sizeof(index));
+    std::memcpy(raw.data() + 20, "a'ba", 4);
+    std::memcpy(raw.data() + 24, L"阿巴", 4);
+    std::memcpy(raw.data() + 28, "ni'hao", 6);
+    std::memcpy(raw.data() + 34, L"你好", 4);
+    const auto file = makeQpyd(raw);
+    const auto source = scratch / L"sample.qpyd";
+    write(source, file);
+
+    const auto wubi = ime::Scheme::Wubi;
+    const auto base = data / L"wubi.v1.dict";
+    const auto merged = scratch / L"qpyd" / base.filename();
+    require(ime::importCellDictionary(base, merged, wubi, source) == CellDictionaryResult::Saved &&
+                ime::listCellDictionaries(merged) == std::vector<std::wstring>{L"sample.qpyd"},
+            "import the QPYD source into Wubi");
+    const auto imported = ime::Dictionary::load(merged, wubi);
+    require(imported && contains(imported->decode("bscn"), L"阿巴"), "generate a Wubi code for a QPYD word");
+
+    const auto reject = [&](std::string_view bytes, const char* reason)
+    {
+        const auto broken = scratch / L"broken.qpyd";
+        write(broken, bytes);
+        require(ime::importCellDictionary(base, merged, wubi, broken) == CellDictionaryResult::InvalidSource &&
+                    ime::Dictionary::load(merged, wubi, imported) == imported &&
+                    ime::listCellDictionaries(merged) == std::vector<std::wstring>{L"sample.qpyd"},
+                reason);
+    };
+    reject(std::string_view(file).substr(0, headerSize), "reject QPYD with its payload missing");
+    auto invalid = file;
+    put(invalid, 4, 2);
+    reject(invalid, "reject an unsupported QPYD version");
+    invalid = file + '\0';
+    reject(invalid, "reject bytes following the QPYD payload");
+    put(invalid, 0x3c, static_cast<uint32_t>(invalid.size() - payloadOffset));
+    reject(invalid, "reject bytes following the zlib stream within the QPYD payload");
+    reject(makeQpyd(raw + '\0'), "reject bytes following the last QPYD record");
+    raw.insert(28, 1, '\0');
+    put(raw, 16, 29);
+    reject(makeQpyd(raw), "reject a gap between QPYD records");
+
+    require(ime::removeCellDictionary(base, merged, wubi, source.filename().native()) == CellDictionaryResult::Saved,
+            "remove the QPYD source from Wubi");
+    const auto restored = ime::Dictionary::load(merged, wubi, imported);
+    require(restored && !contains(restored->decode("bscn"), L"阿巴") &&
+                ime::listCellDictionaries(merged) == std::vector<std::wstring>{},
+            "remove the generated Wubi phrase and forget the QPYD source");
+
+    const auto pinyin = ime::Scheme::Pinyin;
+    const auto pinyinBase = data / L"pinyin.v1.dict";
+    const auto pinyinMerged = merged.parent_path() / pinyinBase.filename();
+    require(ime::importCellDictionary(pinyinBase, pinyinMerged, pinyin, source) == CellDictionaryResult::Saved,
+            "import the QPYD source into Pinyin");
+    const auto pinyinDictionary = ime::Dictionary::load(pinyinMerged, pinyin);
+    require(pinyinDictionary && contains(pinyinDictionary->decode("aba"), L"阿巴"),
+            "decode a QPYD word using its Pinyin spelling");
 }
 
 void testCellDictionaries(const std::filesystem::path& scratch, const std::filesystem::path& data)
@@ -216,6 +310,7 @@ int wmain(int argc, wchar_t** argv) {
             }
         } files{db};
         testCellDictionaries(scratch, data);
+        testQpyd(scratch, data);
 
         const auto dictionaryFile = scratch / L"weights.yaml";
         std::ofstream(dictionaryFile) << "...\n坏\tq\t12suffix\n我\tq\t30\ttr\n你\tq\n好\tq\t\n"
