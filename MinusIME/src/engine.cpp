@@ -281,12 +281,13 @@ bool writeDictionary(std::vector<SourceEntry>& entries, const std::filesystem::p
 
 } // namespace
 
-bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme)
+bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme,
+                         SourceFormat format)
 {
     std::vector<SourceEntry> entries;
     std::ifstream input(source);
     std::string line;
-    bool started = false;
+    bool started = format != SourceFormat::Rime;
     while (std::getline(input, line))
     {
         if (!started)
@@ -308,6 +309,20 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
         uint64_t requiredLetters = 0;
         if (scheme == Scheme::Pinyin)
         {
+            if (format != SourceFormat::Rime)
+            {
+                for (size_t pos = code.find("ü"); pos != std::string::npos; pos = code.find("ü", pos + 1))
+                {
+                    code.replace(pos, sizeof("ü") - 1, "v");
+                }
+                for (char& ch : code)
+                {
+                    if (ch >= 'A' && ch <= 'Z')
+                    {
+                        ch = static_cast<char>(ch + ('a' - 'A'));
+                    }
+                }
+            }
             auto [joined, letters] = encodePinyin(code);
             code = std::move(joined);
             requiredLetters = letters;
@@ -337,6 +352,15 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
                 if (error != std::errc{} || parsed != end)
                 {
                     continue;
+                }
+                if (format == SourceFormat::PriorityTsv)
+                {
+                    constexpr unsigned priorityLevels = 1u << 11;
+                    if (weight >= priorityLevels)
+                    {
+                        continue;
+                    }
+                    weight = priorityLevels - weight;
                 }
             }
         }

@@ -20,6 +20,27 @@ bool contains(const std::vector<ime::Candidate>& candidates, std::wstring_view w
     return std::ranges::any_of(candidates, [word](const auto& entry) { return entry.text == word; });
 }
 
+void testExtractedDictionary(const std::filesystem::path& scratch)
+{
+    using ime::Dictionary;
+    using ime::Scheme;
+    const auto source = scratch / L"extracted.txt";
+    const auto output = scratch / L"extracted.v1.dict";
+    std::ofstream(source) << "# word\tcode\tpriority\n"
+                             "绿A\tlü A\t700\tword\n"
+                             "驴A\tlü A\t200\tword\n"
+                             "吕A\tlü A\t\tword\n"
+                             "绿1\tlü 1\t100\tword\n";
+    require(Dictionary::compile(source, output, Scheme::Pinyin, Dictionary::SourceFormat::PriorityTsv),
+            "compile an extracted TSV without a YAML header");
+    const auto dictionary = Dictionary::load(output, Scheme::Pinyin);
+    require(dictionary != nullptr, "load the compiled extracted dictionary");
+    const auto candidates = dictionary->decode("lva");
+    require(candidates.size() == 3 && candidates[0].text == L"驴A" && candidates[1].text == L"绿A" &&
+                candidates[2].text == L"吕A" && dictionary->decode("lv1").empty(),
+            "normalize pinyin, prefer smaller priority scores, and skip digit codes");
+}
+
 void testQpyd(const std::filesystem::path& scratch, const std::filesystem::path& data)
 {
     using ime::CellDictionaryResult;
@@ -311,6 +332,7 @@ int wmain(int argc, wchar_t** argv) {
         } files{db};
         testCellDictionaries(scratch, data);
         testQpyd(scratch, data);
+        testExtractedDictionary(scratch);
 
         const auto dictionaryFile = scratch / L"weights.yaml";
         std::ofstream(dictionaryFile) << "...\n坏\tq\t12suffix\n我\tq\t30\ttr\n你\tq\n好\tq\t\n"

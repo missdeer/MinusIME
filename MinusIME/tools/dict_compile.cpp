@@ -5,7 +5,7 @@
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc != 4)
+    if (argc != 4 && argc != 5)
     {
         return 2;
     }
@@ -14,7 +14,25 @@ int wmain(int argc, wchar_t** argv)
     {
         return 2;
     }
-    if (!ime::Dictionary::compile(argv[1], argv[2], scheme == L"pinyin" ? ime::Scheme::Pinyin : ime::Scheme::Wubi))
+    using ime::Dictionary;
+    auto format = Dictionary::SourceFormat::Rime;
+    if (argc == 5)
+    {
+        const std::wstring_view source = argv[4];
+        if (source == L"tsv")
+        {
+            format = Dictionary::SourceFormat::Tsv;
+        }
+        else if (source == L"priority-tsv")
+        {
+            format = Dictionary::SourceFormat::PriorityTsv;
+        }
+        else
+        {
+            return 2;
+        }
+    }
+    if (!Dictionary::compile(argv[1], argv[2], scheme == L"pinyin" ? ime::Scheme::Pinyin : ime::Scheme::Wubi, format))
     {
         std::fwprintf(stderr, L"Could not compile dictionary %ls\n", argv[1]);
         return 1;

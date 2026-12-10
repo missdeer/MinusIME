@@ -15,6 +15,8 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、data 码表、联想示例和码表许可证。
 
+构建会把 `../analysis/extracted` 中已有的 QQ、搜狗和百度拼音及五笔 86 基础码表编译成同名的 `*.v1.dict`，复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
+
 ## 安装和卸载
 
 在项目目录运行 `deploy.bat check` 检查构建产物，然后双击 `install.bat` 安装，或双击 `uninstall.bat` 卸载。安装和卸载会在需要时弹出 Windows 用户账户控制提示。

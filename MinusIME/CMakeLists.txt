@@ -34,19 +34,32 @@ add_executable(dict_compile tools/dict_compile.cpp)
 target_link_libraries(dict_compile PRIVATE ime_engine)
 
 set(dictionary_dir "${CMAKE_CURRENT_BINARY_DIR}/dictionaries")
-function(compile_dictionary scheme source)
-    set(input "${CMAKE_CURRENT_SOURCE_DIR}/data/${source}")
-    set(output "${dictionary_dir}/${scheme}.v1.dict")
+function(compile_dictionary name scheme input)
+    set(output "${dictionary_dir}/${name}.v1.dict")
     add_custom_command(OUTPUT "${output}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${dictionary_dir}"
-        COMMAND dict_compile "${input}" "${output}.tmp" "${scheme}"
+        COMMAND dict_compile "${input}" "${output}.tmp" "${scheme}" ${ARGN}
         COMMAND ${CMAKE_COMMAND} -E rename "${output}.tmp" "${output}"
         DEPENDS dict_compile "${input}"
         VERBATIM)
+    set(dictionaries ${dictionaries} "${output}" PARENT_SCOPE)
 endfunction()
-compile_dictionary(pinyin pinyin_simp.dict.yaml)
-compile_dictionary(wubi wubi86.dict.yaml)
-set(dictionaries "${dictionary_dir}/pinyin.v1.dict" "${dictionary_dir}/wubi.v1.dict")
+compile_dictionary(pinyin pinyin "${CMAKE_CURRENT_SOURCE_DIR}/data/pinyin_simp.dict.yaml")
+compile_dictionary(wubi wubi "${CMAKE_CURRENT_SOURCE_DIR}/data/wubi86.dict.yaml")
+
+function(compile_extracted_dictionary name scheme format)
+    file(GLOB input CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../analysis/extracted/${name}.txt")
+    if(input)
+        compile_dictionary("${name}" "${scheme}" "${input}" "${format}")
+        set(dictionaries ${dictionaries} PARENT_SCOPE)
+    endif()
+endfunction()
+compile_extracted_dictionary(qq_pinyin pinyin priority-tsv)
+compile_extracted_dictionary(sogou_pinyin pinyin priority-tsv)
+compile_extracted_dictionary(baidu_pinyin pinyin tsv)
+compile_extracted_dictionary(qq_wubi86 wubi tsv)
+compile_extracted_dictionary(sogou_wubi86 wubi tsv)
+compile_extracted_dictionary(baidu_wubi wubi tsv)
 
 add_custom_target(ime_data
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
