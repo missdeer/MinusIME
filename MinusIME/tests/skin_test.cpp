@@ -1,0 +1,276 @@
+#include "skin_convert.h"
+#include "skin.h"
+
+#include <commctrl.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+using Microsoft::WRL::ComPtr;
+namespace fs = std::filesystem;
+
+namespace {
+
+void require(bool valid, const char* reason) {
+    if (!valid) throw std::runtime_error(reason);
+}
+
+std::string selected(const fs::path& root) {
+    std::string id;
+    std::ifstream(root / L"active.txt") >> id;
+    return id;
+}
+
+size_t transparentPixels(const fs::path& file) {
+    ComPtr<IWICImagingFactory> wic;
+    require(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))),
+            "WIC");
+    ComPtr<IWICBitmapDecoder> decoder;
+    require(SUCCEEDED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ,
+                                                     WICDecodeMetadataCacheOnDemand, &decoder)),
+            "read converted PNG");
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICFormatConverter> converter;
+    UINT width = 0, height = 0;
+    require(SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&width, &height)) &&
+                SUCCEEDED(wic->CreateFormatConverter(&converter)) &&
+                SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone,
+                                                nullptr, 0, WICBitmapPaletteTypeCustom)),
+            "decode PNG pixels");
+    std::vector<BYTE> pixels(width * height * 4);
+    require(SUCCEEDED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data())),
+            "PNG pixels");
+    size_t count = 0;
+    for (size_t alpha = 3; alpha < pixels.size(); alpha += 4)
+        if (pixels[alpha] == 0) ++count;
+    return count;
+}
+
+void checkCandidateResize(const fs::path& source, const fs::path& root)
+{
+    require(ime::skin::importFile(source, root), "load stretchable candidate skin");
+    const auto manifest = root / selected(root) / L"skin.ini";
+    require(GetPrivateProfileIntW(L"horizontal", L"tile_x", 0, manifest.c_str()) == 1,
+            "SSF horizontal tiling is preserved");
+    require(GetPrivateProfileIntW(L"vertical", L"tile_y", 0, manifest.c_str()) == 1,
+            "SSF vertical tiling is preserved");
+
+    struct Host
+    {
+        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+        ~Host()
+        {
+            DestroyWindow(window);
+        }
+    } host;
+    require(host.window, "candidate resize host");
+
+    ime::SkinWindows skin;
+    skin.load(root);
+    using ime::SkinText;
+    const ime::SkinLine shortList[]{{L"nihao", SkinText::Code}, {L"1. 你好", SkinText::Selected}};
+    const ime::SkinLine longList[]{{L"nihao", SkinText::Code},
+                                   {L"1. 你好", SkinText::Selected},
+                                   {L"2. 这是一个较长的候选词", SkinText::Normal},
+                                   {L"3. 候选窗口应当在当前屏幕的可用范围内自动加宽", SkinText::Normal},
+                                   {L"4. 横版候选词超过一行的宽度时会自动换行", SkinText::Normal},
+                                   {L"5. 拉伸区域应当随内容一起扩展", SkinText::Normal},
+                                   {L"6. 六个候选词", SkinText::Normal},
+                                   {L"7. 联想候选", SkinText::Prediction}};
+    for (const bool horizontal : {true, false})
+    {
+        const RECT caret{20, 20, 22, 40};
+        skin.showCandidates(host.window, caret, shortList, horizontal);
+        const auto popup = FindWindowW(L"STATIC", L"nihao\r\n1. 你好");
+        RECT shortWindow{}, longWindow{}, restored{};
+        require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &shortWindow),
+                "short candidate window");
+        skin.showCandidates(host.window, caret, longList, horizontal);
+        require(GetClientRect(popup, &longWindow) && longWindow.right > shortWindow.right &&
+                    longWindow.bottom > shortWindow.bottom,
+                "candidate window grows to fit a longer list");
+        skin.showCandidates(host.window, caret, shortList, horizontal);
+        require(GetClientRect(popup, &restored) && EqualRect(&shortWindow, &restored),
+                "candidate window contracts as the list shrinks");
+    }
+}
+
+void checkNarrowStatus(const fs::path& root)
+{
+    constexpr auto id = "11111111111111111111111111111111";
+    const auto folder = root / id;
+    fs::create_directory(folder);
+    std::ofstream(root / L"active.txt", std::ios::binary) << id;
+    std::ofstream(folder / L"skin.ini") << "[skin]\nversion=2\n";
+    // An opaque 1 by 2048 PNG.
+    constexpr unsigned char png[]{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+                                  0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00, 0x08, 0x06, 0x00, 0x00,
+                                  0x00, 0xe7, 0xa6, 0x59, 0x4b, 0x00, 0x00, 0x00, 0x29, 0x49, 0x44, 0x41, 0x54, 0x78,
+                                  0xda, 0xed, 0xc4, 0x41, 0x0d, 0x00, 0x00, 0x0c, 0x03, 0xa1, 0xf3, 0x6f, 0x7a, 0xd3,
+                                  0xd1, 0x04, 0x1e, 0x54, 0x5d, 0x92, 0x24, 0x49, 0x92, 0x24, 0x49, 0x92, 0x24, 0x49,
+                                  0x92, 0x24, 0x49, 0x92, 0x24, 0x69, 0xa9, 0x07, 0x8a, 0x73, 0xf8, 0x6a, 0x5d, 0xac,
+                                  0x16, 0x40, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+    std::ofstream(folder / L"status.png", std::ios::binary).write(reinterpret_cast<const char*>(png), sizeof(png));
+    require(transparentPixels(folder / L"status.png") == 0, "narrow status fixture decodes");
+
+    struct Host
+    {
+        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+        ~Host()
+        {
+            DestroyWindow(window);
+        }
+    } host;
+    require(host.window, "narrow status host");
+    ime::SkinWindows skin;
+    skin.load(root);
+    auto clicked = ime::StatusButton::Language;
+    skin.showStatus(host.window, L"MinusIME narrow status test", true, false, false, false,
+                    [](void* context, ime::StatusButton button, HWND)
+                    {
+                        *static_cast<ime::StatusButton*>(context) = button;
+                    },
+                    &clicked);
+    const auto popup = FindWindowW(L"STATIC", L"MinusIME narrow status test  中  半  .,  皮");
+    RECT client{};
+    require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) && client.right >= 4,
+            "narrow status image falls back to a usable popup");
+    const auto point = MAKELPARAM(client.right - 2, client.bottom / 2);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, point);
+    SendMessageW(popup, WM_LBUTTONUP, 0, point);
+    require(clicked == ime::StatusButton::Skin, "last status button stays clickable");
+
+    bool layoutMenu = false;
+    require(SetWindowSubclass(
+                popup,
+                [](HWND window, UINT message, WPARAM key, LPARAM position, UINT_PTR, DWORD_PTR data) -> LRESULT
+                {
+                    if (message == WM_INITMENUPOPUP)
+                    {
+                        const auto menu = reinterpret_cast<HMENU>(key);
+                        wchar_t horizontal[32]{}, vertical[32]{}, settings[32]{};
+                        GetMenuStringW(menu, 0, horizontal, ARRAYSIZE(horizontal), MF_BYPOSITION);
+                        GetMenuStringW(menu, 1, vertical, ARRAYSIZE(vertical), MF_BYPOSITION);
+                        GetMenuStringW(menu, 3, settings, ARRAYSIZE(settings), MF_BYPOSITION);
+                        *reinterpret_cast<bool*>(data) =
+                            GetMenuItemCount(menu) == 4 && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                            std::wstring_view(vertical) == L"候选窗口竖版" && std::wstring_view(settings) == L"设置" &&
+                            GetMenuItemID(menu, 3) ==
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings) &&
+                            (GetMenuState(menu, 1, MF_BYPOSITION) & MF_CHECKED);
+                        PostMessageW(window, WM_CANCELMODE, 0, 0);
+                    }
+                    if (message == WM_CANCELMODE)
+                    {
+                        EndMenu();
+                    }
+                    return DefSubclassProc(window, message, key, position);
+                },
+                2, reinterpret_cast<DWORD_PTR>(&layoutMenu)),
+            "observe status context menu");
+    SendMessageW(popup, WM_RBUTTONUP, 0, point);
+    require(layoutMenu && clicked == ime::StatusButton::Skin, "status menu includes checked layout and settings");
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 2 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
+    struct Apartment {
+        ~Apartment() { CoUninitialize(); }
+    } apartment;
+    try {
+        const auto root = fs::temp_directory_path() / (L"MinusIME-skin-" + std::to_wstring(GetCurrentProcessId()));
+        require(fs::create_directory(root), "temporary skin directory");
+        struct Cleanup {
+            const fs::path& root;
+            ~Cleanup() {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+        } cleanup{root};
+        size_t imported = 0;
+        for (const auto& sample : fs::directory_iterator(argv[1])) {
+            const auto path = sample.path();
+            const auto extension = path.extension();
+            if (extension != L".ssf" && extension != L".qpys" && extension != L".bps") continue;
+            if (!ime::skin::importFile(path, root)) {
+                std::wcerr << path.filename().native() << L'\n';
+                throw std::runtime_error("native import failed");
+            }
+            ++imported;
+            const auto active = root / selected(root);
+            require(fs::exists(active / L"skin.ini"), "skin manifest");
+            for (const auto name : {L"horizontal.png", L"vertical.png", L"status.png"})
+                require(fs::exists(active / name), "all sample windows converted");
+            if (path.stem() == L"维尼熊") {
+                require(transparentPixels(active / L"horizontal.png") == 11286, "horizontal BMP color key");
+                require(transparentPixels(active / L"vertical.png") == 0, "disabled vertical color key");
+                require(transparentPixels(active / L"status-zh.png") == 0, "SSF button BMP is imported");
+            }
+            if (extension == L".qpys")
+            {
+                require(fs::exists(active / L"status-zh.png") && fs::exists(active / L"status-en-punctuation.png"),
+                        "QQ status sprite frames are imported");
+                require(fs::exists(active / L"horizontal-overlay1.png") &&
+                            fs::exists(active / L"vertical-overlay0.png"),
+                        "QQ candidate artwork is imported in both layouts");
+                const auto manifest = active / L"skin.ini";
+                require(GetPrivateProfileIntW(L"horizontal", L"compact", 0, manifest.c_str()) == 1 &&
+                            GetPrivateProfileIntW(L"vertical", L"compact", 0, manifest.c_str()) == 1,
+                        "QQ candidates fit the text and artwork");
+                wchar_t horizontalSlice[32]{}, verticalSlice[32]{};
+                GetPrivateProfileStringW(L"horizontal", L"slice", L"", horizontalSlice, ARRAYSIZE(horizontalSlice),
+                                         manifest.c_str());
+                GetPrivateProfileStringW(L"vertical", L"slice", L"", verticalSlice, ARRAYSIZE(verticalSlice),
+                                         manifest.c_str());
+                require(std::wstring_view(horizontalSlice) != verticalSlice, "QQ layouts keep their own background");
+                if (path.stem() == L"1041976275")
+                {
+                    require(fs::exists(active / L"status-overlay0.png"), "QQ status illustration is imported");
+                }
+            }
+            if (extension == L".bps" || path.stem() == L"像素青苹果喵")
+            {
+                for (const auto& states : ime::statusButtonImages)
+                {
+                    for (const auto filename : states)
+                    {
+                        require(!filename || fs::exists(active / filename), "all status icon variants are imported");
+                    }
+                }
+            }
+        }
+        require(imported >= 8, "vendor fixtures");
+        const auto illustrated = fs::path(argv[1]).parent_path() / L"喵喵很坚强.ssf";
+        if (fs::exists(illustrated)) {
+            require(ime::skin::importFile(illustrated, root), "illustrated SSF");
+            const auto manifest = root / selected(root) / L"skin.ini";
+            wchar_t value[64]{};
+            GetPrivateProfileStringW(L"horizontal", L"margin", L"", value, ARRAYSIZE(value), manifest.c_str());
+            require(std::wstring_view(value) == L"57,88,160,7", "SSF candidate left and right margins");
+            GetPrivateProfileStringW(L"vertical", L"code_margin", L"", value, ARRAYSIZE(value), manifest.c_str());
+            require(std::wstring_view(value) == L"26,17,30,7", "independent SSF code margins");
+            GetPrivateProfileStringW(L"horizontal", L"candidate_gap", L"", value, ARRAYSIZE(value), manifest.c_str());
+            require(std::wstring_view(value) == L"18", "space between the code and candidate rows");
+            GetPrivateProfileStringW(L"status", L"button_language", L"", value, ARRAYSIZE(value), manifest.c_str());
+            require(std::wstring_view(value) == L"112,61,20,20", "language button keeps its source position");
+            GetPrivateProfileStringW(L"status", L"button_skin", L"", value, ARRAYSIZE(value), manifest.c_str());
+            require(std::wstring_view(value) == L"112,87,20,20", "skin button keeps its source position");
+        }
+        const auto active = selected(root);
+        require(!ime::skin::importFile(root / active / L"skin.ini", root) && selected(root) == active,
+                "skin cache cannot be imported");
+        const auto broken = root / L"broken.ssf";
+        std::ofstream(broken) << "invalid";
+        require(!ime::skin::importFile(broken, root) && selected(root) == active, "preserve active skin on error");
+        checkCandidateResize(fs::path(argv[1]) / L"星语糯糯.ssf", root);
+        checkNarrowStatus(root);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

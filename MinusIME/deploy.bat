@@ -1,0 +1,88 @@
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+
+set "action=%~1"
+if not defined action set "action=install"
+if not "%~2"=="" goto usage
+if /i "%action%"=="install" goto prepare
+if /i "%action%"=="uninstall" goto prepare
+if /i "%action%"=="check" goto prepare
+
+:usage
+echo Usage: deploy.bat [install^|uninstall^|check]
+echo Run install and uninstall from an Administrator terminal.
+exit /b 2
+
+:prepare
+set "output=%~dp0out"
+set "wowReg="
+set "native=%PROCESSOR_ARCHITECTURE%"
+if defined PROCESSOR_ARCHITEW6432 set "native=%PROCESSOR_ARCHITEW6432%"
+set "nativeReg=%SystemRoot%\System32\regsvr32.exe"
+if exist "%SystemRoot%\Sysnative\regsvr32.exe" set "nativeReg=%SystemRoot%\Sysnative\regsvr32.exe"
+
+if /i "%native%"=="x86" (
+    set "arch=x86"
+    goto preflight
+)
+if /i "%native%"=="AMD64" (
+    set "arch=x64"
+    if exist "%output%\x86\MinusIME.dll" set "wowReg=%SystemRoot%\SysWOW64\regsvr32.exe"
+    goto preflight
+)
+echo Unsupported Windows architecture: %native%
+exit /b 1
+
+:preflight
+call :check "%arch%" "%nativeReg%"
+if errorlevel 1 exit /b 1
+if defined wowReg (
+    call :check x86 "%wowReg%"
+    if errorlevel 1 exit /b 1
+)
+if /i "%action%"=="check" exit /b 0
+
+set "flag="
+if /i "%action%"=="uninstall" set "flag=/u"
+set "failed="
+if defined wowReg (
+    call :run x86 "%wowReg%"
+    if errorlevel 1 set "failed=1"
+)
+if defined failed if /i "%action%"=="install" exit /b 1
+call :run "%arch%" "%nativeReg%"
+if errorlevel 1 set "failed=1"
+if defined failed exit /b 1
+if /i "%action%"=="install" echo Reopen the test application and press Win+Space to select the input method.
+exit /b 0
+
+:check
+if not exist "%~2" (
+    echo Missing "%~2"
+    exit /b 1
+)
+if not exist "%output%\%~1\MinusIME.dll" (
+    echo Missing "%output%\%~1\MinusIME.dll"
+    exit /b 1
+)
+if /i not "%action%"=="uninstall" (
+    for %%F in (data\pinyin.v1.dict data\wubi.v1.dict) do (
+        if not exist "%output%\%arch%\%%F" (
+            echo Missing "%output%\%arch%\%%F"
+            exit /b 1
+        )
+    )
+)
+echo Found %~1 package at "%output%\%~1".
+exit /b 0
+
+:run
+"%~2" /s %flag% "%output%\%~1\MinusIME.dll"
+set "result=%errorlevel%"
+if not "%result%"=="0" (
+    echo %action% failed for %~1 with regsvr32 exit code %result%.
+    echo Run deploy.bat from an Administrator terminal.
+    exit /b 1
+)
+echo %action% succeeded for %~1.
+exit /b 0

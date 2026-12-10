@@ -1,0 +1,79 @@
+cmake_minimum_required(VERSION 3.26)
+project(MinusIME VERSION 0.1.0 LANGUAGES C CXX)
+
+if(NOT WIN32 OR NOT MSVC)
+    message(FATAL_ERROR "MinusIME requires Windows and the MSVC toolchain with the Windows SDK.")
+endif()
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+add_compile_options(/utf-8 $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
+add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+
+add_library(ime_engine STATIC src/engine.cpp)
+target_include_directories(ime_engine PUBLIC src)
+target_link_libraries(ime_engine PRIVATE winsqlite3)
+
+enable_language(RC)
+add_library(MinusIME SHARED src/server.cpp src/service.cpp src/settings.cpp src/settings.rc
+    src/skin.cpp src/skin_import.cpp src/MinusIME.def)
+add_library(miniz STATIC third_party/miniz/miniz.c)
+target_include_directories(miniz PUBLIC third_party/miniz)
+target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+
+add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp)
+target_include_directories(ime_skin PUBLIC src)
+target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32)
+target_link_libraries(MinusIME PRIVATE ime_engine ime_skin ole32 oleaut32 uuid advapi32 user32 gdi32 shell32 gdiplus comctl32)
+add_executable(dict_compile tools/dict_compile.cpp)
+target_link_libraries(dict_compile PRIVATE ime_engine)
+
+set(dictionary_dir "${CMAKE_CURRENT_BINARY_DIR}/dictionaries")
+function(compile_dictionary scheme source)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/data/${source}")
+    set(output "${dictionary_dir}/${scheme}.v1.dict")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${dictionary_dir}"
+        COMMAND dict_compile "${input}" "${output}.tmp" "${scheme}"
+        COMMAND ${CMAKE_COMMAND} -E rename "${output}.tmp" "${output}"
+        DEPENDS dict_compile "${input}"
+        VERBATIM)
+endfunction()
+compile_dictionary(pinyin pinyin_simp.dict.yaml)
+compile_dictionary(wubi wubi86.dict.yaml)
+set(dictionaries "${dictionary_dir}/pinyin.v1.dict" "${dictionary_dir}/wubi.v1.dict")
+
+add_custom_target(ime_data
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:MinusIME>/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${dictionaries} "$<TARGET_FILE_DIR:MinusIME>/data"
+    DEPENDS ${dictionaries}
+    VERBATIM)
+add_dependencies(MinusIME ime_data)
+install(TARGETS MinusIME RUNTIME DESTINATION .)
+install(DIRECTORY data/ DESTINATION data)
+install(FILES ${dictionaries} DESTINATION data)
+install(FILES third_party/miniz/LICENSE DESTINATION . RENAME miniz-LICENSE)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(engine_test tests/engine_test.cpp)
+    target_link_libraries(engine_test PRIVATE ime_engine)
+    add_dependencies(engine_test ime_data)
+    add_test(NAME engine COMMAND engine_test "$<TARGET_FILE_DIR:MinusIME>/data")
+    add_executable(tsf_test tests/tsf_test.cpp)
+    target_include_directories(tsf_test PRIVATE src)
+    target_link_libraries(tsf_test PRIVATE ole32 uuid user32 advapi32)
+    add_dependencies(tsf_test MinusIME)
+    add_test(NAME tsf COMMAND tsf_test "$<TARGET_FILE:MinusIME>")
+    if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../input-method-skins")
+        add_executable(skin_test tests/skin_test.cpp src/skin.cpp)
+        target_link_libraries(skin_test PRIVATE ime_skin ole32 windowscodecs user32 gdi32 gdiplus comctl32)
+        add_test(NAME skin COMMAND skin_test "${CMAKE_CURRENT_SOURCE_DIR}/../input-method-skins")
+    endif()
+endif()

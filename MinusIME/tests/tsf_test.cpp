@@ -1,0 +1,596 @@
+#include "server.h"
+#include "settings_ids.h"
+#include "skin.h"
+
+#include <textstor.h>
+
+#include <algorithm>
+#include <bit>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+void check(HRESULT hr, const char* operation) {
+    if (FAILED(hr)) {
+        std::cerr << operation << " returned 0x" << std::hex << hr << '\n';
+        throw std::runtime_error(operation);
+    }
+}
+
+void require(bool condition, const char* operation) {
+    if (!condition) throw std::runtime_error(operation);
+}
+
+class TextStore final : public ITextStoreACP {
+  public:
+    explicit TextStore(HWND window) : window_(window) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** result) override {
+        *result = nullptr;
+        if (id != IID_IUnknown && id != __uuidof(ITextStoreACP)) return E_NOINTERFACE;
+        *result = static_cast<ITextStoreACP*>(this);
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+
+    HRESULT STDMETHODCALLTYPE AdviseSink(REFIID id, IUnknown* unknown, DWORD) override {
+        if (id != __uuidof(ITextStoreACPSink)) return E_INVALIDARG;
+        return unknown->QueryInterface(IID_PPV_ARGS(&sink_));
+    }
+    HRESULT STDMETHODCALLTYPE UnadviseSink(IUnknown*) override {
+        sink_.Reset();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE RequestLock(DWORD flags, HRESULT* result) override {
+        *result = sink_->OnLockGranted(flags);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetStatus(TS_STATUS* status) override {
+        *status = {0, TS_SS_NOHIDDENTEXT};
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE QueryInsert(LONG start, LONG, ULONG count, LONG* first, LONG* last) override {
+        *first = start;
+        *last = start + static_cast<LONG>(count);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSelection(ULONG, ULONG count, TS_SELECTION_ACP* selected, ULONG* fetched) override {
+        *fetched = count ? 1 : 0;
+        if (count) *selected = selection_;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetSelection(ULONG count, const TS_SELECTION_ACP* selected) override {
+        if (count != 1) return E_INVALIDARG;
+        selection_ = *selected;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetText(LONG start, LONG end, WCHAR* buffer, ULONG capacity, ULONG* copied,
+                                      TS_RUNINFO* runs, ULONG runCapacity, ULONG* runCount, LONG* next) override {
+        if (end < 0) end = static_cast<LONG>(text.size());
+        const ULONG count = static_cast<ULONG>(end - start);
+        *copied = std::min(count, capacity);
+        *runCount = runCapacity && count ? 1 : 0;
+        if (*copied) text.copy(buffer, *copied, start);
+        if (*runCount) runs[0] = {capacity ? *copied : count, TS_RT_PLAIN};
+        *next = start + static_cast<LONG>(capacity ? *copied : count);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetText(DWORD, LONG start, LONG end, const WCHAR* input, ULONG count,
+                                      TS_TEXTCHANGE* change) override {
+        if (rejectWrites)
+        {
+            return E_FAIL;
+        }
+        if (start < 0 || end < start || static_cast<size_t>(end) > text.size()) return TS_E_INVALIDPOS;
+        text.replace(start, end - start, input, count);
+        const LONG newEnd = start + static_cast<LONG>(count);
+        const auto adjust = [=](LONG position)
+        {
+            return position >= end ? position - end + newEnd : std::min(position, newEnd);
+        };
+        selection_.acpStart = adjust(selection_.acpStart);
+        selection_.acpEnd = adjust(selection_.acpEnd);
+        if (change)
+        {
+            *change = {start, end, newEnd};
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE InsertTextAtSelection(DWORD flags, const WCHAR* input, ULONG count, LONG* start,
+                                                    LONG* end, TS_TEXTCHANGE* change) override
+    {
+        const LONG first = selection_.acpStart;
+        const LONG last = selection_.acpEnd;
+        if (start)
+        {
+            *start = first;
+        }
+        if (end)
+        {
+            *end = first + static_cast<LONG>(count);
+        }
+        if (flags & TS_IAS_QUERYONLY)
+        {
+            return S_OK;
+        }
+        return SetText(0, first, last, input, count, change);
+    }
+    HRESULT STDMETHODCALLTYPE GetEndACP(LONG* end) override {
+        *end = static_cast<LONG>(text.size());
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetActiveView(TsViewCookie* view) override {
+        *view = 1;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetTextExt(TsViewCookie, LONG, LONG, RECT* rect, BOOL* clipped) override {
+        *rect = {50, 50, 51, 70};
+        *clipped = FALSE;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetScreenExt(TsViewCookie, RECT* rect) override {
+        *rect = {0, 0, 400, 300};
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetWnd(TsViewCookie, HWND* window) override {
+        *window = window_;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetFormattedText(LONG, LONG, IDataObject**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetEmbedded(LONG, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE QueryInsertEmbedded(const GUID*, const FORMATETC*, BOOL* supported) override {
+        *supported = FALSE;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE InsertEmbedded(DWORD, LONG, LONG, IDataObject*, TS_TEXTCHANGE*) override {
+        return E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE InsertEmbeddedAtSelection(DWORD, IDataObject*, LONG*, LONG*, TS_TEXTCHANGE*) override {
+        return E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE GetACPFromPoint(TsViewCookie, const POINT*, DWORD, LONG*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE RequestSupportedAttrs(DWORD, ULONG, const TS_ATTRID*) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE RequestAttrsAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE RequestAttrsTransitioningAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE FindNextAttrTransition(LONG, LONG halt, ULONG, const TS_ATTRID*, DWORD, LONG* next,
+                                                     BOOL* found, LONG* offset) override {
+        *next = halt;
+        *found = FALSE;
+        *offset = 0;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE RetrieveRequestedAttrs(ULONG, TS_ATTRVAL*, ULONG* count) override {
+        *count = 0;
+        return S_OK;
+    }
+
+    std::wstring text;
+    bool rejectWrites{};
+
+  private:
+    HWND window_;
+    ComPtr<ITextStoreACPSink> sink_;
+    TS_SELECTION_ACP selection_{0, 0, {TS_AE_NONE, FALSE}};
+};
+
+using GetFactory = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+using CanUnload = HRESULT(WINAPI*)();
+
+// Capture the key sink in the test process and use native TSF edit sessions.
+class TestThread final : public ITfThreadMgr, public ITfKeystrokeMgr {
+  public:
+    explicit TestThread(ITfThreadMgr* thread) : thread_(thread) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** result) override {
+        if (id == __uuidof(ITfKeystrokeMgr)) {
+            *result = static_cast<ITfKeystrokeMgr*>(this);
+            AddRef();
+            return S_OK;
+        }
+        if (id == __uuidof(ITfThreadMgr) || id == IID_IUnknown) {
+            *result = static_cast<ITfThreadMgr*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return thread_->QueryInterface(id, result);
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE Activate(TfClientId*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Deactivate() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE CreateDocumentMgr(ITfDocumentMgr**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE EnumDocumentMgrs(IEnumTfDocumentMgrs**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetFocus(ITfDocumentMgr** document) override { return thread_->GetFocus(document); }
+    HRESULT STDMETHODCALLTYPE SetFocus(ITfDocumentMgr*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE AssociateFocus(HWND, ITfDocumentMgr*, ITfDocumentMgr**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE IsThreadFocus(BOOL* focused) override {
+        *focused = TRUE;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetFunctionProvider(REFCLSID, ITfFunctionProvider**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE EnumFunctionProviders(IEnumTfFunctionProviders**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetGlobalCompartment(ITfCompartmentMgr**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE AdviseKeyEventSink(TfClientId, ITfKeyEventSink* sink, BOOL) override {
+        keys = sink;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE UnadviseKeyEventSink(TfClientId) override {
+        keys.Reset();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetForeground(CLSID*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE TestKeyDown(WPARAM, LPARAM, BOOL*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE TestKeyUp(WPARAM, LPARAM, BOOL*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE KeyDown(WPARAM, LPARAM, BOOL*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE KeyUp(WPARAM, LPARAM, BOOL*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetPreservedKey(ITfContext*, const TF_PRESERVEDKEY*, GUID*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE IsPreservedKey(REFGUID, const TF_PRESERVEDKEY*, BOOL*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE PreserveKey(TfClientId, REFGUID, const TF_PRESERVEDKEY*, const WCHAR*, ULONG) override {
+        return E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE UnpreserveKey(REFGUID, const TF_PRESERVEDKEY*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetPreservedKeyDescription(REFGUID, const WCHAR*, ULONG) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetPreservedKeyDescription(REFGUID, BSTR*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SimulatePreservedKey(ITfContext*, REFGUID, BOOL*) override { return E_NOTIMPL; }
+
+    ComPtr<ITfKeyEventSink> keys;
+
+  private:
+    ITfThreadMgr* thread_;
+};
+
+HWND popupWithText(std::wstring_view text) {
+    struct Search {
+        std::wstring_view text;
+        HWND result{};
+    } search{text};
+    EnumThreadWindows(
+        GetCurrentThreadId(),
+        [](HWND window, LPARAM state) -> BOOL {
+            auto& search = *reinterpret_cast<Search*>(state);
+            wchar_t label[1024]{};
+            GetWindowTextW(window, label, static_cast<int>(std::size(label)));
+            if (std::wstring_view(label).find(search.text) == search.text.npos) return TRUE;
+            search.result = window;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.result;
+}
+
+class SettingsRegistry
+{
+  public:
+    SettingsRegistry() : path_(L"Software\\MinusIME-TSF-test-" + std::to_wstring(GetCurrentProcessId()))
+    {
+        require(RegCreateKeyExW(HKEY_CURRENT_USER, path_.c_str(), 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS,
+                                nullptr, &key_, nullptr) == ERROR_SUCCESS, "create isolated settings hive");
+        if (RegOverridePredefKey(HKEY_CURRENT_USER, key_) != ERROR_SUCCESS)
+        {
+            cleanup();
+            throw std::runtime_error("redirect HKCU for settings test");
+        }
+    }
+
+    ~SettingsRegistry()
+    {
+        RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+        cleanup();
+    }
+
+  private:
+    void cleanup()
+    {
+        RegCloseKey(key_);
+        RegDeleteTreeW(HKEY_CURRENT_USER, path_.c_str());
+    }
+
+    std::wstring path_;
+    HKEY key_{};
+};
+
+void changeSettings(HWND host, bool wubi, bool apply, bool disableDigits = false)
+{
+    const auto status = popupWithText(L"中  半  .,  皮");
+    require(status && GetWindow(status, GW_OWNER) == host,
+            apply ? "find status after cancel" : "find status before cancel");
+    struct Action
+    {
+        bool wubi;
+        bool apply;
+        bool disableDigits;
+        bool observed{};
+    } action{wubi, apply, disableDigits};
+    require(SetPropW(host, L"MinusIME test settings", &action), "attach the settings test state");
+    constexpr UINT_PTR timerId = 1;
+    require(SetTimer(host, timerId, 10,
+                     [](HWND host, UINT, UINT_PTR id, DWORD)
+                     {
+                         const auto dialog = popupWithText(L"输入法设置");
+                         if (!dialog)
+                         {
+                             return;
+                         }
+                         KillTimer(host, id);
+                         auto& action = *static_cast<Action*>(GetPropW(host, L"MinusIME test settings"));
+                         action.observed =
+                             (IsWindowEnabled(GetDlgItem(dialog, IDC_FOUR_CODE_FREQUENCY)) != FALSE) == action.wubi &&
+                             IsWindowEnabled(GetDlgItem(dialog, IDC_PAGE_3)) &&
+                             IsDlgButtonChecked(dialog, IDC_PAGE_6) == BST_CHECKED;
+                         SendDlgItemMessageW(dialog, IDC_PAGE_5, BM_CLICK, 0, 0);
+                         for (const auto control : {IDC_CHINESE_NUMBERS, IDC_MINUS_EQUALS, IDC_COMMA_PERIOD,
+                                                    IDC_PUNCTUATION_SELECTION, IDC_MUTE_ERRORS})
+                         {
+                             CheckDlgButton(dialog, control, BST_CHECKED);
+                         }
+                         if (action.disableDigits)
+                         {
+                             SendDlgItemMessageW(dialog, IDC_NO_DIGIT_SELECTION, BM_CLICK, 0, 0);
+                             CheckDlgButton(dialog, IDC_NO_SHIFT_SELECTION, BST_CHECKED);
+                             action.observed = action.observed &&
+                                               IsDlgButtonChecked(dialog, IDC_PAGE_3) == BST_CHECKED &&
+                                               !IsWindowEnabled(GetDlgItem(dialog, IDC_PAGE_5));
+                         }
+                         SendMessageW(dialog, WM_COMMAND, action.apply ? IDOK : IDCANCEL, 0);
+                     }),
+            "set timer to interact with modal settings");
+    SendMessageW(status, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings), 0);
+    KillTimer(host, timerId);
+    RemovePropW(host, L"MinusIME test settings");
+    require(action.observed,
+            "settings opens with the defaults and constrains candidate count when digits are disabled");
+}
+
+void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* thread, TfClientId client)
+{
+    const HWND host = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+    require(host != nullptr, "create text store window");
+    struct HostWindow
+    {
+        HWND host;
+        ~HostWindow()
+        {
+            DestroyWindow(host);
+        }
+    } hostWindow{host};
+    TextStore store(host);
+    ComPtr<ITfDocumentMgr> document;
+    check(thread->CreateDocumentMgr(&document), "CreateDocumentMgr");
+    ComPtr<ITfContext> context;
+    TfEditCookie cookie = 0;
+    check(document->CreateContext(client, 0, &store, &context, &cookie), "CreateContext");
+    check(document->Push(context.Get()), "Push");
+    check(thread->SetFocus(document.Get()), "SetFocus");
+
+    ComPtr<IClassFactory> factory;
+    check(getFactory(profile.clsid, IID_PPV_ARGS(&factory)), "DllGetClassObject");
+    ComPtr<ITfTextInputProcessorEx> tip;
+    check(factory->CreateInstance(nullptr, IID_PPV_ARGS(&tip)), "CreateInstance");
+    TestThread testThread(thread);
+    check(tip->ActivateEx(&testThread, client, 0), "activate TIP");
+    struct Activation {
+        ITfTextInputProcessorEx* tip;
+        ~Activation() { tip->Deactivate(); }
+    } activation{tip.Get()};
+    const auto& keys = testThread.keys;
+    require(keys != nullptr, "TIP advised a key event sink");
+    check(keys->OnSetFocus(TRUE), "give keyboard sink focus");
+    const HWND status = popupWithText(L"中  半  。，  皮");
+    require(status && GetWindow(status, GW_OWNER) == host, "status shows four initial modes");
+    RECT original{};
+    RECT clientRect{};
+    require(GetWindowRect(status, &original) && GetClientRect(status, &clientRect), "status rectangle");
+    const int centerX = clientRect.right / 2;
+    const int centerY = clientRect.bottom / 2;
+    const int distance = MulDiv(40, GetDpiForWindow(status), 96);
+    SendMessageW(status, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(centerX, centerY));
+    SendMessageW(status, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(centerX - distance, centerY - distance));
+    SendMessageW(status, WM_LBUTTONUP, 0, MAKELPARAM(centerX, centerY));
+    RECT dragged{};
+    require(GetWindowRect(status, &dragged) && dragged.left == original.left - distance &&
+                dragged.top == original.top - distance,
+            "left-button drag moves status");
+    require(popupWithText(L"中  半  。，  皮") == status, "drag does not activate a button");
+    check(keys->OnSetFocus(FALSE), "remove keyboard sink focus");
+    check(keys->OnSetFocus(TRUE), "restore keyboard sink focus");
+    const auto click = [&](ime::StatusButton button) {
+        SendMessageW(status, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(button), 0);
+    };
+    click(ime::StatusButton::Horizontal);
+    require(popupWithText(L"中  半  。，  皮") == status, "horizontal layout leaves the four buttons in place");
+    RECT updated{};
+    require(GetWindowRect(status, &updated) && EqualRect(&dragged, &updated),
+            "status keeps its dragged position after focus and button changes");
+    click(ime::StatusButton::Language);
+    require(popupWithText(L"英  半  。，  皮") == status, "status switches to English mode");
+    BOOL eaten = TRUE;
+    check(keys->OnTestKeyDown(context.Get(), 'A', 0, &eaten), "English OnTestKeyDown");
+    require(!eaten, "English mode passes letters to the application");
+    click(ime::StatusButton::Language);
+    const auto key = [&](WPARAM vk) {
+        BOOL eaten = FALSE;
+        check(keys->OnTestKeyDown(context.Get(), vk, 0, &eaten), "OnTestKeyDown");
+        require(eaten, "key should be offered to the TIP");
+        check(keys->OnKeyDown(context.Get(), vk, 0, &eaten), "OnKeyDown");
+        require(eaten, "TIP should consume the key");
+    };
+    if (profile.scheme == ime::Scheme::Pinyin) {
+        key('W');
+        require(store.text == L"w", "pinyin preedit");
+        key('O');
+        require(store.text == L"wo", "pinyin updated preedit");
+    } else {
+        key('Q');
+        require(store.text == L"q", "wubi preedit");
+    }
+    key(VK_SPACE);
+    require(store.text == L"我", "Chinese text committed through TSF");
+    key('A');
+    require(store.text == L"我a", "new text preserves committed text");
+    const HWND candidates = popupWithText(L"7. 想");
+    require(candidates != nullptr, "horizontal layout shows a prediction after the normal candidates");
+    require(!popupWithText(L"\r\n联想\r\n"), "predictions have no heading");
+    click(ime::StatusButton::Vertical);
+    require(popupWithText(L"中  半  。，  皮") == status && popupWithText(L"7. 想") == candidates &&
+                !popupWithText(L"\r\n联想\r\n"),
+            "vertical layout preserves the candidates and omits the heading");
+    key(VK_ESCAPE);
+    require(store.text == L"我", "cancel removes only the preedit");
+    const char* overlap = profile.scheme == ime::Scheme::Pinyin ? "XIANG" : "SHN";
+    for (const char* letter = overlap; *letter; ++letter)
+    {
+        key(*letter);
+    }
+    require(popupWithText(L". 想") && !popupWithText(L"7. 想"), "skip a prediction already in the main candidates");
+    key(VK_ESCAPE);
+    store.rejectWrites = true;
+    BOOL rejected = TRUE;
+    check(keys->OnKeyDown(context.Get(), 'A', 0, &rejected), "reject the first preedit write");
+    require(!rejected && store.text == L"我", "failed first write leaves the document unchanged");
+    store.rejectWrites = false;
+    key('A');
+    require(store.text == L"我a", "a new composition starts after a rejected first write");
+    store.rejectWrites = true;
+    check(keys->OnSetFocus(FALSE), "fail to clear preedit on focus loss");
+    require(store.text == L"我a", "failed cleanup does not remove the preedit");
+    store.rejectWrites = false;
+    check(keys->OnSetFocus(TRUE), "restore focus after failed cleanup");
+    check(keys->OnTestKeyDown(context.Get(), VK_SHIFT, 0, &rejected), "retry pending preedit cleanup");
+    require(store.text == L"我", "pending preedit is removed once writes resume");
+    if (profile.scheme == ime::Scheme::Pinyin) {
+        for (const char* letter = "ZHD"; *letter; ++letter)
+            key(*letter);
+        require(popupWithText(L"知道") != nullptr, "abbreviated pinyin appears on the first page");
+        key(VK_ESCAPE);
+        for (const char* letter = "PINYINS"; *letter; ++letter)
+            key(*letter);
+        require(popupWithText(L"1. 拼音") != nullptr, "candidate menu stays visible at pinyins");
+        key('H');
+        require(popupWithText(L"1. 拼音") != nullptr, "candidate menu stays visible at pinyinsh");
+        key('U');
+        require(popupWithText(L"拼音书") != nullptr, "candidate menu shows the completed phrase");
+        key(VK_ESCAPE);
+    }
+    const auto period = VkKeyScanW(L'.');
+    require(period >= 0 && HIBYTE(period) == 0, "keyboard has an unmodified period key");
+    check(keys->OnTestKeyDown(context.Get(), '2', 0, &eaten), "default half-width digit OnTestKeyDown");
+    require(!eaten, "default half-width mode passes digits to the host");
+    key(LOBYTE(period));
+    require(store.text == L"我。", "default Chinese punctuation commits an ideographic period");
+    click(ime::StatusButton::Width);
+    require(popupWithText(L"中  全  。，  皮") == status, "status switches to full-width mode");
+    key('2');
+    require(store.text == L"我。２", "full-width number in Chinese mode");
+    click(ime::StatusButton::Language);
+    key('A');
+    key(VK_SPACE);
+    require(store.text == L"我。２ａ　", "full-width letter and space in English mode");
+    click(ime::StatusButton::Width);
+    eaten = TRUE;
+    check(keys->OnTestKeyDown(context.Get(), 'A', 0, &eaten), "half-width English OnTestKeyDown");
+    require(!eaten && popupWithText(L"英  半  。，  皮") == status, "half-width mode restores literal letters");
+    click(ime::StatusButton::Punctuation);
+    check(keys->OnTestKeyDown(context.Get(), LOBYTE(period), 0, &eaten), "English punctuation OnTestKeyDown");
+    require(!eaten && popupWithText(L"英  半  .,  皮") == status, "English punctuation passes the period to the host");
+
+    const bool wubi = profile.scheme == ime::Scheme::Wubi;
+    click(ime::StatusButton::Language);
+    ComPtr<ITfThreadFocusSink> threadFocus;
+    check(tip.As(&threadFocus), "query TIP thread focus sink");
+    const auto restoreFocus = [&]
+    {
+        check(thread->SetFocus(document.Get()), "restore document focus after settings");
+        check(threadFocus->OnSetThreadFocus(), "restore thread focus after settings");
+        check(keys->OnSetFocus(TRUE), "restore keyboard focus after settings");
+    };
+    changeSettings(host, wubi, false);
+    restoreFocus();
+    check(keys->OnTestKeyDown(context.Get(), '1', 0, &eaten), "cancel settings");
+    require(!eaten, "cancel preserves disabled Chinese number conversion");
+    changeSettings(host, wubi, true, wubi);
+    restoreFocus();
+    const auto beforeNumbers = store.text;
+    for (const auto digit : {'1', '2', '3'})
+    {
+        key(digit);
+    }
+    require(popupWithText(L"一二三") && popupWithText(L"一百二十三") && popupWithText(L"壹佰贰拾叁"),
+            "Chinese number composition shows conversion choices");
+    if (!wubi)
+    {
+        key(VK_LSHIFT);
+        require(store.text == beforeNumbers + L"123", "Shift waits for release before selecting");
+        check(keys->OnKeyUp(context.Get(), VK_LSHIFT, 0, &eaten), "release Shift to select the second candidate");
+        require(eaten && store.text == beforeNumbers + L"一百二十三", "left Shift chooses the second candidate");
+    }
+    else
+    {
+        check(keys->OnTestKeyDown(context.Get(), VK_LSHIFT, 0, &eaten), "disabled Shift selection");
+        require(!eaten, "Shift is available to the host when Shift selection is disabled");
+        key(VK_RETURN);
+        require(store.text == beforeNumbers + L"123", "Enter commits Arabic digits");
+    }
+    key('A');
+    require(popupWithText(wubi ? L"1/" : L"5. ") && !popupWithText(L"6. "), "configured candidate page size");
+    key(VK_TAB);
+    require(popupWithText(L"2/"), "Tab advances the candidate page");
+    key(LOBYTE(VkKeyScanW(L'-')));
+    require(popupWithText(L"1/"), "minus returns to the previous page");
+    key(LOBYTE(period));
+    require(popupWithText(L"2/"), "period advances the candidate page");
+    BYTE shifted[256]{};
+    shifted[VK_SHIFT] = 0x80;
+    require(SetKeyboardState(shifted), "set Shift for reverse Tab");
+    key(VK_TAB);
+    shifted[VK_SHIFT] = 0;
+    require(SetKeyboardState(shifted), "reset Shift after reverse Tab");
+    require(popupWithText(L"1/"), "Shift+Tab goes back a candidate page");
+    key(LOBYTE(VkKeyScanW(L';')));
+    require(!store.text.ends_with(L"a") && !store.text.ends_with(L";"), "semicolon selects a composition candidate");
+    check(document->Pop(TF_POPF_ALL), "Pop");
+}
+
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 2) return 2;
+    try {
+        check(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "CoInitializeEx");
+        struct Apartment {
+            ~Apartment() { CoUninitialize(); }
+        } apartment;
+        const HMODULE dll = LoadLibraryW(argv[1]);
+        require(dll != nullptr, "load the built DLL");
+        const auto getFactory = std::bit_cast<GetFactory>(GetProcAddress(dll, "DllGetClassObject"));
+        const auto canUnload = std::bit_cast<CanUnload>(GetProcAddress(dll, "DllCanUnloadNow"));
+        require(getFactory && canUnload && GetProcAddress(dll, "DllRegisterServer") &&
+                    GetProcAddress(dll, "DllUnregisterServer"),
+                "COM exports");
+        ComPtr<ITfThreadMgrEx> thread;
+        check(CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&thread)),
+              "open TSF thread manager");
+        TfClientId client = TF_CLIENTID_NULL;
+        check(thread->ActivateEx(&client, TF_TMAE_NOACTIVATETIP), "activate TSF thread");
+        BYTE neutral[256]{};
+        require(SetKeyboardState(neutral), "neutral thread keyboard state");
+        {
+            SettingsRegistry registry;
+            for (const auto& profile : ime::profiles)
+            {
+                exercise(profile, getFactory, thread.Get(), client);
+            }
+        }
+        check(thread->Deactivate(), "deactivate TSF thread");
+        require(canUnload() == S_OK, "all TIP objects released");
+        FreeLibrary(dll);
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

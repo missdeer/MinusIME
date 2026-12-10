@@ -1,0 +1,891 @@
+#include "skin_convert.h"
+#include "skin.h"
+
+#include <shlwapi.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <xmllite.h>
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <format>
+#include <optional>
+#include <stdexcept>
+#include <string_view>
+
+using Microsoft::WRL::ComPtr;
+
+namespace ime::skin
+{
+namespace
+{
+
+constexpr size_t maxConfig = 512 * 1024;
+constexpr size_t maxImage = 16 * 1024 * 1024;
+constexpr std::array names{L"horizontal", L"vertical", L"status"};
+using Properties = std::map<std::wstring, std::wstring, std::less<>>;
+using Insets = std::array<int, 4>;
+using View = std::wstring_view;
+
+struct Style
+{
+    struct Overlay
+    {
+        const Bytes* image;
+        int align, x, y, width, height;
+    };
+
+    const Bytes* image{};
+    std::optional<Insets> slice;
+    bool tileX{};
+    bool tileY{};
+    std::optional<Insets> margin;
+    std::optional<Insets> codeMargin;
+    std::optional<int> candidateGap;
+    std::wstring font, size, text, selected, code, key;
+    std::vector<Overlay> overlays;
+    bool compact{};
+};
+
+struct Skin
+{
+    struct Icon
+    {
+        const Bytes* image{};
+        bool strip{};
+    };
+
+    std::wstring name, author, source;
+    std::array<Style, 3> windows;
+    std::array<std::optional<Insets>, 4> buttons{};
+    std::array<std::array<Icon, 2>, 4> icons{};
+};
+
+void require(bool valid)
+{
+    if (!valid)
+    {
+        throw std::runtime_error("invalid skin");
+    }
+}
+
+View trim(View text)
+{
+    const auto first = text.find_first_not_of(L" \t\r\n");
+    if (first == text.npos)
+    {
+        return {};
+    }
+    return text.substr(first, text.find_last_not_of(L" \t\r\n") - first + 1);
+}
+
+View get(const Properties& values, View key)
+{
+    const auto item = values.find(key);
+    return item == values.end() ? View{} : item->second;
+}
+
+Entries::const_iterator findFile(const Entries& entries, View name, View parent = {})
+{
+    auto normalized = lower(std::wstring(trim(name)));
+    std::ranges::replace(normalized, L'\\', L'/');
+    auto key = View(normalized);
+    while (key.starts_with(L'/'))
+    {
+        key.remove_prefix(1);
+    }
+    if (key.empty())
+    {
+        return entries.end();
+    }
+    if (!parent.empty())
+    {
+        const auto found = entries.find(std::wstring(parent).append(L"/").append(key));
+        if (found != entries.end())
+        {
+            return found;
+        }
+    }
+    if (const auto found = entries.find(key); found != entries.end())
+    {
+        return found;
+    }
+    const auto suffix = std::wstring(L"/").append(key);
+    auto found = entries.end();
+    for (auto item = entries.begin(); item != entries.end(); ++item)
+    {
+        if (!item->first.ends_with(suffix))
+        {
+            continue;
+        }
+        if (found != entries.end())
+        {
+            return entries.end();
+        }
+        found = item;
+    }
+    return found;
+}
+
+const Bytes* image(const Entries& entries, View name, View parent = {})
+{
+    const auto found = findFile(entries, name, parent);
+    return found == entries.end() ? nullptr : &found->second;
+}
+
+std::optional<int> integer(View input, int base = 10)
+{
+    input = trim(input);
+    if (input.empty() || input.size() > 12)
+    {
+        return {};
+    }
+    const std::wstring storage(input);
+    wchar_t* end = nullptr;
+    const auto value = wcstol(storage.c_str(), &end, base);
+    if (end != storage.c_str() + storage.size() || value < -0xffffff || value > 0xffffff)
+    {
+        return {};
+    }
+    return static_cast<int>(value);
+}
+
+template <size_t Size> std::optional<std::array<int, Size>> numbers(View value)
+{
+    std::array<int, Size> result{};
+    for (size_t i = 0; i < Size; ++i)
+    {
+        const auto separator = value.find(L',');
+        if ((separator == value.npos) != (i + 1 == Size))
+        {
+            return {};
+        }
+        const auto number = integer(value.substr(0, separator));
+        if (!number)
+        {
+            return {};
+        }
+        result[i] = *number;
+        if (separator != value.npos)
+        {
+            value.remove_prefix(separator + 1);
+        }
+    }
+    return result;
+}
+
+std::wstring color(View value, bool colorref = false, bool decimal = false)
+{
+    if (value.starts_with(L"0x") || value.starts_with(L"0X") || decimal)
+    {
+        auto parsed = integer(value, value.starts_with(L"0x") || value.starts_with(L"0X") ? 16 : 10);
+        if (!parsed || *parsed < 0)
+        {
+            return {};
+        }
+        auto rgb = static_cast<unsigned>(*parsed);
+        if (colorref)
+        {
+            rgb = ((rgb & 0xff) << 16) | (rgb & 0xff00) | (rgb >> 16);
+        }
+        return std::format(L"{:06X}", rgb);
+    }
+    const auto rgb = numbers<4>(value);
+    if (!rgb || !std::all_of(rgb->begin(), rgb->begin() + 3,
+                             [](int v)
+                             {
+                                 return 0 <= v && v <= 255;
+                             }))
+    {
+        return {};
+    }
+    return std::format(L"{:02X}{:02X}{:02X}", (*rgb)[0], (*rgb)[1], (*rgb)[2]);
+}
+
+Skin sogou(const Entries& entries)
+{
+    const auto file = findFile(entries, L"skin.ini");
+    require(file != entries.end() && file->second.size() <= maxConfig);
+    std::map<std::wstring, Properties> sections;
+    std::wstring section;
+    const auto text = decodeText(file->second);
+    View remaining(text);
+    while (!remaining.empty())
+    {
+        const auto newline = remaining.find(L'\n');
+        const auto line = trim(remaining.substr(0, newline));
+        remaining.remove_prefix(newline == remaining.npos ? remaining.size() : newline + 1);
+        if (line.starts_with(L'[') && line.ends_with(L']'))
+        {
+            section = lower(std::wstring(line.substr(1, line.size() - 2)));
+        }
+        else if (const auto equals = line.find(L'='); equals != line.npos && !section.empty())
+        {
+            const auto key = trim(line.substr(0, equals));
+            if (!key.empty() && std::ranges::all_of(key,
+                                                    [](wchar_t c)
+                                                    {
+                                                        return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                                                               (c >= L'0' && c <= L'9') || c == L'_';
+                                                    }))
+            {
+                sections[section][lower(std::wstring(key))] = trim(line.substr(equals + 1));
+            }
+        }
+    }
+    const auto slash = file->first.rfind(L'/');
+    const auto parent = slash == View::npos ? View{} : View(file->first).substr(0, slash);
+    const auto colorKey = [](const Properties& props)
+    {
+        const auto enabled = props.find(L"transparent_color_enable");
+        return enabled != props.end() && enabled->second != L"1" ? std::wstring{}
+                                                                 : color(get(props, L"transparent_color"), true, true);
+    };
+    const auto& description = sections[L"general"];
+    const auto& display = sections[L"display"];
+    Skin skin{std::wstring(get(description, L"skin_name")), std::wstring(get(description, L"skin_author")), L"ssf", {}};
+    for (size_t direction = 0; direction < 2; ++direction)
+    {
+        const auto prefix = direction == 0 ? L"scheme_h" : L"scheme_v";
+        for (wchar_t option : {L'1', L'2'})
+        {
+            const auto& props = sections[std::wstring(prefix) + option];
+            const bool united = !get(props, L"pic").empty();
+            auto& style = skin.windows[direction];
+            style.image = image(entries, get(props, united ? L"pic" : L"zhongwen_pic"), parent);
+            if (!style.image)
+            {
+                continue;
+            }
+            const auto h = numbers<3>(get(props, united ? L"layout_horizontal" : L"zhongwen_layout_horizontal"))
+                               .value_or(std::array<int, 3>{});
+            const auto v = numbers<3>(get(props, united ? L"layout_vertical" : L"zhongwen_layout_vertical"))
+                               .value_or(std::array<int, 3>{});
+            const auto pin = numbers<4>(get(props, L"pinyin_marge")).value_or(Insets{6, 0, 10, 10});
+            const auto words = numbers<4>(get(props, L"zhongwen_marge")).value_or(pin);
+            style.slice = Insets{h[1], v[1], h[2], v[2]};
+            style.tileX = h[0] == 1;
+            style.tileY = v[0] == 1;
+            style.margin = Insets{words[2], pin[0], words[3], 7};
+            style.codeMargin = Insets{pin[2], pin[0], pin[3], 7};
+            style.candidateGap = std::max(0, pin[1]) + std::max(0, words[0]);
+            style.font = get(display, L"font_ch");
+            style.size = get(display, L"font_size");
+            style.text = color(get(display, L"zhongwen_color"));
+            style.selected = color(get(display, L"zhongwen_first_color"));
+            style.code = color(get(display, L"pinyin_color"));
+            style.key = colorKey(props);
+            break;
+        }
+    }
+    require(skin.windows[0].image || skin.windows[1].image);
+    if (!skin.windows[0].image)
+    {
+        skin.windows[0] = skin.windows[1];
+    }
+    if (!skin.windows[1].image)
+    {
+        skin.windows[1] = skin.windows[0];
+    }
+    const auto& bar = sections[L"statusbar"];
+    skin.windows[2].image = image(entries, get(bar, L"pic"), parent);
+    skin.windows[2].key = colorKey(bar);
+    const std::array buttonKeys{L"cn_en", L"quan_ban", L"biaodian", L"skinmanager"};
+    for (size_t i = 0; i < buttonKeys.size(); ++i)
+    {
+        const std::wstring key(buttonKeys[i]);
+        auto files = get(bar, key);
+        if (files.empty())
+        {
+            files = get(bar, key + L"_on");
+        }
+        // SSF lists Chinese, full-width and Chinese punctuation first.
+        const auto separator = files.find(L',');
+        skin.icons[i][i == 3 ? 0 : 1].image = image(entries, files.substr(0, separator), parent);
+        if (i != 3 && separator != View::npos)
+        {
+            files.remove_prefix(separator + 1);
+            skin.icons[i][0].image = image(entries, files.substr(0, files.find(L',')), parent);
+        }
+        if (get(bar, key + L"_display") == L"0")
+        {
+            continue;
+        }
+        if (const auto position = numbers<2>(get(bar, key + L"_pos")))
+        {
+            const auto [x, y] = *position;
+            skin.buttons[i] = Insets{x, y, 20, 20};
+        }
+    }
+    return skin;
+}
+
+struct Node
+{
+    std::wstring tag;
+    Properties attributes;
+    std::vector<Node> children;
+
+    const Node& child(View name) const
+    {
+        const auto found = std::ranges::find(children, name, &Node::tag);
+        static const Node empty;
+        return found == children.end() ? empty : *found;
+    }
+};
+
+Node xml(const Entries& entries, View name)
+{
+    const auto found = findFile(entries, name);
+    Node root;
+    if (found == entries.end())
+    {
+        return root;
+    }
+    const auto& bytes = found->second;
+    require(!bytes.empty() && bytes.size() <= maxConfig);
+    ComPtr<IStream> stream;
+    stream.Attach(SHCreateMemStream(bytes.data(), static_cast<UINT>(bytes.size())));
+    ComPtr<IXmlReader> reader;
+    require(stream && SUCCEEDED(CreateXmlReader(IID_PPV_ARGS(&reader), nullptr)) &&
+            SUCCEEDED(reader->SetProperty(XmlReaderProperty_DtdProcessing, DtdProcessing_Prohibit)) &&
+            SUCCEEDED(reader->SetInput(stream.Get())));
+    std::vector<Node*> parents{&root};
+    size_t count = 0;
+    XmlNodeType type{};
+    HRESULT status;
+    while ((status = reader->Read(&type)) == S_OK)
+    {
+        if (type == XmlNodeType_EndElement)
+        {
+            require(parents.size() > 1);
+            parents.pop_back();
+        }
+        else if (type == XmlNodeType_Element)
+        {
+            require(++count < 4096 && parents.size() <= 32);
+            const wchar_t* local = nullptr;
+            require(SUCCEEDED(reader->GetLocalName(&local, nullptr)));
+            auto& node = parents.back()->children.emplace_back();
+            node.tag = local;
+            const bool empty = reader->IsEmptyElement() != FALSE;
+            HRESULT attribute = reader->MoveToFirstAttribute();
+            for (; attribute == S_OK; attribute = reader->MoveToNextAttribute())
+            {
+                const wchar_t* key = nullptr;
+                const wchar_t* value = nullptr;
+                require(SUCCEEDED(reader->GetLocalName(&key, nullptr)));
+                const std::wstring savedKey(key);
+                require(SUCCEEDED(reader->GetValue(&value, nullptr)));
+                node.attributes[savedKey] = value;
+            }
+            require(attribute == S_FALSE && SUCCEEDED(reader->MoveToElement()));
+            if (!empty)
+            {
+                parents.push_back(&node);
+            }
+        }
+    }
+    require(status == S_FALSE && parents.size() == 1 && root.children.size() == 1);
+    return std::move(root.children.front());
+}
+
+const Node* control(const Node& node, View kind)
+{
+    if (node.tag == L"CONTROL" && get(node.attributes, L"class") == kind)
+    {
+        return &node;
+    }
+    for (const auto& child : node.children)
+    {
+        if (const auto* result = control(child, kind))
+        {
+            return result;
+        }
+    }
+    return nullptr;
+}
+
+Properties qqMember(const Node& node, View name)
+{
+    Properties props;
+    for (const auto& group : node.child(L"CTRL_PROPE").children)
+    {
+        if (group.tag != L"MEMBER" || get(group.attributes, L"name") != name)
+        {
+            continue;
+        }
+        for (const auto& field : group.children)
+        {
+            if (field.tag == L"ATTRIBUTE")
+            {
+                props[std::wstring(get(field.attributes, L"name"))] = get(field.attributes, L"value");
+            }
+        }
+    }
+    return props;
+}
+
+Style qqStyle(const Entries& entries, const Node* node, bool candidateWindow = false)
+{
+    if (!node)
+    {
+        return {};
+    }
+    const auto member = [node](View name)
+    {
+        return qqMember(*node, name);
+    };
+    const auto sides = [](const Properties& props) -> std::optional<Insets>
+    {
+        if (props.empty())
+        {
+            return {};
+        }
+        return Insets{integer(get(props, L"left")).value_or(0), integer(get(props, L"top")).value_or(0),
+                      integer(get(props, L"right")).value_or(0), integer(get(props, L"bottom")).value_or(0)};
+    };
+    const auto candidate = member(L"CandFont");
+    Style style;
+    style.image = image(entries, get(member(L"PY_DIALOG_BKGROUND"), L"PYCS_NORMAL"));
+    style.slice = sides(member(L"Stretch"));
+    style.margin = sides(member(L"TextOutMargin"));
+    style.font = get(candidate, L"chfont_name");
+    style.size = get(candidate, L"chfont_size");
+    style.text = color(get(candidate, L"normal_color"), true);
+    style.selected = color(get(candidate, L"hot_color"), true);
+    style.code = color(get(member(L"CompFont"), L"english_color"), true);
+    style.compact = candidateWindow;
+    for (const auto& child : node->child(L"CTRL_CHILD").children)
+    {
+        if (get(child.attributes, L"class") != L"ImageBox")
+        {
+            continue;
+        }
+        const auto assets = qqMember(child, L"PY_IMAGEBOX_BKGROUND");
+        const auto* artwork = image(entries, get(assets, L"PYCS_NORMAL"));
+        if (!artwork)
+        {
+            continue;
+        }
+        const auto location = qqMember(child, L"Location");
+        const auto size = qqMember(child, L"Size");
+        const int align = integer(get(location, L"Align")).value_or(0);
+        const int x = integer(get(location, L"x")).value_or(0);
+        const int y = integer(get(location, L"y")).value_or(0);
+        const int width = integer(get(size, L"w")).value_or(0);
+        const int height = integer(get(size, L"h")).value_or(0);
+        if (align >= 0 && align <= 8 && std::abs(x) <= 2048 && std::abs(y) <= 2048 && width >= 0 && width <= 2048 &&
+            height >= 0 && height <= 2048)
+        {
+            style.overlays.push_back({artwork, align, x, y, width, height});
+            if (style.overlays.size() == maxCandidateOverlays)
+            {
+                break;
+            }
+        }
+    }
+    return style;
+}
+
+Skin qq(const Entries& entries)
+{
+    const auto metadata = xml(entries, L"skininfo-ver2.0.xml");
+    const auto united = xml(entries, L"skinConfig-unite-ver2.0.xml");
+    const auto divided = xml(entries, L"skinConfig-divide-ver2.0.xml");
+    auto horizontal = qqStyle(entries, control(united, L"UniteDialog"), true);
+    auto vertical = qqStyle(entries, control(divided, L"CandDialog"), true);
+    if (!horizontal.image)
+    {
+        horizontal = vertical;
+    }
+    if (!vertical.image)
+    {
+        vertical = horizontal;
+    }
+    vertical.code = horizontal.code;
+    const auto bar = xml(entries, L"skinConfig-status-ver2.0.xml");
+    const auto* status = control(bar, L"StatusDialog");
+    Skin skin{std::wstring(get(metadata.child(L"FILE").attributes, L"name")),
+              std::wstring(get(metadata.child(L"AUTHOR").attributes, L"author")),
+              L"qpys",
+              {std::move(horizontal), std::move(vertical), qqStyle(entries, status)}};
+    if (status)
+    {
+        constexpr std::array primary{L"英文按钮", L"半角按钮", L"英文标点", L"皮肤按钮"};
+        constexpr std::array alternate{L"中文按钮", L"全角按钮", L"中文标点"};
+        for (const auto& button : status->child(L"CTRL_CHILD").children)
+        {
+            const auto name = qqMember(button, L"Name");
+            const auto label = get(name, L"name");
+            const auto first = std::ranges::find(primary, label);
+            const auto second = std::ranges::find(alternate, label);
+            if (first == primary.end() && second == alternate.end())
+            {
+                continue;
+            }
+            const bool other = second != alternate.end();
+            const auto slot = other ? second - alternate.begin() : first - primary.begin();
+            const auto assets = qqMember(button, L"PY_BTN_BKGROUND");
+            auto& icon = skin.icons[slot][other];
+            icon.image = image(entries, get(assets, L"PYCS_NORMAL"));
+            if (!icon.image)
+            {
+                icon = {image(entries, get(assets, L"PYCS_UNDIFINE")), true};
+            }
+            const auto position = qqMember(button, L"Location");
+            if (get(position, L"Align") != L"0")
+            {
+                continue;
+            }
+            const auto x = integer(get(position, L"x"));
+            const auto y = integer(get(position, L"y"));
+            const auto size = qqMember(button, L"Size");
+            if (x && y && (!skin.buttons[slot] || other))
+            {
+                skin.buttons[slot] =
+                    Insets{*x, *y, integer(get(size, L"w")).value_or(20), integer(get(size, L"h")).value_or(20)};
+            }
+        }
+    }
+    return skin;
+}
+
+Skin baidu(const Entries& entries)
+{
+    const auto metadata = xml(entries, L"Skin.xml");
+    const auto candidates = xml(entries, L"Candidate.xml");
+    const auto& candidate = candidates.child(L"CCandidateWin");
+    require(!candidate.tag.empty());
+    const auto status = xml(entries, L"Status.xml");
+    const auto styleFor = [&](const Node& window, View type)
+    {
+        const auto& props = window.child(L"Properties");
+        const auto& node = props.child(type).child(L"CBDImage");
+        const auto& background = node.tag.empty() ? props.child(L"bkground").child(L"CBDImage") : node;
+        Style style;
+        style.image = image(entries, get(background.attributes, L"file"));
+        style.slice = numbers<4>(get(background.attributes, L"stretchArea"));
+        return style;
+    };
+    Skin skin{std::wstring(get(metadata.child(L"name").attributes, L"value")),
+              std::wstring(get(metadata.child(L"author").attributes, L"value")),
+              L"bps",
+              {}};
+    for (size_t index = 0; index < 2; ++index)
+    {
+        const bool horizontal = index == 0;
+        auto& style = skin.windows[index];
+        style = styleFor(candidate, horizontal ? L"bkgroundH" : L"bkgroundV");
+        const auto& props = candidate.attributes;
+        const auto pad = numbers<4>(get(props, horizontal ? L"marginH" : L"marginV")).value_or(Insets{10, 6, 10, 8});
+        const auto comp = numbers<4>(get(props, horizontal ? L"compMarginH" : L"compMarginV")).value_or(pad);
+        style.margin = Insets{std::max(pad[0], comp[0]), comp[1], std::max(pad[2], comp[2]), pad[3]};
+        const auto font = get(props, L"fontCand");
+        const auto delimiter = font.find(L',');
+        style.font = font.substr(0, delimiter);
+        if (delimiter != font.npos)
+        {
+            const auto tail = font.substr(delimiter + 1);
+            style.size = tail.substr(0, tail.find(L','));
+        }
+        style.text = color(get(props, L"clrCand"));
+        style.selected = color(get(props, L"clrHilightCand"));
+        style.code = color(get(props, L"clrComp"));
+    }
+    const auto& statusWindow = status.child(L"CStatusWin");
+    skin.windows[2] = styleFor(statusWindow, L"bkground");
+    const std::array labels{L"BtnCn", L"BtnHalf", L"BtnSymbol", L"BtnSkinBox"};
+    for (const auto& button : statusWindow.child(L"Children").children)
+    {
+        const auto slot = std::ranges::find(labels, get(button.attributes, L"name"));
+        if (slot == labels.end())
+        {
+            continue;
+        }
+        const auto index = slot - labels.begin();
+        const auto& props = button.child(L"Properties");
+        skin.icons[index][index == 2].image =
+            image(entries, get(props.child(L"normalImg").child(L"CBDImage").attributes, L"file"));
+        if (index != 3)
+        {
+            skin.icons[index][index != 2].image =
+                image(entries, get(props.child(L"normalImg2").child(L"CBDImage").attributes, L"file"));
+        }
+        const auto position = numbers<2>(get(button.attributes, L"position"));
+        const auto size = numbers<2>(get(button.attributes, L"size"));
+        if (position && size)
+        {
+            skin.buttons[index] = Insets{(*position)[0], (*position)[1], (*size)[0], (*size)[1]};
+        }
+    }
+    return skin;
+}
+
+SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, const std::filesystem::path& target,
+              bool strip = false)
+{
+    require(!bytes.empty() && bytes.size() <= maxImage);
+    ComPtr<IStream> stream;
+    stream.Attach(SHCreateMemStream(bytes.data(), static_cast<UINT>(bytes.size())));
+    ComPtr<IWICBitmapDecoder> decoder;
+    require(stream && SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand,
+                                                                 &decoder)));
+    GUID format{};
+    require(SUCCEEDED(decoder->GetContainerFormat(&format)) &&
+            (format == GUID_ContainerFormatBmp || format == GUID_ContainerFormatPng ||
+             format == GUID_ContainerFormatGif || format == GUID_ContainerFormatJpeg));
+    ComPtr<IWICBitmapFrameDecode> frame;
+    UINT width = 0, height = 0;
+    require(SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&width, &height)) && width && height &&
+            width <= 2048 && height <= 2048);
+    ComPtr<IWICFormatConverter> converter;
+    require(SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
+            SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr,
+                                            0, WICBitmapPaletteTypeCustom)));
+    if (strip)
+    {
+        require(width % 4 == 0);
+        width /= 4;
+    }
+    const WICRect region{0, 0, static_cast<INT>(width), static_cast<INT>(height)};
+    const UINT stride = width * 4;
+    const UINT pixelBytes = stride * height;
+    Bytes pixels(pixelBytes);
+    require(SUCCEEDED(converter->CopyPixels(&region, stride, pixelBytes, pixels.data())));
+    if (format == GUID_ContainerFormatBmp && !colorKey.empty())
+    {
+        const auto rgb = static_cast<unsigned>(wcstoul(std::wstring(colorKey).c_str(), nullptr, 16));
+        for (size_t i = 0; i < pixels.size(); i += 4)
+        {
+            const unsigned value = pixels[i] | (unsigned(pixels[i + 1]) << 8) | (unsigned(pixels[i + 2]) << 16);
+            if (value == rgb)
+            {
+                pixels[i + 3] = 0;
+            }
+        }
+    }
+    ComPtr<IWICStream> output;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> outputFrame;
+    require(SUCCEEDED(factory->CreateStream(&output)) &&
+            SUCCEEDED(output->InitializeFromFilename(target.c_str(), GENERIC_WRITE)) &&
+            SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
+            SUCCEEDED(encoder->Initialize(output.Get(), WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(encoder->CreateNewFrame(&outputFrame, nullptr)) && SUCCEEDED(outputFrame->Initialize(nullptr)) &&
+            SUCCEEDED(outputFrame->SetSize(width, height)));
+    auto pixelFormat = GUID_WICPixelFormat32bppBGRA;
+    require(SUCCEEDED(outputFrame->SetPixelFormat(&pixelFormat)) && pixelFormat == GUID_WICPixelFormat32bppBGRA &&
+            SUCCEEDED(outputFrame->WritePixels(height, stride, pixelBytes, pixels.data())) &&
+            SUCCEEDED(outputFrame->Commit()) && SUCCEEDED(encoder->Commit()));
+    return {static_cast<LONG>(width), static_cast<LONG>(height)};
+}
+
+std::wstring manifest(const Skin& skin)
+{
+    std::wstring text = std::format(L"\ufeff[skin]\r\nversion={}\r\n", skinCacheVersion);
+    const auto add = [&text](View key, View value)
+    {
+        if (!value.empty() && value.find_first_of(L"\r\n") == value.npos && value.find(L'\0') == value.npos)
+        {
+            text.append(key).append(L"=").append(value).append(L"\r\n");
+        }
+    };
+    add(L"name", skin.name);
+    add(L"author", skin.author);
+    add(L"source", skin.source);
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        const auto& style = skin.windows[i];
+        text.append(L"\r\n[").append(names[i]).append(L"]\r\n");
+        const auto addInsets = [&add](View key, const std::optional<Insets>& insets)
+        {
+            if (insets)
+            {
+                auto [left, top, right, bottom] = *insets;
+                add(key, std::format(L"{},{},{},{}", std::max(0, left), std::max(0, top), std::max(0, right),
+                                     std::max(0, bottom)));
+            }
+        };
+        addInsets(L"slice", style.slice);
+        if (style.compact)
+        {
+            add(L"compact", L"1");
+        }
+        for (size_t index = 0; index < style.overlays.size(); ++index)
+        {
+            const auto& art = style.overlays[index];
+            add(std::format(L"overlay{}", index),
+                std::format(L"{},{},{},{},{}", art.align, art.x, art.y, art.width, art.height));
+        }
+        if (style.tileX)
+        {
+            add(L"tile_x", L"1");
+        }
+        if (style.tileY)
+        {
+            add(L"tile_y", L"1");
+        }
+        addInsets(L"margin", style.margin);
+        addInsets(L"code_margin", style.codeMargin);
+        if (style.candidateGap)
+        {
+            add(L"candidate_gap", std::to_wstring(*style.candidateGap));
+        }
+        add(L"font", style.font);
+        add(L"size", style.size);
+        add(L"text", style.text);
+        add(L"selected", style.selected);
+        add(L"code", style.code);
+        if (i == 2)
+        {
+            for (size_t button = 0; button < statusButtonPositions.size(); ++button)
+            {
+                addInsets(statusButtonPositions[button], skin.buttons[button]);
+            }
+        }
+    }
+    return text;
+}
+
+void outputFile(const std::filesystem::path& file, const char* data, size_t size)
+{
+    std::ofstream output(file, std::ios::binary | std::ios::trunc);
+    output.write(data, static_cast<std::streamsize>(size));
+    output.close();
+    require(static_cast<bool>(output));
+}
+
+void convert(const std::filesystem::path& source, const std::filesystem::path& folder)
+{
+    const auto entries = readArchive(source);
+    const auto extension = lower(source.extension().native());
+    auto skin = extension == L".ssf" ? sogou(entries) : extension == L".qpys" ? qq(entries) : baidu(entries);
+    require(std::ranges::any_of(skin.windows,
+                                [](const Style& style)
+                                {
+                                    return style.image != nullptr;
+                                }));
+    if (skin.name.empty())
+    {
+        skin.name = source.stem().native();
+    }
+    ComPtr<IWICImagingFactory> factory;
+    require(
+        SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))));
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        const auto& style = skin.windows[i];
+        if (skin.windows[i].image)
+        {
+            writePng(*style.image, style.key, factory.Get(), folder / (std::wstring(names[i]) + L".png"));
+        }
+        for (size_t index = 0; index < style.overlays.size(); ++index)
+        {
+            const auto target = folder / std::format(L"{}-overlay{}.png", names[i], index);
+            try
+            {
+                writePng(*style.overlays[index].image, {}, factory.Get(), target);
+            }
+            catch (const std::runtime_error&)
+            {
+                DeleteFileW(target.c_str());
+            }
+        }
+    }
+    for (size_t i = 0; i < skin.icons.size(); ++i)
+    {
+        SIZE size{};
+        for (size_t state = 0; state < skin.icons[i].size(); ++state)
+        {
+            const auto& icon = skin.icons[i][state];
+            if (icon.image)
+            {
+                const auto target = folder / statusButtonImages[i][state];
+                try
+                {
+                    const auto dimensions =
+                        writePng(*icon.image, skin.windows[2].key, factory.Get(), target, icon.strip);
+                    size.cx = std::max(size.cx, dimensions.cx);
+                    size.cy = std::max(size.cy, dimensions.cy);
+                }
+                catch (const std::runtime_error&)
+                {
+                    DeleteFileW(target.c_str());
+                }
+            }
+        }
+        if (extension == L".ssf" && skin.buttons[i] && size.cx && size.cy)
+        {
+            (*skin.buttons[i])[2] = size.cx;
+            (*skin.buttons[i])[3] = size.cy;
+        }
+    }
+    const auto text = manifest(skin);
+    outputFile(folder / L"skin.ini", reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+}
+
+} // namespace
+
+bool importFile(const std::filesystem::path& source, const std::filesystem::path& root)
+{
+    try
+    {
+        const auto extension = lower(source.extension().native());
+        require(!root.empty() && (extension == L".ssf" || extension == L".qpys" || extension == L".bps"));
+        GUID guid{};
+        wchar_t formatted[39]{};
+        require(SUCCEEDED(CoCreateGuid(&guid)) && StringFromGUID2(guid, formatted, ARRAYSIZE(formatted)) == 39);
+        std::wstring id = lower(std::wstring(formatted + 1, 36));
+        std::erase(id, L'-');
+        std::filesystem::create_directories(root);
+        const auto folder = root / id;
+        const auto pointer = root / (id + L".tmp");
+        const auto active = root / L"active.txt";
+        require(CreateDirectoryW(folder.c_str(), nullptr) != FALSE);
+        struct PendingSkin
+        {
+            const std::filesystem::path& folder;
+            const std::filesystem::path& pointer;
+            bool active{};
+            ~PendingSkin()
+            {
+                if (active)
+                {
+                    return;
+                }
+                DeleteFileW(pointer.c_str());
+                try
+                {
+                    for (const auto& asset : std::filesystem::directory_iterator(folder))
+                    {
+                        DeleteFileW(asset.path().c_str());
+                    }
+                    RemoveDirectoryW(folder.c_str());
+                }
+                catch (...)
+                {
+                }
+            }
+        } pending{folder, pointer};
+        convert(source, folder);
+        std::string bytes(id.size(), '\0');
+        std::ranges::transform(id, bytes.begin(),
+                               [](wchar_t digit)
+                               {
+                                   return static_cast<char>(digit);
+                               });
+        outputFile(pointer, bytes.data(), bytes.size());
+        require(MoveFileExW(pointer.c_str(), active.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
+                FALSE);
+        pending.active = true;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+} // namespace ime::skin
