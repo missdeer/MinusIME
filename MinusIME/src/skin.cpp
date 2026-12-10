@@ -398,6 +398,7 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
     const auto y = verticalCuts(style, static_cast<int>(style.image->GetHeight()), firstCandidate);
     const auto dx = scaledCuts(width, x, scale);
     const auto dy = scaledCuts(height, y, scale);
+    // Isolate the frame's sampling settings so its half-pixel offset does not blur subsequent text.
     const auto saved = graphics.Save();
     graphics.SetInterpolationMode(InterpolationModeNearestNeighbor);
     graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
