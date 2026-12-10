@@ -25,6 +25,8 @@ namespace
 constexpr int pairKind = 0;
 constexpr int typingKind = 1;
 constexpr std::array<size_t, 2> limits{50'000, 20'000};
+constexpr size_t segmentLimit = 100;
+constexpr std::wstring_view segmentDelimiters = L"。！？；，、：…!?;,.: \t\r\n";
 
 constexpr std::array dictionaryMagic{'M', 'I', 'M', 'E', 'D', 'I', 'C', '1'};
 
@@ -730,6 +732,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
         {
             continue;
         }
+        std::wstring segment;
         for (size_t i = 0; i < words.size(); ++i)
         {
             background_[words[i]] += frequency;
@@ -741,6 +744,14 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
             if (i >= 2)
             {
                 trigrams_[history(words[i - 2], words[i - 1])][words[i]] += frequency;
+                if (segment.size() <= segmentLimit)
+                {
+                    segments_[segment][words[i]] += frequency;
+                }
+            }
+            if (segment.size() <= segmentLimit)
+            {
+                segment += words[i];
             }
         }
     }
@@ -788,6 +799,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
 void Association::resetContext()
 {
     context_ = {};
+    lastCommit_.clear();
     cache_.reset();
 }
 
@@ -843,19 +855,16 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     {
         record({typingKind, typingKey(code, text, true), {}}, today);
     }
-    if (!wordToken(text) && (words.empty() || !std::ranges::all_of(text,
-                                                                   [](wchar_t ch)
-                                                                   {
-                                                                       return wordToken(std::wstring_view(&ch, 1));
-                                                                   })))
-    {
-        resetContext();
-        return;
-    }
     const bool remember = !prediction && text.size() > 1 && !code.empty();
-    if (words.empty() || !std::ranges::all_of(words, wordToken))
+    if (text.empty() || words.empty() || !std::ranges::all_of(words, wordToken) ||
+        !std::ranges::all_of(text,
+                             [](wchar_t ch)
+                             {
+                                 return wordToken(std::wstring_view(&ch, 1));
+                             }))
     {
         resetContext();
+        lastCommit_.assign(text.substr(text.size() - std::min(text.size(), segmentLimit + 1)));
         if (remember && wordToken(text))
         {
             record({typingKind, typingKey(code, text), {}}, today);
@@ -863,6 +872,7 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
         return;
     }
     cache_.reset();
+    lastCommit_.assign(text);
     for (const auto& word : words)
     {
         if (!context_[1].empty())
@@ -878,17 +888,31 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     }
 }
 
-std::vector<Association::Ranked> Association::top(const Followers& followers, size_t limit)
+std::vector<Association::Ranked> Association::top(const Followers& followers, size_t limit,
+                                                  double predictionMinCount) const
 {
-    const double total = std::accumulate(followers.begin(), followers.end(), 0.0,
-                                         [](double sum, const auto& row)
-                                         {
-                                             return sum + row.second;
-                                         });
+    const double total = predictionMinCount > 0 ? std::accumulate(followers.begin(), followers.end(), 0.0,
+                                                                  [](double sum, const auto& row)
+                                                                  {
+                                                                      return sum + row.second;
+                                                                  })
+                                                : 0.0;
     std::vector<Ranked> ranked;
     for (const auto& [word, count] : followers)
     {
-        ranked.push_back({word, count, total});
+        if (predictionMinCount > 0)
+        {
+            if (word == lastCommit_ || count < predictionMinCount || count / total < threshold_)
+            {
+                continue;
+            }
+            const auto base = background_.find(word);
+            if (base != background_.end() && count / total < 1.5 * (base->second / backgroundTotal_))
+            {
+                continue;
+            }
+        }
+        ranked.push_back({word, count});
     }
     const size_t size = std::min(limit, ranked.size());
     std::partial_sort(ranked.begin(), ranked.begin() + static_cast<ptrdiff_t>(size), ranked.end(),
@@ -914,56 +938,18 @@ const Association::ContextCache& Association::query()
     auto& cache = cache_.emplace();
     cache.day = today;
     const auto& last = context_[1];
-    if (last.empty())
-    {
-        return cache;
-    }
-    if (auto it = bigrams_.find(last); it != bigrams_.end())
-    {
-        cache.bigrams = top(it->second, 32);
-    }
-    if (!context_[0].empty())
-    {
-        if (auto it = trigrams_.find(history(context_[0], last)); it != trigrams_.end())
-        {
-            cache.trigrams = top(it->second, 4);
-        }
-    }
-    Followers learned;
-    const Key prefix{pairKind, last, {}};
-    if (useUserDictionary_)
-    {
-        for (auto it = users_.lower_bound(prefix);
-             it != users_.end() && it->first.kind == pairKind && it->first.prefix == last; ++it)
-        {
-            const double value = it->second.effective(today);
-            if (value >= 1)
-            {
-                learned.emplace(it->first.word, value);
-            }
-        }
-    }
-    cache.learned = top(learned, 32);
-
     struct Evidence
     {
         double score{-1e9};
         int order{};
         int sources{};
+        bool learned{};
     };
     std::map<std::wstring, Evidence> combined;
-    const auto merge = [&](const auto& ranked, size_t limit, int order, bool user)
+    const auto merge = [&](const Followers& followers, size_t limit, size_t length, int order, bool user)
     {
-        for (const auto& row : ranked | std::views::take(limit))
+        for (const auto& row : top(followers, limit, user ? 3.0 : 2.0))
         {
-            const double posterior = row.count / row.total;
-            const auto base = background_.find(row.word);
-            const double prior = base != background_.end() ? base->second / backgroundTotal_ : 0.0;
-            if (posterior < threshold_ || row.count < (user ? 3.0 : 2.0) || posterior < 1.5 * prior)
-            {
-                continue;
-            }
-            const auto length = last.size() + (order == 3 ? context_[0].size() : 0);
             double score = std::log1p(row.count) + (order == 3 ? 0.25 : 0.0);
             score += length == 1 ? -0.15 : (length == 2 ? -0.07 : 0.0);
             if (user)
@@ -974,11 +960,62 @@ const Association::ContextCache& Association::query()
             ++evidence.sources;
             evidence.score = std::max(evidence.score, score);
             evidence.order = std::max(evidence.order, order);
+            evidence.learned |= user;
         }
     };
-    merge(cache.bigrams, 8, 2, false);
-    merge(cache.trigrams, 4, 3, false);
-    merge(cache.learned, 8, 2, true);
+
+    if (const auto it = bigrams_.find(last); it != bigrams_.end())
+    {
+        cache.bigrams = top(it->second, 32);
+        merge(it->second, 8, last.size(), 2, false);
+    }
+    if (!context_[0].empty())
+    {
+        if (const auto it = trigrams_.find(history(context_[0], last)); it != trigrams_.end())
+        {
+            cache.trigrams = top(it->second, 4);
+            merge(it->second, 4, context_[0].size() + last.size(), 3, false);
+        }
+    }
+    if (combined.empty() && !lastCommit_.empty())
+    {
+        // Keep one extra code unit so an unbroken segment cut by the window cannot match.
+        std::wstring_view segment(lastCommit_);
+        segment.remove_prefix(segment.size() - std::min(segment.size(), segmentLimit + 1));
+        if (const auto delimiter = segment.find_last_of(segmentDelimiters); delimiter != segment.npos)
+        {
+            segment.remove_prefix(delimiter + 1);
+        }
+        if (last.empty())
+        {
+            if (const auto it = bigrams_.find(segment); it != bigrams_.end())
+            {
+                merge(it->second, 8, segment.size(), 2, false);
+            }
+        }
+        if (combined.empty())
+        {
+            if (const auto it = segments_.find(segment); it != segments_.end())
+            {
+                merge(it->second, 8, segment.size(), 2, false);
+            }
+        }
+    }
+    if (useUserDictionary_ && !last.empty())
+    {
+        Followers learned;
+        for (auto it = users_.lower_bound(Key{pairKind, last, {}});
+             it != users_.end() && it->first.kind == pairKind && it->first.prefix == last; ++it)
+        {
+            const double value = it->second.effective(today);
+            if (value >= 1)
+            {
+                learned.emplace(it->first.word, value);
+            }
+        }
+        cache.learned = top(learned, 32);
+        merge(learned, 8, last.size(), 2, true);
+    }
 
     std::vector<std::pair<std::wstring, Evidence>> ranked(combined.begin(), combined.end());
     for (auto& [word, evidence] : ranked)
@@ -1001,12 +1038,12 @@ const Association::ContextCache& Association::query()
     if (!ranked.empty())
     {
         const double maximum = ranked.front().second.score;
-        for (const auto& [word, evidence] : ranked | std::views::take(8))
+        for (const auto& [word, evidence] : ranked)
         {
             const double relative = std::exp(evidence.score - maximum);
             if (relative >= threshold_)
             {
-                cache.predictions.push_back({word, relative, true, {word}});
+                cache.predictions.push_back({word, relative, true, {word}, evidence.learned});
             }
         }
     }

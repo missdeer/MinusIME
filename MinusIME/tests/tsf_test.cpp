@@ -512,6 +512,15 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     restoreFocus();
     check(keys->OnTestKeyDown(context.Get(), '1', 0, &eaten), "cancel settings");
     require(!eaten, "cancel preserves disabled Chinese number conversion");
+    for (const char* letter = wubi ? "TRSH" : "WOXIANG"; *letter; ++letter)
+    {
+        key(*letter);
+    }
+    key(VK_SPACE);
+    require(store.text.ends_with(L"我想"), "commit a dictionary phrase as one candidate");
+    key('A');
+    require(popupWithText(L"7. 回家") && popupWithText(L"8. 学习"), "recall successors of a committed phrase");
+    key(VK_ESCAPE);
     changeSettings(host, wubi, true, wubi);
     restoreFocus();
     const auto beforeNumbers = store.text;

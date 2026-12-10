@@ -35,6 +35,7 @@ struct Candidate
     double score{};
     bool prediction{};
     std::vector<std::wstring> tokens;
+    bool learnedPrediction{};
 };
 
 std::vector<Candidate> chineseNumberCandidates(std::string_view digits);
@@ -95,12 +96,11 @@ class Association
     };
     using UserTable = std::map<Key, Count>;
     using Followers = std::map<std::wstring, double>;
-    using StaticTable = std::map<std::wstring, Followers>;
+    using StaticTable = std::map<std::wstring, Followers, std::less<>>;
     struct Ranked
     {
         std::wstring word;
         double count{};
-        double total{};
     };
     struct ContextCache
     {
@@ -112,12 +112,13 @@ class Association
     };
 
     static void trim(UserTable& table, int kind, size_t limit, int today);
-    static std::vector<Ranked> top(const Followers& followers, size_t limit);
+    std::vector<Ranked> top(const Followers& followers, size_t limit, double predictionMinCount = 0) const;
     void record(Key key, int today);
     const ContextCache& query();
     std::filesystem::path userFile_;
     StaticTable bigrams_;
     StaticTable trigrams_;
+    StaticTable segments_;
     Followers background_;
     double backgroundTotal_{};
     UserTable users_;
@@ -125,6 +126,7 @@ class Association
     std::array<size_t, 2> userSizes_{};
     std::array<size_t, 2> pendingSizes_{};
     std::array<std::wstring, 2> context_;
+    std::wstring lastCommit_;
     std::optional<ContextCache> cache_;
     double threshold_;
     bool useUserDictionary_{true};

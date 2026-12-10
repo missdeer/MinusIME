@@ -60,6 +60,43 @@ int wmain(int argc, wchar_t** argv) {
         starter.commit(L"12", "", {}, false);
         require(starter.predictions().empty(), "numbers clear context");
 
+        for (int i = 0; i < 4; ++i)
+        {
+            starter.commit(L"你好", "nihao", {}, false);
+            require(contains(starter.predictions(), L"世界") && contains(starter.predictions(), L"朋友"),
+                    "recall a known whole word without tokens");
+            starter.commit(L"天气", "tianqi", {L"天气"}, false);
+        }
+        starter.resetContext();
+        starter.commit(L"你好", "nihao", {L"你好"}, false);
+        require(!contains(starter.predictions(), L"天气"), "fallback context does not teach a word pair");
+        starter.commit(L"你好。今天天气", "", {}, false);
+        require(contains(starter.predictions(), L"很好"), "match an indexed segment after punctuation");
+        starter.commit(L"我想", "woxiang", {L"我想"}, false);
+        require(contains(starter.predictions(), L"回家"), "match a whole dictionary candidate as a segment");
+        std::vector<ime::Candidate> fallbackCandidates{{L"回话", 1.1, false, {}}, {L"回家", 1.0, false, {}}};
+        starter.rerank("hui", fallbackCandidates);
+        require(fallbackCandidates.front().text == L"回话", "segment evidence is only used for predictions");
+        for (const auto* text : {L"你好。", L"未收录的词", L"x你好"})
+        {
+            starter.commit(text, "", {}, false);
+            require(starter.predictions().empty(), "empty and unknown segments produce no predictions");
+        }
+
+        for (int i = 0; i < 4; ++i)
+        {
+            starter.resetContext();
+            starter.commit(L"你好", "nihao", {L"你好"}, false);
+            starter.commit(L"你好", "nihao", {L"你好"}, false);
+        }
+        const auto& afterRepeat = starter.predictions();
+        require(afterRepeat.size() == 2 && afterRepeat.front().text == L"世界" && afterRepeat.front().score == 1.0 &&
+                    contains(afterRepeat, L"朋友"),
+                "suppress the just-committed text before ranking the remaining predictions");
+        std::vector<ime::Candidate> repeatCandidates{{L"你们", 1.1, false, {}}, {L"你好", 1.0, false, {}}};
+        starter.rerank("n", repeatCandidates);
+        require(repeatCandidates.front().text == L"你好", "ordinary reranking keeps learned repeat evidence");
+
         const fs::path scratch =
             fs::temp_directory_path() / (L"MinusIME-test-" + std::to_wstring(GetCurrentProcessId()));
         require(fs::create_directory(scratch), "unique test directory");
@@ -107,10 +144,40 @@ int wmain(int argc, wchar_t** argv) {
         fs::resize_file(truncated, fs::file_size(truncated) - 1);
         require(!ime::Dictionary::load(truncated, ime::Scheme::Wubi), "reject a truncated dictionary");
         const auto corpus = scratch / L"counts.txt";
-        std::ofstream(corpus) << "-1 今天 下雨\n3 今天 天气\n10 下周 天气\n";
+        std::ofstream(corpus) << "-1 今天 下雨\n3 今天 天气\n10 下周 天气\n3 好 好\n4 好 你好\n";
         ime::Association counts(corpus, {});
         counts.commit(L"今天", "jintian", {L"今天"}, false);
         require(!contains(counts.predictions(), L"下雨"), "negative frequency does not create a prediction");
+        counts.commit(L"你好", "nihao", {L"你", L"好"}, false);
+        require(!contains(counts.predictions(), L"你好") && contains(counts.predictions(), L"好"),
+                "compare the entire committed text, including multiple tokens");
+        counts.resetContext();
+        require(counts.predictions().empty(), "context reset clears the prediction cache");
+        counts.commit(L"问好", "wenhao", {L"问", L"好"}, false);
+        require(contains(counts.predictions(), L"你好"), "the previous commit can be predicted after new text");
+
+        const auto limitCorpus = scratch / L"limits.txt";
+        std::ofstream(limitCorpus)
+            << "20 天气 甲\n20 天气 乙\n20 天气 丙\n20 天气 丁\n20 天气 戊\n20 天气 己\n20 天气 庚\n20 天气 辛\n"
+               "10 天气 新词\n200 甲 乙 丙 丁 戊 己 庚 辛\n"
+               "20 你好 世界\n15 你好 朋友\n10 你好 同学\n";
+        ime::Association limited(limitCorpus, {}, 2);
+        limited.commit(L"天气", "tianqi", {L"天气"}, false);
+        require(limited.predictions().size() == 1 && limited.predictions().front().text == L"新词",
+                "apply the background frequency filter before truncating the source");
+        for (int i = 0; i < 4; ++i)
+        {
+            limited.resetContext();
+            limited.commit(L"你好", "nihao", {L"你好"}, false);
+            limited.commit(L"伙伴", "huoban", {L"伙伴"}, false);
+        }
+        limited.resetContext();
+        limited.commit(L"你好", "nihao", {L"你好"}, false);
+        const auto& withLearned = limited.predictions();
+        require(withLearned.size() == 4 && withLearned.back().text == L"伙伴" && withLearned.back().learnedPrediction,
+                "keep a qualified lower-ranked personal prediction available to the candidate window");
+        limited.useUserDictionary(false);
+        require(!contains(limited.predictions(), L"伙伴"), "excluding the user dictionary clears personal predictions");
 
         ime::Association first({}, db);
         ime::Association second({}, db);

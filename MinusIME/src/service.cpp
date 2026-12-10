@@ -1057,15 +1057,27 @@ class Service final : public ITfTextInputProcessorEx,
         if (page_ == 0 && !settings_.noDigitSelection)
         {
             size_t index = capacity;
+            const size_t end = capacity + 3;
+            bool hasLearned = false;
             for (const auto& prediction : predicted_)
             {
-                if (std::ranges::find(normal_, prediction.text, &Candidate::text) == normal_.end())
+                if (std::ranges::find(normal_, prediction.text, &Candidate::text) != normal_.end())
+                {
+                    continue;
+                }
+                if (index < end)
                 {
                     rows[index++] = &prediction;
-                    if (index == capacity + 3)
-                    {
-                        break;
-                    }
+                    hasLearned |= prediction.learnedPrediction;
+                }
+                else if (prediction.learnedPrediction)
+                {
+                    rows[end - 1] = &prediction;
+                    break;
+                }
+                if (index == end && hasLearned)
+                {
+                    break;
                 }
             }
         }
