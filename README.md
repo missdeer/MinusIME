@@ -19,7 +19,7 @@ cmake --install build-msvc-x64 --prefix out/x64
 deploy.bat check
 ```
 
-然后在管理员终端进入 `MinusIME` 目录，运行 `deploy.bat install`。重开要输入文字的应用，按 Win+空格选择「拼音减减」或「五笔减减」。用 `nihao` 或 `wqvb` 输入「你好」。如需卸载，在管理员终端运行 `deploy.bat uninstall`。
+然后双击 `MinusIME` 目录下的 `install.bat`，在 Windows 弹出用户账户控制提示时确认。重开要输入文字的应用，按 Win+空格选择「拼音减减」或「五笔减减」。用 `nihao` 或 `wqvb` 输入「你好」。如需卸载，双击同目录的 `uninstall.bat`。
 
 32 位构建、输入按键、联想数据和皮肤格式的详细说明见[项目使用文档](MinusIME/README.md)。
 

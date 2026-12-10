@@ -17,13 +17,15 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 ## 安装和卸载
 
-在项目目录打开管理员终端，用以下命令部署或卸载。脚本直接注册 out 中的 DLL。在 x64 Windows 上，如果同时存在 x86 DLL，也会注册 32 位版本。验证期间请保留 out 目录。
+在项目目录运行 `deploy.bat check` 检查构建产物，然后双击 `install.bat` 安装，或双击 `uninstall.bat` 卸载。安装和卸载会在需要时弹出 Windows 用户账户控制提示。
 
 ```bat
 .\deploy.bat check
-.\deploy.bat install
-.\deploy.bat uninstall
+.\install.bat
+.\uninstall.bat
 ```
+
+脚本直接注册 `out` 中的 DLL。在 x64 Windows 上，如果同时存在 x86 DLL，也会注册 32 位版本。请保留 `out` 目录。
 
 注册后重开待测试应用，通过 Win+空格切换输入法。若列表里没有简体中文，先在 Windows 语言设置中添加中文（简体，中国），再检查该语言下的键盘列表。注册遵循 Windows TSF 的 COM 和语言配置流程。 [Microsoft TSF 注册文档](https://learn.microsoft.com/en-us/windows/win32/tsf/text-service-registration)
 

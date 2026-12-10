@@ -4,14 +4,29 @@ setlocal EnableExtensions DisableDelayedExpansion
 set "action=%~1"
 if not defined action set "action=install"
 if not "%~2"=="" goto usage
-if /i "%action%"=="install" goto prepare
-if /i "%action%"=="uninstall" goto prepare
+if /i "%action%"=="install" goto requireAdmin
+if /i "%action%"=="uninstall" goto requireAdmin
 if /i "%action%"=="check" goto prepare
 
 :usage
 echo Usage: deploy.bat [install^|uninstall^|check]
-echo Run install and uninstall from an Administrator terminal.
 exit /b 2
+
+:requireAdmin
+set "MINUSIME_DEPLOY_DIR=%~dp0"
+set "MINUSIME_DEPLOY_ACTION=%action%"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command ^
+    "$identity = [Security.Principal.WindowsIdentity]::GetCurrent();" ^
+    "$principal = [Security.Principal.WindowsPrincipal]::new($identity);" ^
+    "if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 10 }" ^
+    "try {" ^
+    "    $arguments = '/d /v:off /c .\deploy.bat ' + $env:MINUSIME_DEPLOY_ACTION;" ^
+    "    $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $arguments -WorkingDirectory $env:MINUSIME_DEPLOY_DIR -Verb RunAs -Wait -PassThru -ErrorAction Stop;" ^
+    "    exit $process.ExitCode" ^
+    "} catch { Write-Error $_; exit 1 }"
+set "result=%errorlevel%"
+if "%result%"=="10" goto prepare
+exit /b %result%
 
 :prepare
 set "output=%~dp0out"
