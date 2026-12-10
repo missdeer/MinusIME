@@ -189,6 +189,53 @@ void checkNarrowStatus(const fs::path& root)
             "status menu lists and checks installed base dictionaries");
 }
 
+void checkBaiduCandidateResize(const fs::path& source, const fs::path& root, SIZE horizontal, int verticalHeight)
+{
+    require(ime::skin::importFile(source, root), "load Baidu candidate skin");
+    const auto manifest = root / selected(root) / L"skin.ini";
+    wchar_t margin[32]{};
+    GetPrivateProfileStringW(L"vertical", L"code_margin", L"", margin, ARRAYSIZE(margin), manifest.c_str());
+    require(std::wstring_view(margin) == L"20,24,38,2", "Baidu code uses its own margins");
+    require(GetPrivateProfileIntW(L"vertical", L"candidate_gap", 0, manifest.c_str()) == 8,
+            "Baidu candidate gap includes the code bottom and candidate top margins");
+    struct Host
+    {
+        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+        ~Host()
+        {
+            DestroyWindow(window);
+        }
+    } host;
+    require(host.window, "Baidu candidate host");
+
+    ime::SkinWindows skin;
+    skin.load(root);
+    using ime::SkinText;
+    const ime::SkinLine lines[]{{L"gg  1/12", SkinText::Code}, {L"► 1. 五", SkinText::Selected},
+                                {L"2. 珏", SkinText::Normal},  {L"3. 瑟", SkinText::Normal},
+                                {L"4. 琴", SkinText::Normal},  {L"5. 琵", SkinText::Normal}};
+    const RECT caret{20, 20, 22, 40};
+    skin.showCandidates(host.window, caret, lines, true);
+    const auto popup = FindWindowW(L"STATIC", L"gg  1/12\r\n► 1. 五\r\n2. 珏\r\n3. 瑟\r\n4. 琴\r\n5. 琵");
+    RECT client{};
+    const auto dpi = GetDpiForWindow(host.window);
+    require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) &&
+                client.right > MulDiv(horizontal.cx, dpi, 96) && client.bottom == MulDiv(horizontal.cy, dpi, 96),
+            "Baidu horizontal candidates widen at the original artwork height");
+    skin.showCandidates(host.window, caret, lines, false);
+    require(GetClientRect(popup, &client) && client.bottom > MulDiv(verticalHeight, dpi, 96),
+            "Baidu vertical frame expands for additional candidates");
+
+    std::vector<ime::SkinLine> wrapped(std::begin(lines), std::end(lines));
+    wrapped.insert(wrapped.end(), 7, {L"一条用于验证候选窗口换行后的较长候选词", SkinText::Normal});
+    skin.showCandidates(host.window, caret, wrapped, true);
+    require(GetClientRect(popup, &client) && client.bottom > MulDiv(horizontal.cy, dpi, 96),
+            "Baidu horizontal frame grows when candidates wrap");
+    skin.showCandidates(host.window, caret, lines, true);
+    require(GetClientRect(popup, &client) && client.bottom == MulDiv(horizontal.cy, dpi, 96),
+            "Baidu restores the horizontal frame after the wrapped candidates are removed");
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -257,6 +304,17 @@ int wmain(int argc, wchar_t** argv) {
                     }
                 }
             }
+            if (path.stem() == L"多肉-向阳" || path.stem() == L"【雨欣】蓝色海洋")
+            {
+                const auto manifest = active / L"skin.ini";
+                const UINT tileY = path.stem() == L"多肉-向阳" ? 1 : 0;
+                for (const auto layout : {L"horizontal", L"vertical"})
+                {
+                    require(GetPrivateProfileIntW(layout, L"tile_x", 0, manifest.c_str()) == 1 &&
+                                GetPrivateProfileIntW(layout, L"tile_y", 0, manifest.c_str()) == tileY,
+                            "Baidu draw style selects the tiling axes");
+                }
+            }
         }
         require(imported >= 8, "vendor fixtures");
         auto illustrated = fs::path(argv[1]) / L"喵喵很坚强.ssf";
@@ -286,6 +344,8 @@ int wmain(int argc, wchar_t** argv) {
         std::ofstream(broken) << "invalid";
         require(!ime::skin::importFile(broken, root) && selected(root) == active, "preserve active skin on error");
         checkCandidateResize(fs::path(argv[1]) / L"星语糯糯.ssf", root);
+        checkBaiduCandidateResize(fs::path(argv[1]) / L"莫弈·你是我心动的唯一真相.bps", root, {255, 114}, 116);
+        checkBaiduCandidateResize(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, {256, 114}, 118);
         checkNarrowStatus(root);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

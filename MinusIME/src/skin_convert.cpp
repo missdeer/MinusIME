@@ -567,6 +567,13 @@ Skin baidu(const Entries& entries)
         Style style;
         style.image = image(entries, get(background.attributes, L"file"));
         style.slice = numbers<4>(get(background.attributes, L"stretchArea"));
+        if (type != L"bkground")
+        {
+            const auto drawStyle = get(background.attributes, L"drawStyle");
+            // 1 stretches, 2 tiles both axes, 3 tiles horizontally, and 4 tiles vertically.
+            style.tileX = drawStyle == L"2" || drawStyle == L"3";
+            style.tileY = drawStyle == L"2" || drawStyle == L"4";
+        }
         return style;
     };
     Skin skin{std::wstring(get(metadata.child(L"name").attributes, L"value")),
@@ -580,8 +587,13 @@ Skin baidu(const Entries& entries)
         style = styleFor(candidate, horizontal ? L"bkgroundH" : L"bkgroundV");
         const auto& props = candidate.attributes;
         const auto pad = numbers<4>(get(props, horizontal ? L"marginH" : L"marginV")).value_or(Insets{10, 6, 10, 8});
-        const auto comp = numbers<4>(get(props, horizontal ? L"compMarginH" : L"compMarginV")).value_or(pad);
-        style.margin = Insets{std::max(pad[0], comp[0]), comp[1], std::max(pad[2], comp[2]), pad[3]};
+        const auto comp = numbers<4>(get(props, horizontal ? L"compMarginH" : L"compMarginV"));
+        style.margin = pad;
+        style.codeMargin = comp ? comp : numbers<4>(get(props, L"compMargin"));
+        if (style.codeMargin)
+        {
+            style.candidateGap = std::max(0, (*style.codeMargin)[3]) + std::max(0, pad[1]);
+        }
         const auto font = get(props, L"fontCand");
         const auto delimiter = font.find(L',');
         style.font = font.substr(0, delimiter);

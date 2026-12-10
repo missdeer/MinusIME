@@ -46,6 +46,7 @@ struct Style
     RECT artwork{};
     std::vector<Overlay> overlays;
     bool compact{};
+    bool baiduCandidate{};
     std::array<std::array<int, 4>, 4> statusButtons{};
     std::array<std::array<std::unique_ptr<Bitmap>, 2>, 4> statusIcons{};
 };
@@ -147,7 +148,8 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
 {
     Style style;
     const auto ini = folder / L"skin.ini";
-    style.slices = insets(setting(name, L"slice", ini), {}, 2048);
+    const auto slice = setting(name, L"slice", ini);
+    style.slices = insets(slice, {}, 2048);
     style.tileX = setting(name, L"tile_x", ini) == L"1";
     style.tileY = setting(name, L"tile_y", ini) == L"1";
     const auto margin = setting(name, L"margin", ini);
@@ -181,6 +183,19 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
     style.image = loadPng(folder / (std::wstring(name) + L".png"));
     style.compact = setting(name, L"compact", ini) == L"1";
     const bool statusWindow = std::wstring_view(name) == L"status";
+    style.baiduCandidate = !statusWindow && setting(L"skin", L"source", ini) == L"bps";
+    if (style.image && style.baiduCandidate && !slice.empty())
+    {
+        // The Baidu editor insets its stretch rectangle by one pixel and keeps a one-pixel strip for reversed cuts.
+        const auto toInsets = [](int& first, int& last, int size)
+        {
+            first = std::min(first + 1, size - 1);
+            last = size - std::clamp(last - 1, first + 1, size);
+        };
+        auto& [left, top, right, bottom] = style.slices;
+        toInsets(left, right, static_cast<int>(style.image->GetWidth()));
+        toInsets(top, bottom, static_cast<int>(style.image->GetHeight()));
+    }
     if (style.image && (style.compact || statusWindow))
     {
         int rightMargin = 0;
@@ -351,7 +366,7 @@ std::array<int, 4> scaledCuts(int size, const std::array<int, 4>& source, float 
 std::array<int, 4> verticalCuts(const Style& style, int imageHeight, int firstCandidate)
 {
     const auto cuts = frameCuts(imageHeight, style.slices[1], style.slices[3]);
-    if (style.codeMargins && !style.tileY && firstCandidate >= cuts[2])
+    if (style.codeMargins && !style.baiduCandidate && !style.tileY && firstCandidate >= cuts[2])
     {
         // Split SSF code and candidate margins can put the divider below the stretch strip.
         const int top = std::min(firstCandidate, imageHeight - 1);
@@ -866,12 +881,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         const int reducedLeft = left * budget / (left + right);
         return std::pair{reducedLeft, budget - reducedLeft};
     };
-    const auto candidateInsets = horizontalInsets(style.margins);
-    const auto codeInsets = style.codeMargins ? horizontalInsets(*style.codeMargins) : candidateInsets;
-    const auto& codeMargins = style.codeMargins ? *style.codeMargins : style.margins;
-    const int top = std::min(availableHeight / 5, int(codeMargins[1] * scale));
-    const int imageHeight = style.image ? static_cast<int>(style.image->GetHeight()) : 0;
-    const int candidateGap = std::min(availableHeight / 5, int(style.candidateGap * scale));
+    const bool hasCode = !lines.empty() && lines.front().role == SkinText::Code;
     const float gap = 6 * scale;
     struct Placement
     {
@@ -881,12 +891,65 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         float width;
     };
     std::vector<Placement> placed;
-    std::wstring text;
-    float rowWidth = 0;
     float widest = 0;
-    int row = 0;
-    int textBottom = top;
+    int textBottom = 0;
     int firstCandidate = 0;
+    const auto layout = [&](const Style& frame)
+    {
+        const auto candidateInsets = horizontalInsets(frame.margins);
+        const auto codeInsets = frame.codeMargins ? horizontalInsets(*frame.codeMargins) : candidateInsets;
+        const auto& codeMargins = frame.codeMargins ? *frame.codeMargins : frame.margins;
+        const bool baiduWithoutCode = frame.baiduCandidate && !hasCode;
+        const int topPadding = baiduWithoutCode ? frame.margins[1] : codeMargins[1];
+        const int top = std::min(availableHeight / 5, int(topPadding * scale));
+        const int candidateGap = baiduWithoutCode ? 0 : std::min(availableHeight / 5, int(frame.candidateGap * scale));
+        placed.clear();
+        float rowWidth = 0;
+        widest = 0;
+        int row = 0;
+        textBottom = top;
+        firstCandidate = 0;
+        for (const auto& line : lines)
+        {
+            const bool isCode = line.role == SkinText::Code;
+            const auto [left, right] = isCode ? codeInsets : candidateInsets;
+            const float usableWidth = float(limit - left - right);
+            const float width = std::min(usableWidth, textWidth(measure, *font, line.text) + 2 * scale);
+            if (!placed.empty() &&
+                (!horizontal || placed.back().line->role == SkinText::Code || rowWidth + gap + width > usableWidth))
+            {
+                ++row;
+                rowWidth = 0;
+            }
+            const float x = rowWidth ? rowWidth + gap : 0;
+            const int y = top + row * lineHeight + (isCode ? 0 : candidateGap);
+            if (!isCode && firstCandidate == 0)
+            {
+                firstCandidate = y;
+            }
+            placed.push_back({&line, left + x, float(y), width});
+            rowWidth = x + width;
+            widest = std::max(widest, left + rowWidth + right);
+            textBottom = y + lineHeight;
+        }
+        return row;
+    };
+    const int lastRow = layout(style);
+    const auto bottomPadding = [&](int margin)
+    {
+        return std::min(availableHeight / 5, int(margin * scale));
+    };
+    const auto& vertical = state_->vertical;
+    // The horizontal BPS artwork is designed for a single candidate row.
+    const bool useVerticalFrame =
+        horizontal && style.baiduCandidate && style.image && vertical.image && lastRow > int(hasCode) &&
+        textBottom + bottomPadding(style.margins[3]) > std::lround(style.image->GetHeight() * scale);
+    const auto& frame = useVerticalFrame ? vertical : style;
+    if (useVerticalFrame)
+    {
+        layout(frame);
+    }
+    std::wstring text;
     for (const auto& line : lines)
     {
         if (!text.empty())
@@ -894,39 +957,21 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             text += L"\r\n";
         }
         text += line.text;
-        const bool isCode = line.role == SkinText::Code;
-        const auto [left, right] = isCode ? codeInsets : candidateInsets;
-        const float usableWidth = float(limit - left - right);
-        const float width = std::min(usableWidth, textWidth(measure, *font, line.text) + 2 * scale);
-        if (!placed.empty() &&
-            (!horizontal || placed.back().line->role == SkinText::Code || rowWidth + gap + width > usableWidth))
-        {
-            ++row;
-            rowWidth = 0;
-        }
-        const float x = rowWidth ? rowWidth + gap : 0;
-        const int y = top + row * lineHeight + (isCode ? 0 : candidateGap);
-        if (!isCode && firstCandidate == 0)
-        {
-            firstCandidate = y;
-        }
-        placed.push_back({&line, left + x, float(y), width});
-        rowWidth = x + width;
-        widest = std::max(widest, left + rowWidth + right);
-        textBottom = y + lineHeight;
     }
-    int minWidth = style.image ? static_cast<int>(style.image->GetWidth()) : 136;
-    int minHeight = imageHeight;
+    int minWidth = frame.image ? static_cast<int>(frame.image->GetWidth()) : 136;
+    const int imageHeight = frame.image ? static_cast<int>(frame.image->GetHeight()) : 0;
+    int minHeight = useVerticalFrame ? std::max(imageHeight, static_cast<int>(style.image->GetHeight())) : imageHeight;
     const int header = int(std::ceil(firstCandidate / scale));
-    int fixedBottom = imageHeight ? imageHeight - verticalCuts(style, imageHeight, header)[2] : 0;
-    if (style.compact && style.image)
+    int fixedBottom =
+        imageHeight && !frame.baiduCandidate ? imageHeight - verticalCuts(frame, imageHeight, header)[2] : 0;
+    if (frame.compact && frame.image)
     {
-        const auto x = frameCuts(minWidth, style.slices[0], style.slices[2]);
-        const auto y = frameCuts(minHeight, style.slices[1], style.slices[3]);
+        const auto x = frameCuts(minWidth, frame.slices[0], frame.slices[2]);
+        const auto y = frameCuts(minHeight, frame.slices[1], frame.slices[3]);
         minWidth = x[1] + x[3] - x[2] + 1;
         minHeight = y[1] + y[3] - y[2] + 1;
         fixedBottom = 0;
-        for (const auto& art : style.overlays)
+        for (const auto& art : frame.overlays)
         {
             const int imageSpaceX = art.align % 3 == 2 ? art.width - art.ink.left : art.ink.right;
             const int imageSpaceY = art.align / 3 == 2 ? art.height - art.ink.top : art.ink.bottom;
@@ -934,7 +979,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             minHeight = std::max(minHeight, imageSpaceY + std::abs(art.y));
         }
     }
-    const int bottom = std::min(availableHeight / 5, int(std::max(style.margins[3], fixedBottom) * scale));
+    const int bottom = bottomPadding(std::max(frame.margins[3], fixedBottom));
     const LONG width = std::clamp(std::max(std::lround(minWidth * scale), long(std::ceil(widest))), 1L, long(limit));
     const LONG height =
         std::clamp(std::max(std::lround(minHeight * scale), long(textBottom + bottom)), 1L, long(availableHeight));
@@ -947,8 +992,8 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     showLayer(state_->candidates, location, {width, height}, text,
               [&](Graphics& graphics)
               {
-                  drawFrame(graphics, style, width, height, scale, header);
-                  drawOverlays(graphics, style, width, height, scale);
+                  drawFrame(graphics, frame, width, height, scale, header);
+                  drawOverlays(graphics, frame, width, height, scale);
                   for (const auto& item : placed)
                   {
                       Color color = style.text;
