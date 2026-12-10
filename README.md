@@ -1,0 +1,28 @@
+# MinusIME · 拼音减减与五笔减减
+
+MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服务框架（TSF）。同一个 DLL 提供两套输入方案，分别支持全拼与词条简拼、五笔 86。
+
+- 支持上下文联想和本地词频学习。
+- 支持横排和竖排候选窗口，以及搜狗 `.ssf`、QQ `.qpys` 和百度 `.bps` 皮肤导入。
+- 右键点击状态栏，选择「设置」即可调整候选数量、翻页和选字键、中文数字及字库范围。两套输入方案分别保存设置。
+
+## 从源码安装
+
+需要 Visual Studio 2022 17.14 的 C++ 桌面开发工具、Windows SDK、CMake 3.26 或更新版本及 Ninja。在 x64 Native Tools Command Prompt 中，从仓库根目录运行：
+
+```bat
+cd MinusIME
+cmake -S . -B build-msvc-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-msvc-x64
+ctest --test-dir build-msvc-x64 --output-on-failure
+cmake --install build-msvc-x64 --prefix out/x64
+deploy.bat check
+```
+
+然后在管理员终端进入 `MinusIME` 目录，运行 `deploy.bat install`。重开要输入文字的应用，按 Win+空格选择「拼音减减」或「五笔减减」。用 `nihao` 或 `wqvb` 输入「你好」。如需卸载，在管理员终端运行 `deploy.bat uninstall`。
+
+32 位构建、输入按键、联想数据和皮肤格式的详细说明见[项目使用文档](MinusIME/README.md)。
+
+## 许可证
+
+MinusIME 项目采用 GNU GPLv3。完整条款见 [LICENSE](LICENSE)。随附码表和 miniz 的许可证分别位于[码表目录](MinusIME/data/)和 [miniz 许可证文件](MinusIME/third_party/miniz/LICENSE)。
