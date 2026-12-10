@@ -7,6 +7,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 
 using Microsoft::WRL::ComPtr;
@@ -189,6 +190,43 @@ void checkNarrowStatus(const fs::path& root)
             "status menu lists and checks installed base dictionaries");
 }
 
+void checkBaiduStatus(const fs::path& source, const fs::path& root, int height, const std::array<POINT, 4>& points)
+{
+    require(ime::skin::importFile(source, root), "load Baidu status skin");
+    struct Host
+    {
+        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+        ~Host()
+        {
+            DestroyWindow(window);
+        }
+    } host;
+    require(host.window, "Baidu status host");
+    ime::SkinWindows skin;
+    skin.load(root);
+    std::optional<ime::StatusButton> clicked;
+    skin.showStatus(host.window, L"MinusIME Baidu status test", true, false, false, false,
+                    [](void* context, ime::StatusButton button, HWND)
+                    {
+                        *static_cast<std::optional<ime::StatusButton>*>(context) = button;
+                    },
+                    &clicked);
+    const auto popup = FindWindowW(L"STATIC", L"MinusIME Baidu status test  中  半  .,  皮");
+    RECT client{};
+    const auto dpi = GetDpiForWindow(host.window);
+    require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) &&
+                client.bottom == MulDiv(height, dpi, 96),
+            "Baidu status buttons stay within the frame height");
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        const auto point = MAKELPARAM(MulDiv(points[i].x, dpi, 96), MulDiv(points[i].y, dpi, 96));
+        clicked.reset();
+        SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, point);
+        SendMessageW(popup, WM_LBUTTONUP, 0, point);
+        require(clicked == static_cast<ime::StatusButton>(i), "click the Baidu status icon at its rendered position");
+    }
+}
+
 void checkBaiduCandidateResize(const fs::path& source, const fs::path& root, SIZE horizontal, int verticalHeight)
 {
     require(ime::skin::importFile(source, root), "load Baidu candidate skin");
@@ -346,6 +384,13 @@ int wmain(int argc, wchar_t** argv) {
         checkCandidateResize(fs::path(argv[1]) / L"星语糯糯.ssf", root);
         checkBaiduCandidateResize(fs::path(argv[1]) / L"莫弈·你是我心动的唯一真相.bps", root, {255, 114}, 116);
         checkBaiduCandidateResize(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, {256, 114}, 118);
+        checkBaiduStatus(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, 85,
+                         {{{20, 53}, {68, 53}, {44, 53}, {178, 43}}});
+        const auto blue = fs::path(argv[1]) / L"【雨欣】魅惑蓝.bps";
+        if (fs::exists(blue))
+        {
+            checkBaiduStatus(blue, root, 52, {{{48, 27}, {69, 27}, {86, 27}, {111, 27}}});
+        }
         checkNarrowStatus(root);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

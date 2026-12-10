@@ -627,7 +627,7 @@ Skin baidu(const Entries& entries)
         }
         const auto position = numbers<2>(get(button.attributes, L"position"));
         const auto size = numbers<2>(get(button.attributes, L"size"));
-        if (position && size)
+        if (position && size && get(button.attributes, L"unseen") != L"true")
         {
             skin.buttons[index] = Insets{(*position)[0], (*position)[1], (*size)[0], (*size)[1]};
         }
