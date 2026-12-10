@@ -398,6 +398,7 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
     const auto y = verticalCuts(style, static_cast<int>(style.image->GetHeight()), firstCandidate);
     const auto dx = scaledCuts(width, x, scale);
     const auto dy = scaledCuts(height, y, scale);
+    const auto saved = graphics.Save();
     graphics.SetInterpolationMode(InterpolationModeNearestNeighbor);
     graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
     for (int row = 0; row < 3; ++row)
@@ -425,6 +426,7 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
             graphics.DrawImage(style.image.get(), dest, source.X, source.Y, source.Width, source.Height, UnitPixel);
         }
     }
+    graphics.Restore(saved);
 }
 
 void drawOverlays(Graphics& graphics, const Style& style, LONG width, LONG height, float scale)
@@ -943,7 +945,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             {
                 firstCandidate = y;
             }
-            placed.push_back({&line, left + x, float(y), width});
+            placed.push_back({&line, std::round(left + x), float(y), width});
             rowWidth = x + width;
             widest = std::max(widest, left + rowWidth + right);
             textBottom = y + lineHeight;
