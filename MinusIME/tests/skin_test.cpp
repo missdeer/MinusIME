@@ -245,7 +245,11 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
         require(imported >= 8, "vendor fixtures");
-        const auto illustrated = fs::path(argv[1]).parent_path() / L"喵喵很坚强.ssf";
+        auto illustrated = fs::path(argv[1]) / L"喵喵很坚强.ssf";
+        if (!fs::exists(illustrated))
+        {
+            illustrated = fs::path(argv[1]).parent_path() / L"喵喵很坚强.ssf";
+        }
         if (fs::exists(illustrated)) {
             require(ime::skin::importFile(illustrated, root), "illustrated SSF");
             const auto manifest = root / selected(root) / L"skin.ini";
@@ -257,9 +261,9 @@ int wmain(int argc, wchar_t** argv) {
             GetPrivateProfileStringW(L"horizontal", L"candidate_gap", L"", value, ARRAYSIZE(value), manifest.c_str());
             require(std::wstring_view(value) == L"18", "space between the code and candidate rows");
             GetPrivateProfileStringW(L"status", L"button_language", L"", value, ARRAYSIZE(value), manifest.c_str());
-            require(std::wstring_view(value) == L"112,61,20,20", "language button keeps its source position");
+            require(std::wstring_view(value) == L"112,61,26,26", "language button keeps its source position and size");
             GetPrivateProfileStringW(L"status", L"button_skin", L"", value, ARRAYSIZE(value), manifest.c_str());
-            require(std::wstring_view(value) == L"112,87,20,20", "skin button keeps its source position");
+            require(std::wstring_view(value) == L"112,87,26,26", "skin button keeps its source position and size");
         }
         const auto active = selected(root);
         require(!ime::skin::importFile(root / active / L"skin.ini", root) && selected(root) == active,

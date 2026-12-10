@@ -1,0 +1,52 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test x64 and x86
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: MinusIME
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Locate Visual Studio 2022
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -all -latest -products '*' -version '[17.14,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) {
+            throw 'Visual Studio 2022 17.14 with MSVC x64 and x86 tools is required.'
+          }
+          "MINUSIME_VS2022=$installation" >> $env:GITHUB_ENV
+
+      - name: Build, test, and stage both architectures
+        shell: cmd
+        run: |
+          @echo off
+          for %%A in (x64 x86) do (
+            setlocal
+            call "%MINUSIME_VS2022%\Common7\Tools\VsDevCmd.bat" -arch=%%A -host_arch=x64 || exit 1
+            cmake -S . -B build-msvc-%%A -G Ninja -DCMAKE_BUILD_TYPE=Release || exit 1
+            cmake --build build-msvc-%%A || exit 1
+            ctest --test-dir build-msvc-%%A --output-on-failure --no-tests=error --timeout 60 || exit 1
+            cmake --install build-msvc-%%A --prefix out/%%A || exit 1
+            endlocal
+          )
+
+      - name: Verify deployable packages
+        shell: cmd
+        run: deploy.bat check
