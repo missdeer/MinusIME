@@ -86,28 +86,45 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
     return FAILED(hr) ? hr : result;
 }
 
-std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& data)
+std::filesystem::path baseDictionaryPath(Scheme scheme, const std::filesystem::path& data)
+{
+    const auto name = scheme == Scheme::Pinyin ? L"pinyin.v1.dict" : L"wubi.v1.dict";
+    if (data.parent_path().filename() == L"x86")
+    {
+        // Both DLLs in the dual-architecture package map the native package's files.
+        const auto shared = data.parent_path().parent_path() / L"x64" / L"data" / name;
+        std::error_code error;
+        if (std::filesystem::is_regular_file(shared, error))
+        {
+            return shared;
+        }
+    }
+    return data / name;
+}
+
+std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& base,
+                                                const std::filesystem::path& merged)
 {
     static std::mutex mutex;
     static std::array<std::weak_ptr<const Dictionary>, 2> dictionaries;
+    static std::array<std::weak_ptr<const Dictionary>, 2> mergedDictionaries;
     std::scoped_lock lock(mutex);
-    auto& entry = dictionaries[scheme == Scheme::Pinyin ? 0 : 1];
+    const auto index = scheme == Scheme::Pinyin ? 0 : 1;
+    if (!merged.empty())
+    {
+        auto& mergedDictionary = mergedDictionaries[index];
+        auto result = Dictionary::load(merged, scheme, mergedDictionary.lock());
+        mergedDictionary = result;
+        if (result)
+        {
+            return result;
+        }
+    }
+    auto& entry = dictionaries[index];
     auto result = entry.lock();
     if (!result)
     {
-        const auto name = scheme == Scheme::Pinyin ? L"pinyin.v1.dict" : L"wubi.v1.dict";
-        auto path = data / name;
-        if (data.parent_path().filename() == L"x86")
-        {
-            // Both DLLs in the dual-architecture package map the native package's files.
-            const auto shared = data.parent_path().parent_path() / L"x64" / L"data" / name;
-            std::error_code error;
-            if (std::filesystem::is_regular_file(shared, error))
-            {
-                path = shared;
-            }
-        }
-        result = Dictionary::load(path, scheme);
+        result = Dictionary::load(base, scheme);
         entry = result;
     }
     return result;
@@ -371,12 +388,17 @@ class Service final : public ITfTextInputProcessorEx,
         try
         {
             const auto data = modulePath().parent_path() / L"data";
-            dictionary_ = dictionaryFor(profile_.scheme, data);
+            const auto local = userDirectory();
+            baseDictionary_ = baseDictionaryPath(profile_.scheme, data);
+            if (!local.empty())
+            {
+                mergedDictionary_ = local / L"dictionaries" / baseDictionary_.filename();
+            }
+            dictionary_ = dictionaryFor(profile_.scheme, baseDictionary_, mergedDictionary_);
             if (!dictionary_)
             {
                 return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
             }
-            const auto local = userDirectory();
             std::filesystem::path learning;
             if (!local.empty())
             {
@@ -1118,6 +1140,10 @@ class Service final : public ITfTextInputProcessorEx,
 
     HRESULT refresh(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string code)
     {
+        if (!mergedDictionary_.empty())
+        {
+            dictionary_ = dictionaryFor(profile_.scheme, baseDictionary_, mergedDictionary_);
+        }
         if (!dictionary_ || learning_.empty())
         {
             return S_FALSE;
@@ -1392,7 +1418,7 @@ class Service final : public ITfTextInputProcessorEx,
                     {
                         skin_.load(skinDirectory_);
                         skin_.showStatus(owner, profile_.chinese, chinese_, fullWidth_, chinesePunctuation_,
-                                         horizontal_, statusClick, this);
+                                         horizontal_, statusClick, this, !mergedDictionary_.empty());
                         return;
                     }
                 }
@@ -1433,6 +1459,21 @@ class Service final : public ITfTextInputProcessorEx,
                     showSettings(GetAncestor(window, GA_ROOTOWNER), service.profile_);
                     service.showingSettings_ = false;
                     service.reloadSettings();
+                }
+                break;
+            case StatusButton::Dictionaries:
+                if (!service.showingSettings_ && !service.mergedDictionary_.empty())
+                {
+                    service.showingSettings_ = true;
+                    service.boundary();
+                    showCellDictionaries(GetAncestor(window, GA_ROOTOWNER), service.baseDictionary_,
+                                         service.mergedDictionary_, service.profile_);
+                    service.showingSettings_ = false;
+                    if (service.manager_)
+                    {
+                        service.dictionary_ =
+                            dictionaryFor(service.profile_.scheme, service.baseDictionary_, service.mergedDictionary_);
+                    }
                 }
                 break;
             case StatusButton::Skin:
@@ -1577,6 +1618,8 @@ class Service final : public ITfTextInputProcessorEx,
     bool selectingSkin_{};
     bool showingSettings_{};
     InputSettings settings_;
+    std::filesystem::path baseDictionary_;
+    std::filesystem::path mergedDictionary_;
     std::shared_ptr<const Dictionary> dictionary_;
     std::list<LearningSession> learning_;
     std::string code_;

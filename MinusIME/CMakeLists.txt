@@ -14,12 +14,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_compile_options(/utf-8 $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
 add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 
-add_library(ime_engine STATIC src/engine.cpp)
+add_library(ime_engine STATIC src/engine.cpp src/cell_dictionary.cpp)
 target_include_directories(ime_engine PUBLIC src)
 target_link_libraries(ime_engine PRIVATE winsqlite3)
 
 enable_language(RC)
-add_library(MinusIME SHARED src/server.cpp src/service.cpp src/settings.cpp src/settings.rc
+add_library(MinusIME SHARED src/server.cpp src/service.cpp src/settings.cpp src/settings.rc src/cell_dictionary_dialog.cpp
     src/skin.cpp src/skin_import.cpp src/MinusIME.def)
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz PUBLIC third_party/miniz)

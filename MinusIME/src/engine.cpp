@@ -16,6 +16,8 @@
 #include <ranges>
 #include <set>
 #include <sstream>
+#include <tuple>
+#include <unordered_map>
 
 namespace ime
 {
@@ -163,94 +165,73 @@ std::wstring columnText(sqlite3_stmt* statement, int index)
     return data && length <= 16 ? std::wstring(data, length) : std::wstring{};
 }
 
-} // namespace
-
-bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme)
+struct SourceEntry
 {
-    struct SourceEntry
+    std::string code;
+    std::wstring word;
+    double score;
+    uint64_t requiredLetters;
+};
+
+std::pair<std::string, uint64_t> encodePinyin(std::string_view code)
+{
+    uint64_t requiredLetters = 0;
+    std::string joined;
+    for (const auto syllable : code | std::views::split(' '))
     {
-        std::string code;
-        std::wstring word;
-        double score;
-        uint64_t requiredLetters;
-    };
-    std::vector<SourceEntry> entries;
-    std::ifstream input(source);
-    std::string line;
-    bool started = false;
-    while (std::getline(input, line))
-    {
-        if (!started)
-        {
-            started = line == "...";
-            continue;
-        }
-        if (line.empty() || line.front() == '#')
+        const std::string_view part(syllable);
+        if (part.empty())
         {
             continue;
         }
-        const auto first = line.find('\t');
-        if (first == std::string::npos)
+        if (joined.size() + part.size() > 64)
         {
-            continue;
+            joined.clear();
+            break;
         }
-        const auto second = line.find('\t', first + 1);
-        auto code = line.substr(first + 1, second - (first + 1));
-        uint64_t requiredLetters = 0;
-        if (scheme == Scheme::Pinyin)
+        requiredLetters |= uint64_t{1} << joined.size();
+        if (part.starts_with("zh") || part.starts_with("ch") || part.starts_with("sh"))
         {
-            std::string joined;
-            for (const auto syllable : code | std::views::split(' '))
-            {
-                const std::string_view part(syllable);
-                if (part.empty())
-                {
-                    continue;
-                }
-                if (joined.size() + part.size() > 64)
-                {
-                    joined.clear();
-                    break;
-                }
-                requiredLetters |= uint64_t{1} << joined.size();
-                if (part.starts_with("zh") || part.starts_with("ch") || part.starts_with("sh"))
-                {
-                    requiredLetters |= uint64_t{1} << (joined.size() + 1);
-                }
-                joined.append(part);
-            }
-            code = std::move(joined);
+            requiredLetters |= uint64_t{1} << (joined.size() + 1);
         }
-        if (!validCode(code))
-        {
-            continue;
-        }
-        auto word = utf16(std::string_view(line).substr(0, first));
-        if (word.empty() || word.size() > 64 ||
-            std::ranges::any_of(word,
-                                [](wchar_t ch)
-                                {
-                                    return ch < L' ';
-                                }))
-        {
-            continue;
-        }
-        unsigned weight = 0;
-        if (second != std::string::npos)
-        {
-            const auto begin = line.data() + second + 1;
-            const auto end = line.data() + std::min(line.size(), line.find('\t', second + 1));
-            if (begin != end)
-            {
-                const auto [parsed, error] = std::from_chars(begin, end, weight);
-                if (error != std::errc{} || parsed != end)
-                {
-                    continue;
-                }
-            }
-        }
-        entries.push_back({std::move(code), std::move(word), 1.0 + std::log1p(weight), requiredLetters});
+        joined.append(part);
     }
+    return {std::move(joined), requiredLetters};
+}
+
+std::string encodeWubi(std::wstring_view word, const std::unordered_map<std::wstring_view, std::string_view>& codes)
+{
+    std::array<std::string_view, 4> stems;
+    size_t count = 0;
+    for (size_t i = 0; i < word.size();)
+    {
+        const size_t units = IS_HIGH_SURROGATE(word[i]) ? 2 : 1;
+        const auto found = codes.find(word.substr(i, units));
+        if (found == codes.end() || found->second.empty())
+        {
+            return {};
+        }
+        stems[std::min(count, stems.size() - 1)] = found->second;
+        ++count;
+        i += units;
+    }
+    if (count == 2)
+    {
+        return std::string(stems[0].substr(0, 2)).append(stems[1].substr(0, 2));
+    }
+    if (count == 3)
+    {
+        return std::string{stems[0].front(), stems[1].front(), stems[2][0], stems[2][1]};
+    }
+    if (count >= 4)
+    {
+        return std::string{stems[0].front(), stems[1].front(), stems[2].front(), stems[3].front()};
+    }
+    return {};
+}
+
+bool writeDictionary(std::vector<SourceEntry>& entries, const std::filesystem::path& destination, Scheme scheme)
+{
     std::ranges::sort(entries,
                       [](const SourceEntry& left, const SourceEntry& right)
                       {
@@ -265,8 +246,7 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
                           return left.word < right.word;
                       });
     constexpr auto maxSize = std::numeric_limits<uint32_t>::max();
-    if (input.bad() || entries.empty() ||
-        entries.size() > (maxSize - sizeof(DictionaryHeader)) / sizeof(DictionaryRecord))
+    if (entries.empty() || entries.size() > (maxSize - sizeof(DictionaryHeader)) / sizeof(DictionaryRecord))
     {
         return false;
     }
@@ -299,13 +279,142 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
     return static_cast<bool>(output);
 }
 
+} // namespace
+
+bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme)
+{
+    std::vector<SourceEntry> entries;
+    std::ifstream input(source);
+    std::string line;
+    bool started = false;
+    while (std::getline(input, line))
+    {
+        if (!started)
+        {
+            started = line == "...";
+            continue;
+        }
+        if (line.empty() || line.front() == '#')
+        {
+            continue;
+        }
+        const auto first = line.find('\t');
+        if (first == std::string::npos)
+        {
+            continue;
+        }
+        const auto second = line.find('\t', first + 1);
+        auto code = line.substr(first + 1, second - (first + 1));
+        uint64_t requiredLetters = 0;
+        if (scheme == Scheme::Pinyin)
+        {
+            auto [joined, letters] = encodePinyin(code);
+            code = std::move(joined);
+            requiredLetters = letters;
+        }
+        if (!validCode(code))
+        {
+            continue;
+        }
+        auto word = utf16(std::string_view(line).substr(0, first));
+        if (word.empty() || word.size() > 64 ||
+            std::ranges::any_of(word,
+                                [](wchar_t ch)
+                                {
+                                    return ch < L' ';
+                                }))
+        {
+            continue;
+        }
+        unsigned weight = 0;
+        if (second != std::string::npos)
+        {
+            const auto begin = line.data() + second + 1;
+            const auto end = line.data() + std::min(line.size(), line.find('\t', second + 1));
+            if (begin != end)
+            {
+                const auto [parsed, error] = std::from_chars(begin, end, weight);
+                if (error != std::errc{} || parsed != end)
+                {
+                    continue;
+                }
+            }
+        }
+        entries.push_back({std::move(code), std::move(word), 1.0 + std::log1p(weight), requiredLetters});
+    }
+    return !input.bad() && writeDictionary(entries, destination, scheme);
+}
+
+bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
+                       const std::vector<std::pair<std::string, std::wstring>>& additions)
+{
+    const auto dictionary = load(base, scheme);
+    if (!dictionary)
+    {
+        return false;
+    }
+    std::vector<SourceEntry> entries;
+    entries.reserve(dictionary->count_ + additions.size());
+    std::unordered_map<std::wstring_view, std::string_view> wubiWords;
+    for (size_t i = 0; i < dictionary->count_; ++i)
+    {
+        const auto entry = dictionary->entryAt(i);
+        entries.push_back({std::string(entry.code), std::wstring(entry.word), entry.score, entry.requiredLetters});
+        if (scheme == Scheme::Wubi && !additions.empty())
+        {
+            auto& code = wubiWords[entry.word];
+            if (entry.code.size() >= 2 && entry.code.size() <= 4 && !entry.code.starts_with('z') &&
+                entry.code.size() > code.size())
+            {
+                code = entry.code;
+            }
+        }
+    }
+    for (const auto& [pinyin, word] : additions)
+    {
+        if (scheme == Scheme::Wubi)
+        {
+            if (!wubiWords.contains(word))
+            {
+                auto code = encodeWubi(word, wubiWords);
+                if (code.size() == 4)
+                {
+                    entries.push_back({std::move(code), word, 1.0, 0});
+                }
+            }
+            continue;
+        }
+        auto [code, letters] = encodePinyin(pinyin);
+        if (!validCode(code) || word.empty() || word.size() > 64)
+        {
+            return false;
+        }
+        entries.push_back({std::move(code), word, 1.0, letters});
+    }
+    std::ranges::sort(entries,
+                      [](const SourceEntry& left, const SourceEntry& right)
+                      {
+                          const auto leftKey = std::tie(left.code, left.word, left.requiredLetters);
+                          const auto rightKey = std::tie(right.code, right.word, right.requiredLetters);
+                          return leftKey == rightKey ? left.score > right.score : leftKey < rightKey;
+                      });
+    const auto duplicates = std::ranges::unique(entries, {},
+                                                [](const SourceEntry& entry)
+                                                {
+                                                    return std::tie(entry.code, entry.word, entry.requiredLetters);
+                                                });
+    entries.erase(duplicates.begin(), duplicates.end());
+    return writeDictionary(entries, destination, scheme);
+}
+
 void Dictionary::Unmap::operator()(const void* view) const noexcept
 {
     UnmapViewOfFile(view);
     CloseHandle(file);
 }
 
-std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& file, Scheme scheme)
+std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& file, Scheme scheme,
+                                                   std::shared_ptr<const Dictionary> previous)
 {
     const HANDLE raw = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -314,6 +423,18 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
         return {};
     }
     std::unique_ptr<void, decltype(&CloseHandle)> input(raw, CloseHandle);
+    if (previous && previous->scheme_ == scheme)
+    {
+        BY_HANDLE_FILE_INFORMATION currentFile{}, previousFile{};
+        if (GetFileInformationByHandle(input.get(), &currentFile) &&
+            GetFileInformationByHandle(previous->view_.get_deleter().file, &previousFile) &&
+            currentFile.dwVolumeSerialNumber == previousFile.dwVolumeSerialNumber &&
+            currentFile.nFileIndexHigh == previousFile.nFileIndexHigh &&
+            currentFile.nFileIndexLow == previousFile.nFileIndexLow)
+        {
+            return previous;
+        }
+    }
     LARGE_INTEGER size{};
     if (!GetFileSizeEx(input.get(), &size) || size.QuadPart < static_cast<LONGLONG>(sizeof(DictionaryHeader)) ||
         size.QuadPart > std::numeric_limits<uint32_t>::max())
@@ -345,7 +466,7 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
     {
         return offset >= textOffset && offset <= length && count <= length - offset;
     };
-    std::string_view previous;
+    std::string_view previousCode;
     for (size_t i = 0; i < header.count; ++i)
     {
         const auto record = readRecord(bytes, i);
@@ -356,11 +477,11 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
             return {};
         }
         const std::string_view code(bytes + record.codeOffset, record.codeLength);
-        if (!validCode(code) || code < previous)
+        if (!validCode(code) || code < previousCode)
         {
             return {};
         }
-        previous = code;
+        previousCode = code;
     }
     auto dictionary = std::make_shared<Dictionary>();
     dictionary->view_ = std::move(view);

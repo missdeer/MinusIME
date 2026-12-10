@@ -27,7 +27,8 @@ enum class StatusButton
     Skin,
     Horizontal,
     Vertical,
-    Settings
+    Settings,
+    Dictionaries
 };
 inline constexpr UINT statusCommandFirst = 100;
 inline constexpr wchar_t skinCacheVersion[] = L"2";
@@ -58,7 +59,8 @@ class SkinWindows
     void load(const std::filesystem::path& root);
     void showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal);
     void showStatus(HWND owner, std::wstring_view name, bool chinese, bool fullWidth, bool chinesePunctuation,
-                    bool horizontal, void (*click)(void*, StatusButton, HWND), void* context);
+                    bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
+                    bool manageDictionaries = false);
     void hideCandidates();
     void hideStatus();
 

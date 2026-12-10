@@ -380,8 +380,49 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     const auto& keys = testThread.keys;
     require(keys != nullptr, "TIP advised a key event sink");
     check(keys->OnSetFocus(TRUE), "give keyboard sink focus");
-    const HWND status = popupWithText(L"中  半  。，  皮");
+    HWND status = popupWithText(L"中  半  。，  皮");
     require(status && GetWindow(status, GW_OWNER) == host, "status shows four initial modes");
+    ComPtr<ITfThreadFocusSink> threadFocus;
+    check(tip.As(&threadFocus), "query TIP thread focus sink");
+    const auto restoreFocus = [&]
+    {
+        check(thread->SetFocus(document.Get()), "restore document focus after a dialog");
+        check(threadFocus->OnSetThreadFocus(), "restore thread focus after a dialog");
+        check(keys->OnSetFocus(TRUE), "restore keyboard focus after a dialog");
+    };
+    {
+        struct DictionaryDialog
+        {
+            std::wstring title;
+            bool observed{};
+        } state{std::wstring(profile.chinese) + L"词库管理"};
+        require(SetPropW(host, L"MinusIME test dictionaries", &state), "attach the dictionary dialog test state");
+        constexpr UINT_PTR timer = 2;
+        require(SetTimer(host, timer, 10,
+                         [](HWND owner, UINT, UINT_PTR, DWORD)
+                         {
+                             auto& state =
+                                 *static_cast<DictionaryDialog*>(GetPropW(owner, L"MinusIME test dictionaries"));
+                             const auto dialog = popupWithText(state.title.c_str());
+                             if (dialog)
+                             {
+                                 state.observed = GetWindow(dialog, GW_OWNER) == owner &&
+                                                  GetDlgItem(dialog, IDC_CELL_DICTIONARIES) &&
+                                                  GetDlgItem(dialog, IDC_CELL_IMPORT) &&
+                                                  !IsWindowEnabled(GetDlgItem(dialog, IDC_CELL_REMOVE));
+                                 SendMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+                             }
+                         }),
+                "set timer to inspect the modal dictionary dialog");
+        SendMessageW(status, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Dictionaries),
+                     0);
+        KillTimer(host, timer);
+        RemovePropW(host, L"MinusIME test dictionaries");
+        require(state.observed, "the status command opens dictionary management for this scheme");
+    }
+    restoreFocus();
+    status = popupWithText(L"中  半  。，  皮");
+    require(status && GetWindow(status, GW_OWNER) == host, "status returns from dictionary management");
     RECT original{};
     RECT clientRect{};
     require(GetWindowRect(status, &original) && GetClientRect(status, &clientRect), "status rectangle");
@@ -500,14 +541,6 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
 
     const bool wubi = profile.scheme == ime::Scheme::Wubi;
     click(ime::StatusButton::Language);
-    ComPtr<ITfThreadFocusSink> threadFocus;
-    check(tip.As(&threadFocus), "query TIP thread focus sink");
-    const auto restoreFocus = [&]
-    {
-        check(thread->SetFocus(document.Get()), "restore document focus after settings");
-        check(threadFocus->OnSetThreadFocus(), "restore thread focus after settings");
-        check(keys->OnSetFocus(TRUE), "restore keyboard focus after settings");
-    };
     changeSettings(host, wubi, false);
     restoreFocus();
     check(keys->OnTestKeyDown(context.Get(), '1', 0, &eaten), "cancel settings");

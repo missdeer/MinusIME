@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "cell_dictionary.h"
 
 #include <windows.h>
 
@@ -15,6 +16,110 @@ void require(bool condition, const char* reason) {
 
 bool contains(const std::vector<ime::Candidate>& candidates, std::wstring_view word) {
     return std::ranges::any_of(candidates, [word](const auto& entry) { return entry.text == word; });
+}
+
+void testCellDictionaries(const std::filesystem::path& scratch, const std::filesystem::path& data)
+{
+    using ime::CellDictionaryResult;
+    const auto base = data / L"pinyin.v1.dict";
+    const auto sogou = scratch / L"sample.scel";
+    const auto qq = scratch / L"sample.qcel";
+    const auto baidu = scratch / L"sample.bdict";
+    const auto merged = scratch / L"cells" / L"pinyin.v1.dict";
+    const auto writeDcs = [](const std::filesystem::path& path, bool extended)
+    {
+        std::ofstream output(path, std::ios::binary);
+        const uint32_t header[]{0x1540, extended ? 0x01536dd2u : 0x01534344u, 1};
+        const uint32_t counts[]{1, 2};
+        const uint16_t words[]{2,     4,     0, extended ? uint16_t{413} : uint16_t{1}, 4, L'桌', L'啊', 1, L'甲', 4,
+                               L'捉', L'阿', 0};
+        const uint32_t syllables = 2;
+        const uint16_t table[]{0, 8, L'z', L'h', L'u', L'o', 1, 2, L'a'};
+        output.write(reinterpret_cast<const char*>(header), sizeof(header));
+        output.seekp(0x120);
+        output.write(reinterpret_cast<const char*>(counts), sizeof(counts));
+        output.seekp(0x1540);
+        output.write(reinterpret_cast<const char*>(&syllables), sizeof(syllables));
+        output.write(reinterpret_cast<const char*>(table), sizeof(table));
+        // The first word has one extension byte, so the next word starts at an odd offset.
+        constexpr auto prefix = 8 * sizeof(uint16_t);
+        output.write(reinterpret_cast<const char*>(words), prefix).put('\0');
+        output.write(reinterpret_cast<const char*>(words + 9), 4 * sizeof(uint16_t));
+    };
+    writeDcs(sogou, false);
+    writeDcs(qq, true);
+    {
+        std::ofstream output(baidu, std::ios::binary);
+        const uint32_t header[]{0x74706962, 0x77736462, 1, 0x01335052, 0x1e8480};
+        const uint16_t words[]{0x8002, 100,    0x1313, 0x140c, L'爪', L'饵',  0x8003, 100,    0x1313,
+                               0x140c, 0x1a13, L'爪',  L'饵',  L'桌', 0x8005, 100,    0x1313, 0x140c,
+                               0x1a13, 0x1b0c, 0x1b03, L'爪',  L'饵', L'桌',  L'阿',  L'法'};
+        const uint32_t section[]{0x350, sizeof(words)};
+        output.write(reinterpret_cast<const char*>(header), sizeof(header));
+        output.seekp(0x40);
+        output.write(reinterpret_cast<const char*>(section), sizeof(section));
+        output.seekp(0x350);
+        output.write(reinterpret_cast<const char*>(words), sizeof(words));
+    }
+
+    require(ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, sogou) == CellDictionaryResult::Saved,
+            "import Sogou");
+    const auto first = ime::Dictionary::load(merged, ime::Scheme::Pinyin);
+    require(first && contains(first->decode("zhuoa"), L"桌啊") && contains(first->decode("zhuoa"), L"捉阿") &&
+                contains(first->decode("nihao"), L"你好"),
+            "merged dictionary retains the base and decodes all homophones");
+    require(ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, qq) == CellDictionaryResult::Saved &&
+                ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, baidu) == CellDictionaryResult::Saved,
+            "import QQ and Baidu while the previous dictionary is mapped");
+    const auto all = ime::Dictionary::load(merged, ime::Scheme::Pinyin, first);
+    require(all && all != first && ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all &&
+                contains(first->decode("zhuoa"), L"桌啊") && contains(all->decode("zhuaer"), L"爪饵"),
+            "reload a new file identity while the old mapping remains usable");
+    require(ime::listCellDictionaries(merged) ==
+                    std::vector<std::wstring>{L"sample.scel", L"sample.qcel", L"sample.bdict"} &&
+                ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, sogou) == CellDictionaryResult::Duplicate,
+            "remember each source and reject duplicate names");
+    const auto wubiBase = data / L"wubi.v1.dict";
+    const auto wubiMerged = merged.parent_path() / wubiBase.filename();
+    const auto wubi = ime::Scheme::Wubi;
+    require(ime::importCellDictionary(wubiBase, wubiMerged, wubi, sogou) == CellDictionaryResult::Saved &&
+                ime::importCellDictionary(wubiBase, wubiMerged, wubi, qq) == CellDictionaryResult::Saved &&
+                ime::importCellDictionary(wubiBase, wubiMerged, wubi, baidu) == CellDictionaryResult::Saved,
+            "import the three cell dictionary formats into Wubi");
+    const auto wubiAll = ime::Dictionary::load(wubiMerged, wubi);
+    require(wubiAll && contains(wubiAll->decode("wqvb"), L"你好") && contains(wubiAll->decode("hjkb"), L"桌啊") &&
+                contains(wubiAll->decode("rhqn"), L"爪饵") && contains(wubiAll->decode("rqhj"), L"爪饵桌") &&
+                contains(wubiAll->decode("rqhi"), L"爪饵桌阿法"),
+            "retain the Wubi base and generate codes for two-, three-, and five-character phrases");
+    require(ime::removeCellDictionary(wubiBase, wubiMerged, wubi, baidu.filename().native()) ==
+                CellDictionaryResult::Saved,
+            "remove only the Wubi import");
+    const auto wubiRemaining = ime::Dictionary::load(wubiMerged, wubi, wubiAll);
+    require(wubiRemaining && wubiRemaining != wubiAll && contains(wubiRemaining->decode("hjkb"), L"桌啊") &&
+                !contains(wubiRemaining->decode("rhqn"), L"爪饵") &&
+                ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all,
+            "reload Wubi while retaining the other Wubi imports and the separate Pinyin dictionary");
+    std::filesystem::resize_file(sogou, 0x1548);
+    const auto broken = scratch / L"broken.scel";
+    std::filesystem::rename(sogou, broken);
+    require(ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, broken) ==
+                    CellDictionaryResult::InvalidSource &&
+                ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all,
+            "a truncated import leaves the publish state unchanged");
+    require(ime::removeCellDictionary(base, merged, ime::Scheme::Pinyin, L"sample.scel") == CellDictionaryResult::Saved,
+            "remove an import even after the original moved");
+    const auto remaining = ime::Dictionary::load(merged, ime::Scheme::Pinyin, all);
+    require(remaining && contains(remaining->decode("zhuoa"), L"桌啊"), "keep words shared by another import");
+    require(ime::removeCellDictionary(base, merged, ime::Scheme::Pinyin, L"sample.qcel") ==
+                    CellDictionaryResult::Saved &&
+                ime::removeCellDictionary(base, merged, ime::Scheme::Pinyin, L"sample.bdict") ==
+                    CellDictionaryResult::Saved,
+            "remove the remaining imports");
+    const auto restored = ime::Dictionary::load(merged, ime::Scheme::Pinyin, remaining);
+    require(restored && contains(restored->decode("nihao"), L"你好") && !contains(restored->decode("zhuoa"), L"桌啊") &&
+                !contains(restored->decode("zhuaer"), L"爪饵") &&
+                ime::listCellDictionaries(merged) == std::vector<std::wstring>{},
+            "rebuild the base after the last removal");
 }
 
 } // namespace
@@ -110,6 +215,7 @@ int wmain(int argc, wchar_t** argv) {
                 fs::remove_all(db.parent_path(), ignored);
             }
         } files{db};
+        testCellDictionaries(scratch, data);
 
         const auto dictionaryFile = scratch / L"weights.yaml";
         std::ofstream(dictionaryFile) << "...\n坏\tq\t12suffix\n我\tq\t30\ttr\n你\tq\n好\tq\t\n"

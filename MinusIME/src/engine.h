@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ime
@@ -43,8 +44,11 @@ std::vector<Candidate> chineseNumberCandidates(std::string_view digits);
 class Dictionary
 {
   public:
-    static std::shared_ptr<const Dictionary> load(const std::filesystem::path& file, Scheme scheme);
+    static std::shared_ptr<const Dictionary> load(const std::filesystem::path& file, Scheme scheme,
+                                                  std::shared_ptr<const Dictionary> previous = {});
     static bool compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme);
+    static bool merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
+                      const std::vector<std::pair<std::string, std::wstring>>& additions);
     std::vector<Candidate> decode(std::string_view code, CharacterSet charset = CharacterSet::Unrestricted) const;
 
   private:

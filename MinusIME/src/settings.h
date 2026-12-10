@@ -23,5 +23,7 @@ struct InputSettings
 
 InputSettings loadSettings(Scheme scheme);
 void showSettings(HWND owner, const Profile& profile);
+void showCellDictionaries(HWND owner, const std::filesystem::path& base, const std::filesystem::path& merged,
+                          const Profile& profile);
 
 } // namespace ime

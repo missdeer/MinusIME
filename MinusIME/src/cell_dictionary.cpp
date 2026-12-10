@@ -1,0 +1,545 @@
+#include "cell_dictionary.h"
+#include "engine.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <fstream>
+#include <span>
+#include <unordered_map>
+
+namespace ime
+{
+namespace
+{
+
+using Entries = std::vector<std::pair<std::string, std::wstring>>;
+using Handle = std::unique_ptr<void, decltype(&CloseHandle)>;
+
+constexpr uint32_t maxSourceSize = 64 * 1024 * 1024;
+constexpr uint32_t maxSourceBytes = 128 * 1024 * 1024;
+constexpr size_t maxEntries = 1'000'000;
+constexpr std::array sourceMagic{'M', 'I', 'M', 'E', 'C', 'E', 'L', '1'};
+
+struct InvalidData
+{
+};
+
+class Reader
+{
+  public:
+    explicit Reader(std::span<const char> bytes) : bytes_(bytes)
+    {
+    }
+
+    std::span<const char> take(size_t size)
+    {
+        if (size > bytes_.size())
+        {
+            throw InvalidData{};
+        }
+        const auto head = bytes_.first(size);
+        bytes_ = bytes_.subspan(size);
+        return head;
+    }
+
+    template <class T> T number()
+    {
+        T value;
+        std::memcpy(&value, take(sizeof(value)).data(), sizeof(value));
+        return value;
+    }
+
+    std::wstring text(size_t size)
+    {
+        if (size == 0 || size % sizeof(wchar_t))
+        {
+            throw InvalidData{};
+        }
+        const auto bytes = take(size);
+        std::wstring word(size / sizeof(wchar_t), L'\0');
+        std::memcpy(word.data(), bytes.data(), bytes.size());
+        return word;
+    }
+
+    bool empty() const
+    {
+        return bytes_.empty();
+    }
+
+  private:
+    std::span<const char> bytes_;
+};
+
+template <class T> T field(std::span<const char> data, size_t offset)
+{
+    return Reader(data.subspan(offset)).number<T>();
+}
+
+void addEntry(Entries& entries, const std::string& pinyin, std::wstring word)
+{
+    const auto spaces = std::ranges::count(pinyin, ' ');
+    if (entries.size() >= maxEntries || pinyin.empty() || pinyin.size() - spaces > 64 || word.size() > 64 ||
+        std::ranges::any_of(word,
+                            [](wchar_t ch)
+                            {
+                                return ch < L' ';
+                            }) ||
+        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, word.data(), static_cast<int>(word.size()), nullptr, 0,
+                             nullptr, nullptr))
+    {
+        throw InvalidData{};
+    }
+    entries.emplace_back(pinyin, std::move(word));
+}
+
+void parseDcs(std::span<const char> data, Entries& entries)
+{
+    constexpr size_t headerSize = 0x1540;
+    if (data.size() < headerSize || field<uint32_t>(data, 0) != headerSize)
+    {
+        throw InvalidData{};
+    }
+
+    const auto magic = field<uint32_t>(data, 4);
+    if (magic != 0x01534344 && magic != 0x01534345 && magic != 0x01536dd2)
+    {
+        throw InvalidData{};
+    }
+    const auto groupCount = field<uint32_t>(data, 0x120);
+    auto wordsLeft = field<uint32_t>(data, 0x124);
+    Reader reader(data.subspan(headerSize));
+    const auto syllableCount = reader.number<uint32_t>();
+    if (!syllableCount || syllableCount > 65536 || !groupCount || groupCount > wordsLeft ||
+        wordsLeft > maxEntries - entries.size() || wordsLeft > data.size() / 6)
+    {
+        throw InvalidData{};
+    }
+    std::unordered_map<uint16_t, std::string> syllables;
+    for (uint32_t i = 0; i < syllableCount; ++i)
+    {
+        const auto id = reader.number<uint16_t>();
+        const auto text = reader.text(reader.number<uint16_t>());
+        if (text.size() > 64)
+        {
+            throw InvalidData{};
+        }
+        std::string syllable;
+        for (const auto ch : text)
+        {
+            if (ch >= L'A' && ch <= L'Z')
+            {
+                syllable += static_cast<char>(ch - L'A' + 'a');
+            }
+            else if (ch >= L'a' && ch <= L'z')
+            {
+                syllable += static_cast<char>(ch);
+            }
+            else
+            {
+                throw InvalidData{};
+            }
+        }
+        if (!syllables.emplace(id, std::move(syllable)).second)
+        {
+            throw InvalidData{};
+        }
+    }
+    for (uint32_t i = 0; i < groupCount; ++i)
+    {
+        const auto words = reader.number<uint16_t>();
+        Reader codes(reader.take(reader.number<uint16_t>()));
+        if (!words || words > wordsLeft || codes.empty())
+        {
+            throw InvalidData{};
+        }
+        wordsLeft -= words;
+        std::string pinyin;
+        while (!codes.empty())
+        {
+            const auto id = codes.number<uint16_t>();
+            if (!pinyin.empty())
+            {
+                pinyin += ' ';
+            }
+            if (const auto found = syllables.find(id); found != syllables.end())
+            {
+                pinyin += found->second;
+            }
+            else if (magic == 0x01536dd2 && id >= 413 && id <= 438)
+            {
+                // Some QQ dictionaries omit the A–Z entries from the table.
+                pinyin += static_cast<char>('a' + id - 413);
+            }
+            else
+            {
+                throw InvalidData{};
+            }
+            if (pinyin.size() > 127)
+            {
+                throw InvalidData{};
+            }
+        }
+        for (uint16_t j = 0; j < words; ++j)
+        {
+            auto word = reader.text(reader.number<uint16_t>());
+            reader.take(reader.number<uint16_t>());
+            addEntry(entries, pinyin, std::move(word));
+        }
+    }
+    if (wordsLeft)
+    {
+        throw InvalidData{};
+    }
+}
+
+void parseBaidu(std::span<const char> data, Entries& entries)
+{
+    constexpr size_t headerSize = 0x350;
+    constexpr std::string_view initials[]{"c", "d", "b", "f", "g", "h", "ch", "j",  "k", "l", "m", "n",
+                                          "",  "p", "q", "r", "s", "t", "sh", "zh", "w", "x", "y", "z"};
+    constexpr std::string_view finals[]{"uang", "iang", "iong", "ang", "eng", "ian", "iao", "ing", "ong", "uai", "uan",
+                                        "ai",   "an",   "ao",   "ei",  "en",  "ie",  "in",  "iu",  "",    "",    "ou",
+                                        "ia",   "ue",   "ui",   "un",  "uo",  "a",   "e",   "i",   "o",   "u",   "v"};
+    if (data.size() < headerSize || field<uint32_t>(data, 8) != 1 || field<uint32_t>(data, 12) != 0x01335052 ||
+        field<uint32_t>(data, 0x10) < 0x1e8480)
+    {
+        throw InvalidData{};
+    }
+    const auto type = std::string_view(data.data() + 4, 4);
+    if (type != "bdsw" && type != "cdsw")
+    {
+        throw InvalidData{};
+    }
+    size_t offset = field<uint32_t>(data, 0x40);
+    size_t size = field<uint32_t>(data, 0x44);
+    if (!offset || !size)
+    {
+        offset = headerSize;
+        size = data.size() - offset;
+    }
+    if (offset < headerSize || offset > data.size() || !size || size > data.size() - offset)
+    {
+        throw InvalidData{};
+    }
+
+    Reader reader(data.subspan(offset, size));
+    while (!reader.empty())
+    {
+        const auto count = reader.number<uint8_t>();
+        if (!count || (count & 0xc0))
+        {
+            throw InvalidData{};
+        }
+        reader.take(3);
+        std::string pinyin;
+        for (uint8_t i = 0; i < count; ++i)
+        {
+            const auto initial = reader.number<uint8_t>();
+            const auto final = reader.number<uint8_t>() & 0x3fu;
+            if (initial >= std::size(initials) || final >= std::size(finals))
+            {
+                throw InvalidData{};
+            }
+            if (i)
+            {
+                pinyin += ' ';
+            }
+            const auto onset = initials[initial];
+            pinyin += onset;
+            // The two codes denote ua and er. Only er can occur without an initial.
+            pinyin += (final == 19 || final == 20) ? (onset.empty() ? "er" : "ua") : finals[final];
+        }
+        addEntry(entries, pinyin, reader.text(count * sizeof(wchar_t)));
+    }
+}
+
+struct Source
+{
+    std::wstring name;
+    std::vector<char> bytes;
+};
+
+struct SourceFooter
+{
+    std::array<char, 8> magic;
+    uint32_t byteCount;
+};
+
+static_assert(sizeof(SourceFooter) == 12);
+
+Handle openFile(const std::filesystem::path& file, DWORD access, DWORD share, DWORD disposition)
+{
+    const auto handle = CreateFileW(file.c_str(), access, share, nullptr, disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
+    return {handle == INVALID_HANDLE_VALUE ? nullptr : handle, CloseHandle};
+}
+
+void readBytes(HANDLE file, void* data, uint32_t size)
+{
+    DWORD read = 0;
+    if (!ReadFile(file, data, size, &read, nullptr) || read != size)
+    {
+        throw InvalidData{};
+    }
+}
+
+void seekFile(HANDLE file, LONGLONG offset, DWORD origin)
+{
+    LARGE_INTEGER distance;
+    distance.QuadPart = offset;
+    if (!SetFilePointerEx(file, distance, nullptr, origin))
+    {
+        throw InvalidData{};
+    }
+}
+
+std::vector<Source> readSources(const std::filesystem::path& merged, bool includeBytes)
+{
+    const auto file = openFile(merged, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING);
+    if (!file)
+    {
+        const auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+        {
+            return {};
+        }
+        throw InvalidData{};
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file.get(), &size) || size.QuadPart < sizeof(SourceFooter))
+    {
+        throw InvalidData{};
+    }
+    SourceFooter footer;
+    seekFile(file.get(), -static_cast<LONGLONG>(sizeof(footer)), FILE_END);
+    readBytes(file.get(), &footer, sizeof(footer));
+    if (footer.magic != sourceMagic || footer.byteCount > maxSourceBytes ||
+        footer.byteCount > size.QuadPart - sizeof(footer))
+    {
+        throw InvalidData{};
+    }
+    seekFile(file.get(), -static_cast<LONGLONG>(sizeof(footer)) - footer.byteCount, FILE_END);
+    std::vector<Source> sources;
+    auto remaining = footer.byteCount;
+    while (remaining)
+    {
+        std::array<uint32_t, 2> lengths;
+        if (remaining < sizeof(lengths))
+        {
+            throw InvalidData{};
+        }
+        readBytes(file.get(), lengths.data(), sizeof(lengths));
+        remaining -= sizeof(lengths);
+        const auto [nameLength, dataSize] = lengths;
+        const auto nameBytes = nameLength * sizeof(wchar_t);
+        if (!nameLength || nameLength > 255 || nameBytes > remaining || !dataSize || dataSize > maxSourceSize ||
+            dataSize > remaining - nameBytes)
+        {
+            throw InvalidData{};
+        }
+        auto& source = sources.emplace_back();
+        source.name.resize(nameLength);
+        readBytes(file.get(), source.name.data(), static_cast<uint32_t>(nameBytes));
+        if (includeBytes)
+        {
+            source.bytes.resize(dataSize);
+            readBytes(file.get(), source.bytes.data(), dataSize);
+        }
+        else
+        {
+            seekFile(file.get(), dataSize, FILE_CURRENT);
+        }
+        remaining -= static_cast<uint32_t>(nameBytes) + dataSize;
+    }
+    return sources;
+}
+
+bool publish(const std::filesystem::path& temporary, const std::filesystem::path& merged)
+{
+    {
+        const auto output = openFile(temporary, GENERIC_WRITE, 0, OPEN_EXISTING);
+        if (!output || !FlushFileBuffers(output.get()))
+        {
+            return false;
+        }
+    }
+    const auto file = openFile(temporary, DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING);
+    if (!file)
+    {
+        return false;
+    }
+    const auto destination = std::filesystem::absolute(merged).native();
+    const auto nameBytes = destination.size() * sizeof(wchar_t);
+    auto buffer = std::make_unique<std::byte[]>(sizeof(FILE_RENAME_INFO) + nameBytes);
+    auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.get());
+    // An already mapped dictionary must remain readable until its host reloads it.
+    info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    info->FileNameLength = static_cast<DWORD>(nameBytes);
+    std::memcpy(buffer.get() + offsetof(FILE_RENAME_INFO, FileName), destination.data(), nameBytes);
+    return SetFileInformationByHandle(file.get(), FileRenameInfoEx, info,
+                                      static_cast<DWORD>(sizeof(FILE_RENAME_INFO) + nameBytes)) != FALSE;
+}
+
+bool rebuild(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
+             const std::vector<Source>& sources)
+{
+    Entries entries;
+    uint32_t size = 0;
+    for (const auto& source : sources)
+    {
+        const auto bytes = sizeof(std::array<uint32_t, 2>) + source.name.size() * sizeof(wchar_t) + source.bytes.size();
+        if (bytes > maxSourceBytes - size)
+        {
+            return false;
+        }
+        const auto count = entries.size();
+        const auto data = std::span<const char>(source.bytes);
+        if (data.size() >= 4 && std::string_view(data.data(), 4) == "bipt")
+        {
+            parseBaidu(data, entries);
+        }
+        else
+        {
+            parseDcs(data, entries);
+        }
+        if (entries.size() == count)
+        {
+            throw InvalidData{};
+        }
+        size += static_cast<uint32_t>(bytes);
+    }
+
+    auto temporary = merged;
+    temporary += L".tmp";
+    struct Cleanup
+    {
+        const std::filesystem::path& temporary;
+        ~Cleanup()
+        {
+            DeleteFileW(temporary.c_str());
+        }
+    } cleanup{temporary};
+
+    if (!Dictionary::merge(base, temporary, scheme, entries))
+    {
+        return false;
+    }
+    std::ofstream output(temporary, std::ios::binary | std::ios::app);
+    for (const auto& [name, bytes] : sources)
+    {
+        const std::array lengths{static_cast<uint32_t>(name.size()), static_cast<uint32_t>(bytes.size())};
+        output.write(reinterpret_cast<const char*>(lengths.data()), sizeof(lengths));
+        output.write(reinterpret_cast<const char*>(name.data()), name.size() * sizeof(wchar_t));
+        output.write(bytes.data(), bytes.size());
+    }
+    const SourceFooter footer{sourceMagic, size};
+    output.write(reinterpret_cast<const char*>(&footer), sizeof(footer));
+    output.close();
+    return output && publish(temporary, merged);
+}
+
+CellDictionaryResult update(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
+                            std::wstring_view name, const std::filesystem::path* source)
+{
+    if (merged.empty())
+    {
+        return CellDictionaryResult::Unavailable;
+    }
+    std::error_code error;
+    std::filesystem::create_directories(merged.parent_path(), error);
+    auto lockPath = merged;
+    lockPath += L".lock";
+    const auto lock = openFile(lockPath, GENERIC_WRITE, 0, OPEN_ALWAYS);
+    if (error || !lock)
+    {
+        return CellDictionaryResult::Unavailable;
+    }
+    auto sources = readSources(merged, true);
+    const auto found = std::ranges::find_if(
+        sources,
+        [name](const Source& item)
+        {
+            return CompareStringOrdinal(item.name.c_str(), static_cast<int>(item.name.size()), name.data(),
+                                        static_cast<int>(name.size()), TRUE) == CSTR_EQUAL;
+        });
+    if (source)
+    {
+        if (name.empty() || name.size() > 255)
+        {
+            return CellDictionaryResult::InvalidSource;
+        }
+        if (found != sources.end())
+        {
+            return CellDictionaryResult::Duplicate;
+        }
+        std::ifstream input(*source, std::ios::binary | std::ios::ate);
+        const auto size = input.tellg();
+        if (size <= 0 || size > maxSourceSize)
+        {
+            return CellDictionaryResult::InvalidSource;
+        }
+        auto& item = sources.emplace_back(Source{std::wstring(name), std::vector<char>(static_cast<size_t>(size))});
+        if (!input.seekg(0).read(item.bytes.data(), size))
+        {
+            return CellDictionaryResult::InvalidSource;
+        }
+        try
+        {
+            return rebuild(base, merged, scheme, sources) ? CellDictionaryResult::Saved
+                                                          : CellDictionaryResult::Unavailable;
+        }
+        catch (const InvalidData&)
+        {
+            return CellDictionaryResult::InvalidSource;
+        }
+    }
+    if (found == sources.end())
+    {
+        return CellDictionaryResult::Unavailable;
+    }
+    sources.erase(found);
+    return rebuild(base, merged, scheme, sources) ? CellDictionaryResult::Saved : CellDictionaryResult::Unavailable;
+}
+
+} // namespace
+
+std::optional<std::vector<std::wstring>> listCellDictionaries(const std::filesystem::path& merged)
+try
+{
+    std::vector<std::wstring> names;
+    for (auto& source : readSources(merged, false))
+    {
+        names.push_back(std::move(source.name));
+    }
+    return names;
+}
+catch (...)
+{
+    return std::nullopt;
+}
+
+CellDictionaryResult importCellDictionary(const std::filesystem::path& base, const std::filesystem::path& merged,
+                                          Scheme scheme, const std::filesystem::path& source)
+try
+{
+    return update(base, merged, scheme, source.filename().native(), &source);
+}
+catch (...)
+{
+    return CellDictionaryResult::Unavailable;
+}
+
+CellDictionaryResult removeCellDictionary(const std::filesystem::path& base, const std::filesystem::path& merged,
+                                          Scheme scheme, std::wstring_view name)
+try
+{
+    return update(base, merged, scheme, name, nullptr);
+}
+catch (...)
+{
+    return CellDictionaryResult::Unavailable;
+}
+
+} // namespace ime
