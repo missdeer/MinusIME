@@ -21,6 +21,9 @@ target_link_libraries(ime_engine PRIVATE winsqlite3)
 enable_language(RC)
 add_library(ime_service OBJECT src/service.cpp src/settings.cpp src/settings.rc src/cell_dictionary_dialog.cpp
     src/skin.cpp src/skin_import.cpp)
+target_include_directories(ime_service PRIVATE src)
+set_source_files_properties(src/settings.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pinyin.ico;${CMAKE_CURRENT_SOURCE_DIR}/src/wubi.ico")
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz PUBLIC third_party/miniz)
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)

@@ -3,6 +3,10 @@
 #include <commctrl.h>
 #include "settings_ids.h"
 
+// TSF indexes icon groups by their resource order, matching Scheme.
+101 ICON "pinyin.ico"
+102 ICON "wubi.ico"
+
 IDD_SETTINGS DIALOGEX 0, 0, 318, 164
 STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "常规"

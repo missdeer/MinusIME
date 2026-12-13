@@ -709,6 +709,15 @@ int wmain(int argc, wchar_t** argv) {
                             "standalone DLL rejects the other input method");
                     continue;
                 }
+                for (int size : {16, 20, 24, 32, 40, 48})
+                {
+                    HICON icon{};
+                    require(PrivateExtractIconsW(argv[1], static_cast<int>(profile.scheme), size, size, &icon, nullptr,
+                                                 1, 0) == 1 &&
+                                icon,
+                            "extract the profile icon by its TSF index");
+                    DestroyIcon(icon);
+                }
                 exercise(profile, getFactory, thread.Get(), client);
             }
         }

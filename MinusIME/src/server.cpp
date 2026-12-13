@@ -250,12 +250,15 @@ struct Registration
         {
             hr = changes.values[2].write(server, L"ThreadingModel", L"Apartment");
         }
-        if (SUCCEEDED(hr) && !hasProfile)
+        if (SUCCEEDED(hr))
         {
-            changes.newProfile = true;
+            // Refresh the icon on upgrades without removing an existing profile on rollback.
+            changes.newProfile = !hasProfile;
+            const BOOL enabled = !hasProfile || (entry.dwFlags & TF_IPP_FLAG_ENABLED);
             hr = manager->RegisterProfile(profile.clsid, chineseSimplified, profile.id, profile.chinese,
-                                          static_cast<ULONG>(wcslen(profile.chinese)), nullptr, 0, 0, nullptr, 0, TRUE,
-                                          0);
+                                          static_cast<ULONG>(wcslen(profile.chinese)), dll.c_str(),
+                                          static_cast<ULONG>(dll.size()), static_cast<ULONG>(profile.scheme), nullptr,
+                                          0, enabled, 0);
         }
         if (SUCCEEDED(hr) && !hasCategory)
         {
