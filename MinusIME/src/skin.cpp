@@ -1,10 +1,12 @@
 #include "skin.h"
+#include "skin_text.h"
 #include "server.h"
 
 #include <commctrl.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <windowsx.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <array>
@@ -14,6 +16,175 @@
 #include <optional>
 #include <type_traits>
 #include <vector>
+
+namespace ime::skin
+{
+using Microsoft::WRL::ComPtr;
+
+namespace
+{
+class OutlineRenderer final
+    : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
+                                          IDWriteTextRenderer>
+{
+  public:
+    OutlineRenderer(ID2D1Factory& factory, ID2D1RenderTarget& target, ID2D1Brush& brush)
+        : factory_(factory), target_(target), brush_(brush)
+    {
+    }
+
+    HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void*, BOOL* disabled) override
+    {
+        *disabled = FALSE;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*, DWRITE_MATRIX* transform) override
+    {
+        *transform = {1, 0, 0, 1, 0, 0};
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*, FLOAT* scale) override
+    {
+        *scale = 1;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*, FLOAT x, FLOAT y, DWRITE_MEASURING_MODE mode,
+                                           const DWRITE_GLYPH_RUN* run, const DWRITE_GLYPH_RUN_DESCRIPTION*,
+                                           IUnknown*) override
+    {
+        ComPtr<ID2D1PathGeometry> path;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(factory_.CreatePathGeometry(&path)) || FAILED(path->Open(&sink)) ||
+            FAILED(run->fontFace->GetGlyphRunOutline(run->fontEmSize, run->glyphIndices, run->glyphAdvances,
+                                                     run->glyphOffsets, run->glyphCount, run->isSideways,
+                                                     run->bidiLevel & 1, sink.Get())) ||
+            FAILED(sink->Close()))
+        {
+            target_.DrawGlyphRun({x, y}, run, &brush_, mode);
+            return S_OK;
+        }
+        // Fill the original outlines so horizontal strokes retain fractional pixel coverage.
+        target_.SetTransform(D2D1::Matrix3x2F::Translation(x, y));
+        target_.FillGeometry(path.Get(), &brush_);
+        target_.SetTransform(D2D1::Matrix3x2F::Identity());
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DrawInlineObject(void* context, FLOAT x, FLOAT y, IDWriteInlineObject* object,
+                                               BOOL sideways, BOOL rtl, IUnknown* effect) override
+    {
+        return object->Draw(context, this, x, y, sideways, rtl, effect);
+    }
+
+    HRESULT STDMETHODCALLTYPE DrawUnderline(void*, FLOAT, FLOAT, const DWRITE_UNDERLINE*, IUnknown*) override
+    {
+        return E_NOTIMPL;
+    }
+
+    HRESULT STDMETHODCALLTYPE DrawStrikethrough(void*, FLOAT, FLOAT, const DWRITE_STRIKETHROUGH*, IUnknown*) override
+    {
+        return E_NOTIMPL;
+    }
+
+  private:
+    ID2D1Factory& factory_;
+    ID2D1RenderTarget& target_;
+    ID2D1Brush& brush_;
+};
+} // namespace
+
+TextRenderer::TextRenderer()
+{
+    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                        reinterpret_cast<IUnknown**>(write_.GetAddressOf()));
+    D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d_.GetAddressOf());
+}
+
+ComPtr<IDWriteTextFormat> TextRenderer::format(const wchar_t* family, float pixels) const
+{
+    ComPtr<IDWriteFontCollection> fonts;
+    UINT32 index{};
+    BOOL found{};
+    if (!write_ || FAILED(write_->GetSystemFontCollection(&fonts)))
+    {
+        return {};
+    }
+    if (FAILED(fonts->FindFamilyName(family, &index, &found)) || !found)
+    {
+        family = L"Microsoft YaHei UI";
+    }
+    ComPtr<IDWriteTextFormat> result;
+    ComPtr<IDWriteInlineObject> ellipsis;
+    const DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER};
+    if (FAILED(write_->CreateTextFormat(family, fonts.Get(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                        DWRITE_FONT_STRETCH_NORMAL, pixels, L"zh-CN", &result)) ||
+        FAILED(result->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)) ||
+        FAILED(write_->CreateEllipsisTrimmingSign(result.Get(), &ellipsis)) ||
+        FAILED(result->SetTrimming(&trim, ellipsis.Get())))
+    {
+        return {};
+    }
+    return result;
+}
+
+ComPtr<IDWriteTextLayout> TextRenderer::layout(IDWriteTextFormat* format, std::wstring_view text, float width,
+                                               float height) const
+{
+    ComPtr<IDWriteTextLayout> result;
+    if (!format ||
+        FAILED(write_->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), format, width, height, &result)))
+    {
+        return {};
+    }
+    return result;
+}
+
+bool TextRenderer::draw(HDC dc, SIZE size, std::span<const TextRun> runs) const
+{
+    if (runs.empty())
+    {
+        return true;
+    }
+    // Layout coordinates already include the host DPI. Keep one Direct2D unit per DIB pixel.
+    const auto props = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96, 96);
+    const RECT bounds{0, 0, size.cx, size.cy};
+    ComPtr<ID2D1DCRenderTarget> target;
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (!d2d_ || FAILED(d2d_->CreateDCRenderTarget(&props, &target)) || FAILED(target->BindDC(dc, &bounds)) ||
+        FAILED(target->CreateSolidColorBrush(D2D1::ColorF(0u), &brush)))
+    {
+        return false;
+    }
+    auto renderer = Microsoft::WRL::Make<OutlineRenderer>(*d2d_.Get(), *target.Get(), *brush.Get());
+    if (!renderer)
+    {
+        return false;
+    }
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    target->BeginDraw();
+    for (const auto& run : runs)
+    {
+        brush->SetColor(D2D1::ColorF(run.rgb));
+        const auto [x, y] = run.origin;
+        const auto clip = D2D1::RectF(x, y, x + run.layout->GetMaxWidth(), y + run.layout->GetMaxHeight());
+        target->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+        const HRESULT hr = run.layout->Draw(nullptr, renderer.Get(), x, y);
+        target->PopAxisAlignedClip();
+        if (FAILED(hr))
+        {
+            target->EndDraw();
+            return false;
+        }
+    }
+    return SUCCEEDED(target->EndDraw());
+}
+} // namespace ime::skin
 
 namespace ime
 {
@@ -446,7 +617,9 @@ void drawOverlays(Graphics& graphics, const Style& style, LONG width, LONG heigh
     }
 }
 
-template <typename Draw> bool showLayer(Popup& popup, POINT location, SIZE size, const std::wstring& label, Draw draw)
+template <typename Draw>
+bool showLayer(Popup& popup, POINT location, SIZE size, const std::wstring& label, const skin::TextRenderer& renderer,
+               std::span<const skin::TextRun> runs, Draw draw)
 {
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -471,7 +644,6 @@ template <typename Draw> bool showLayer(Popup& popup, POINT location, SIZE size,
         Bitmap bitmap(size.cx, size.cy, size.cx * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(pixels));
         Graphics graphics(&bitmap);
         graphics.Clear(Color(0, 0, 0, 0));
-        graphics.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         draw(graphics);
     }
     const HGDIOBJ old = SelectObject(dc.get(), mapping.get());
@@ -481,7 +653,8 @@ template <typename Draw> bool showLayer(Popup& popup, POINT location, SIZE size,
     }
     POINT origin{};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    const BOOL shown =
+    const bool shown =
+        renderer.draw(dc.get(), size, runs) &&
         UpdateLayeredWindow(popup.window, nullptr, &location, &size, dc.get(), &origin, 0, &blend, ULW_ALPHA);
     SelectObject(dc.get(), old);
     if (shown)
@@ -492,41 +665,13 @@ template <typename Draw> bool showLayer(Popup& popup, POINT location, SIZE size,
             ShowWindow(popup.window, SW_SHOWNOACTIVATE);
         }
     }
-    return shown != FALSE;
-}
-
-std::unique_ptr<Font> textFont(const Style& style, float pixels)
-{
-    auto font = std::make_unique<Font>(style.font.c_str(), pixels, FontStyleRegular, UnitPixel);
-    return font->GetLastStatus() == Ok
-               ? std::move(font)
-               : std::make_unique<Font>(L"Microsoft YaHei UI", pixels, FontStyleRegular, UnitPixel);
-}
-
-float textWidth(Graphics& graphics, const Font& font, const std::wstring& text)
-{
-    RectF bounds{};
-    graphics.MeasureString(text.c_str(), static_cast<INT>(text.size()), &font, PointF{}, &bounds);
-    return std::ceil(bounds.Width);
+    return shown;
 }
 
 float windowScale(HWND window)
 {
     const auto dpi = GetDpiForWindow(window);
     return std::clamp(float(dpi) / 96.0f, 1.0f, 3.0f);
-}
-
-void drawText(Graphics& graphics, const Font& font, std::wstring_view text, RectF area, Color color)
-{
-    if (area.Width <= 0 || area.Height <= 0)
-    {
-        return;
-    }
-    SolidBrush brush(color);
-    StringFormat format;
-    format.SetFormatFlags(StringFormatFlagsNoWrap);
-    format.SetTrimming(StringTrimmingEllipsisCharacter);
-    graphics.DrawString(text.data(), static_cast<int>(text.size()), &font, area, &format, &brush);
 }
 
 const Color statusIconColor(255, 0, 113, 196);
@@ -596,6 +741,7 @@ void drawStatusIcon(Graphics& graphics, StatusButton button, bool alternate, Rec
 struct SkinWindows::State
 {
     ULONG_PTR gdiplus{};
+    skin::TextRenderer renderer;
     Popup candidates;
     Popup status;
     Style horizontal;
@@ -882,11 +1028,42 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const float scale = windowScale(owner);
     const int availableWidth = std::max(1L, area.right - area.left);
     const int availableHeight = std::max(1L, area.bottom - area.top);
-    auto font = textFont(style, style.size * scale);
-    Bitmap probe(1, 1, PixelFormat32bppPARGB);
-    Graphics measure(&probe);
-    const int lineHeight = int(std::ceil(font->GetHeight(&measure))) + int(4 * scale);
+    const auto& renderer = state_->renderer;
+    const float pixels = style.size * scale;
+    const auto format = renderer.format(style.font.c_str(), pixels);
     const int limit = std::clamp(int((horizontal ? 880 : 720) * scale), 1, availableWidth);
+    // Preserve the side bearings previously added by GDI+ MeasureString.
+    const float padding = pixels / 6;
+    std::vector<skin::TextRun> runs;
+    std::vector<float> widths;
+    runs.reserve(lines.size());
+    widths.reserve(lines.size());
+    int lineHeight = 0;
+    for (const auto& line : lines)
+    {
+        auto text = renderer.layout(format.Get(), line.text, float(limit), float(availableHeight));
+        DWRITE_TEXT_METRICS metrics{};
+        if (!text || FAILED(text->GetMetrics(&metrics)))
+        {
+            return;
+        }
+        lineHeight = std::max(lineHeight, int(std::ceil(metrics.height)) + int(4 * scale));
+        widths.push_back(std::ceil(metrics.widthIncludingTrailingWhitespace + 2 * padding) + 2 * scale);
+        Color color = style.text;
+        if (line.role == SkinText::Selected)
+        {
+            color = style.selected;
+        }
+        else if (line.role == SkinText::Code)
+        {
+            color = style.code;
+        }
+        else if (line.role == SkinText::Prediction)
+        {
+            color = Color(255, 0, 90, 220);
+        }
+        runs.push_back({std::move(text), {}, color.GetValue() & 0xffffff});
+    }
     const auto horizontalInsets = [&](const std::array<int, 4>& margins)
     {
         const int left = int(margins[0] * scale);
@@ -901,14 +1078,6 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     };
     const bool hasCode = !lines.empty() && lines.front().role == SkinText::Code;
     const float gap = 6 * scale;
-    struct Placement
-    {
-        const SkinLine* line;
-        float x;
-        float y;
-        float width;
-    };
-    std::vector<Placement> placed;
     float widest = 0;
     int textBottom = 0;
     int firstCandidate = 0;
@@ -921,20 +1090,18 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         const int topPadding = baiduWithoutCode ? frame.margins[1] : codeMargins[1];
         const int top = std::min(availableHeight / 5, int(topPadding * scale));
         const int candidateGap = baiduWithoutCode ? 0 : std::min(availableHeight / 5, int(frame.candidateGap * scale));
-        placed.clear();
         float rowWidth = 0;
         widest = 0;
         int row = 0;
         textBottom = top;
         firstCandidate = 0;
-        for (const auto& line : lines)
+        for (size_t i = 0; i < lines.size(); ++i)
         {
-            const bool isCode = line.role == SkinText::Code;
+            const bool isCode = lines[i].role == SkinText::Code;
             const auto [left, right] = isCode ? codeInsets : candidateInsets;
             const float usableWidth = float(limit - left - right);
-            const float width = std::min(usableWidth, textWidth(measure, *font, line.text) + 2 * scale);
-            if (!placed.empty() &&
-                (!horizontal || placed.back().line->role == SkinText::Code || rowWidth + gap + width > usableWidth))
+            const float width = std::min(usableWidth, widths[i]);
+            if (i && (!horizontal || lines[i - 1].role == SkinText::Code || rowWidth + gap + width > usableWidth))
             {
                 ++row;
                 rowWidth = 0;
@@ -945,7 +1112,12 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             {
                 firstCandidate = y;
             }
-            placed.push_back({&line, std::round(left + x), float(y), width});
+            runs[i].origin = {std::round(left + x + padding), float(y)};
+            const float maxWidth = width < widths[i] ? std::max(1.0f, width - 2 * padding) : float(limit);
+            if (runs[i].layout->GetMaxWidth() != maxWidth && FAILED(runs[i].layout->SetMaxWidth(maxWidth)))
+            {
+                return -1;
+            }
             rowWidth = x + width;
             widest = std::max(widest, left + rowWidth + right);
             textBottom = y + lineHeight;
@@ -953,6 +1125,10 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         return row;
     };
     const int lastRow = layout(style);
+    if (lastRow < 0)
+    {
+        return;
+    }
     const auto bottomPadding = [&](int margin)
     {
         return std::min(availableHeight / 5, int(margin * scale));
@@ -963,9 +1139,9 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         horizontal && style.baiduCandidate && style.image && vertical.image && lastRow > int(hasCode) &&
         textBottom + bottomPadding(style.margins[3]) > std::lround(style.image->GetHeight() * scale);
     const auto& frame = useVerticalFrame ? vertical : style;
-    if (useVerticalFrame)
+    if (useVerticalFrame && layout(frame) < 0)
     {
-        layout(frame);
+        return;
     }
     std::wstring text;
     for (const auto& line : lines)
@@ -1017,29 +1193,11 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         SetWindowPos(window, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                      SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
     }
-    showLayer(state_->candidates, location, {width, height}, text,
+    showLayer(state_->candidates, location, {width, height}, text, renderer, runs,
               [&](Graphics& graphics)
               {
                   drawFrame(graphics, frame, width, height, scale, header);
                   drawOverlays(graphics, frame, width, height, scale);
-                  for (const auto& item : placed)
-                  {
-                      Color color = style.text;
-                      if (item.line->role == SkinText::Selected)
-                      {
-                          color = style.selected;
-                      }
-                      if (item.line->role == SkinText::Code)
-                      {
-                          color = style.code;
-                      }
-                      if (item.line->role == SkinText::Prediction)
-                      {
-                          color = Color(255, 0, 90, 220);
-                      }
-                      drawText(graphics, *font, item.line->text, RectF(item.x, item.y, item.width, float(lineHeight)),
-                               color);
-                  }
               });
 }
 
@@ -1093,7 +1251,6 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
         fallback.emplace();
     }
     const auto& style = fallback ? *fallback : bar;
-    auto font = textFont(style, 13 * scale);
     const bool useCompactArt = compactArt && style.image;
     const LONG width = useCompactArt ? std::min(available, std::lround(108 * scale) + px(style.margins[2]))
                        : style.image ? std::max(1L, px(style.image->GetWidth()))
@@ -1220,51 +1377,64 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
     }
     const POINT docked{area.right - width - int(12 * scale), area.bottom - height - int(12 * scale)};
     const auto location = keepOnScreen(state_->statusPosition.value_or(docked), {width, height}, area);
-    const bool shown = showLayer(
-        state_->status, location, {width, height}, text,
-        [&](Graphics& graphics)
+    const auto& renderer = state_->renderer;
+    std::vector<skin::TextRun> runs;
+    if (titleWidth > 7 * scale)
+    {
+        const auto format = renderer.format(style.font.c_str(), 13 * scale);
+        auto title = renderer.layout(format.Get(), name, titleWidth - 7 * scale, float(height));
+        if (!title)
         {
-            drawFrame(graphics, style, width, frameHeight, style.image ? artScale : scale);
-            drawOverlays(graphics, style, width, frameHeight, artScale);
-            Pen border(Color(255, 172, 187, 205));
-            if (titleWidth)
-            {
-                drawText(graphics, *font, name,
-                         RectF(7 * scale, 5 * scale, float(titleWidth) - 7 * scale, float(height)), style.text);
-            }
-            SolidBrush hitArea(Color(1, 0, 0, 0));
-            SolidBrush buttonText(statusIconColor);
-            StringFormat centered;
-            centered.SetAlignment(StringAlignmentCenter);
-            centered.SetLineAlignment(StringAlignmentCenter);
-            centered.SetFormatFlags(StringFormatFlagsNoWrap);
-            for (size_t i = 0; i < labels.size(); ++i)
-            {
-                const auto& box = buttons[i];
-                const float w = float(box.right - box.left);
-                const float h = float(box.bottom - box.top);
-                const RectF region(float(box.left), float(box.top), w, h);
-                graphics.FillRectangle(&hitArea, region);
-                if (const auto& icon = bar.statusIcons[i][iconStates[i]].image)
-                {
-                    const auto& boxForIcon = IsRectEmpty(&iconBoxes[i]) ? box : iconBoxes[i];
-                    graphics.DrawImage(icon.get(), statusIconBox(*icon, boxForIcon, scale));
-                    continue;
-                }
-                if (!style.image)
-                {
-                    graphics.DrawLine(&border, int(box.left), int(box.top), int(box.left), int(box.bottom));
-                }
-                if (i != static_cast<size_t>(StatusButton::Language))
-                {
-                    drawStatusIcon(graphics, static_cast<StatusButton>(i), iconStates[i], region, scale);
-                    continue;
-                }
-                const auto buttonFont = textFont(style, std::min({16 * scale, w, h}));
-                graphics.DrawString(labels[i].data(), static_cast<int>(labels[i].size()), buttonFont.get(), region,
-                                    &centered, &buttonText);
-            }
-        });
+            return;
+        }
+        runs.push_back({std::move(title), {7 * scale, 5 * scale}, style.text.GetValue() & 0xffffff});
+    }
+    constexpr auto language = static_cast<size_t>(StatusButton::Language);
+    if (!bar.statusIcons[language][iconStates[language]].image)
+    {
+        const auto& box = buttons[language];
+        const float w = float(box.right - box.left);
+        const float h = float(box.bottom - box.top);
+        const auto format = renderer.format(style.font.c_str(), std::min({16 * scale, w, h}));
+        auto label = renderer.layout(format.Get(), labels[language], w, h);
+        if (!label || FAILED(label->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)) ||
+            FAILED(label->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)))
+        {
+            return;
+        }
+        runs.push_back({std::move(label), {float(box.left), float(box.top)}, statusIconColor.GetValue() & 0xffffff});
+    }
+    const bool shown =
+        showLayer(state_->status, location, {width, height}, text, renderer, runs,
+                  [&](Graphics& graphics)
+                  {
+                      drawFrame(graphics, style, width, frameHeight, style.image ? artScale : scale);
+                      drawOverlays(graphics, style, width, frameHeight, artScale);
+                      Pen border(Color(255, 172, 187, 205));
+                      SolidBrush hitArea(Color(1, 0, 0, 0));
+                      for (size_t i = 0; i < labels.size(); ++i)
+                      {
+                          const auto& box = buttons[i];
+                          const float w = float(box.right - box.left);
+                          const float h = float(box.bottom - box.top);
+                          const RectF region(float(box.left), float(box.top), w, h);
+                          graphics.FillRectangle(&hitArea, region);
+                          if (const auto& icon = bar.statusIcons[i][iconStates[i]].image)
+                          {
+                              const auto& boxForIcon = IsRectEmpty(&iconBoxes[i]) ? box : iconBoxes[i];
+                              graphics.DrawImage(icon.get(), statusIconBox(*icon, boxForIcon, scale));
+                              continue;
+                          }
+                          if (!style.image)
+                          {
+                              graphics.DrawLine(&border, int(box.left), int(box.top), int(box.left), int(box.bottom));
+                          }
+                          if (i != language)
+                          {
+                              drawStatusIcon(graphics, static_cast<StatusButton>(i), iconStates[i], region, scale);
+                          }
+                      }
+                  });
     if (shown)
     {
         state_->buttonRects = buttons;

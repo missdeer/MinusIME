@@ -1,10 +1,12 @@
 #include "skin_convert.h"
 #include "skin.h"
+#include "skin_text.h"
 
 #include <commctrl.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -48,6 +50,53 @@ size_t transparentPixels(const fs::path& file) {
     for (size_t alpha = 3; alpha < pixels.size(); alpha += 4)
         if (pixels[alpha] == 0) ++count;
     return count;
+}
+
+void checkGrayscaleText()
+{
+    ime::skin::TextRenderer renderer;
+    const auto format = renderer.format(L"小米兰亭", 16);
+    constexpr SIZE size{128, 32};
+    const ime::skin::TextRun runs[]{{renderer.layout(format.Get(), L"五笔", 48, 32), {}, 0xffffff},
+                                    {renderer.layout(format.Get(), L"▶ 1. 五笔输入法", 64, 32), {48, 0}, 0xffffff}};
+    require(runs[0].layout && runs[1].layout, "skin font or system fallback");
+    wchar_t family[LF_FACESIZE]{};
+    require(SUCCEEDED(format->GetFontFamilyName(family, ARRAYSIZE(family))), "resolved skin font");
+
+    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB}};
+    void* bits{};
+    const auto dc = CreateCompatibleDC(nullptr);
+    const auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    require(dc && bitmap, "text test surface");
+    const auto old = SelectObject(dc, bitmap);
+    auto pixels = std::span(static_cast<DWORD*>(bits), size.cx * size.cy);
+    std::ranges::fill(pixels, 0u);
+    pixels.back() = 0x80402010;
+    const bool drawn = renderer.draw(dc, size, runs);
+    GdiFlush();
+    bool smooth = false;
+    bool grayscale = true;
+    for (const auto pixel : pixels.first(pixels.size() - 1))
+    {
+        const auto alpha = pixel >> 24;
+        smooth |= alpha > 0 && alpha < 255;
+        grayscale &= pixel == alpha * 0x01010101u;
+    }
+    const bool preserved = pixels.back() == 0x80402010;
+    // At 16 px the three horizontal strokes of 五 each cover about one pixel at column 9.
+    unsigned coverage = 0;
+    for (int y = 0; y < size.cy; ++y)
+    {
+        coverage += pixels[y * size.cx + 9] >> 24;
+    }
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    require(drawn && smooth && grayscale && preserved, "grayscale coverage on a premultiplied skin");
+    if (std::wstring_view(family) == L"小米兰亭")
+    {
+        require(coverage > 2.5 * 255 && coverage < 3.5 * 255, "avoid a double-thick bottom stroke in 五");
+    }
 }
 
 void checkCandidateResize(const fs::path& source, const fs::path& root)
@@ -381,6 +430,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto broken = root / L"broken.ssf";
         std::ofstream(broken) << "invalid";
         require(!ime::skin::importFile(broken, root) && selected(root) == active, "preserve active skin on error");
+        checkGrayscaleText();
         checkCandidateResize(fs::path(argv[1]) / L"星语糯糯.ssf", root);
         checkBaiduCandidateResize(fs::path(argv[1]) / L"莫弈·你是我心动的唯一真相.bps", root, {255, 114}, 116);
         checkBaiduCandidateResize(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, {256, 114}, 118);
