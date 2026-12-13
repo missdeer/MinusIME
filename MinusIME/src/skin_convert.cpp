@@ -52,12 +52,14 @@ struct Skin
 {
     struct Icon
     {
-        const Bytes* image{};
-        bool strip{};
+        std::array<const Bytes*, statusFramePrefixes.size()> frames{};
+        const Bytes* strip{};
     };
 
     std::wstring name, author, source;
     std::array<Style, 3> windows;
+    SIZE statusSize{};
+    int opacity = 255;
     std::array<std::optional<Insets>, 4> buttons{};
     std::array<std::array<Icon, 2>, 4> icons{};
 };
@@ -291,24 +293,44 @@ Skin sogou(const Entries& entries)
     const auto& bar = sections[L"statusbar"];
     skin.windows[2].image = image(entries, get(bar, L"pic"), parent);
     skin.windows[2].key = colorKey(bar);
+    const auto customCount = std::min<int>(integer(get(bar, L"custom_cnt")).value_or(0), maxCandidateOverlays);
+    for (int i = 0; i < customCount; ++i)
+    {
+        const auto key = std::format(L"custom{}", i);
+        const auto pos = numbers<2>(get(bar, key + L"_pos"));
+        const auto* art = image(entries, get(bar, key), parent);
+        if (art && pos && get(bar, key + L"_display") == L"1")
+        {
+            skin.windows[2].overlays.push_back({art, 0, (*pos)[0], (*pos)[1], 0, 0});
+        }
+    }
+    const bool explicitDisplay = std::ranges::any_of(bar,
+                                                     [](const auto& entry)
+                                                     {
+                                                         return entry.first.ends_with(L"_display");
+                                                     });
     const std::array buttonKeys{L"cn_en", L"quan_ban", L"biaodian", L"skinmanager"};
     for (size_t i = 0; i < buttonKeys.size(); ++i)
     {
         const std::wstring key(buttonKeys[i]);
-        auto files = get(bar, key);
-        if (files.empty())
+        constexpr std::array suffixes{L"", L"_hover", L"_down"};
+        for (size_t frame = 0; frame < suffixes.size(); ++frame)
         {
-            files = get(bar, key + L"_on");
+            auto files = get(bar, key + suffixes[frame]);
+            if (!frame && files.empty())
+            {
+                files = get(bar, key + L"_on");
+            }
+            // SSF lists Chinese, full-width and Chinese punctuation first.
+            const auto separator = files.find(L',');
+            skin.icons[i][i != 3].frames[frame] = image(entries, files.substr(0, separator), parent);
+            if (i != 3 && separator != View::npos)
+            {
+                files.remove_prefix(separator + 1);
+                skin.icons[i][0].frames[frame] = image(entries, files.substr(0, files.find(L',')), parent);
+            }
         }
-        // SSF lists Chinese, full-width and Chinese punctuation first.
-        const auto separator = files.find(L',');
-        skin.icons[i][i == 3 ? 0 : 1].image = image(entries, files.substr(0, separator), parent);
-        if (i != 3 && separator != View::npos)
-        {
-            files.remove_prefix(separator + 1);
-            skin.icons[i][0].image = image(entries, files.substr(0, files.find(L',')), parent);
-        }
-        if (get(bar, key + L"_display") == L"0")
+        if (explicitDisplay && get(bar, key + L"_display") != L"1")
         {
             continue;
         }
@@ -513,6 +535,8 @@ Skin qq(const Entries& entries)
               {std::move(horizontal), std::move(vertical), qqStyle(entries, status)}};
     if (status)
     {
+        const auto dialogSize = qqMember(*status, L"Size");
+        skin.statusSize = {integer(get(dialogSize, L"w")).value_or(0), integer(get(dialogSize, L"h")).value_or(0)};
         constexpr std::array primary{L"英文按钮", L"半角按钮", L"英文标点", L"皮肤按钮"};
         constexpr std::array alternate{L"中文按钮", L"全角按钮", L"中文标点"};
         for (const auto& button : status->child(L"CTRL_CHILD").children)
@@ -529,23 +553,24 @@ Skin qq(const Entries& entries)
             const auto slot = other ? second - alternate.begin() : first - primary.begin();
             const auto assets = qqMember(button, L"PY_BTN_BKGROUND");
             auto& icon = skin.icons[slot][other];
-            icon.image = image(entries, get(assets, L"PYCS_NORMAL"));
-            if (!icon.image)
-            {
-                icon = {image(entries, get(assets, L"PYCS_UNDIFINE")), true};
-            }
+            icon.frames = {image(entries, get(assets, L"PYCS_NORMAL")), image(entries, get(assets, L"PYCS_MOUSEOVER")),
+                           image(entries, get(assets, L"PYCS_PRESSED"))};
+            icon.strip = image(entries, get(assets, L"PYCS_UNDIFINE"));
             const auto position = qqMember(button, L"Location");
-            if (get(position, L"Align") != L"0")
-            {
-                continue;
-            }
+            const int align = integer(get(position, L"Align")).value_or(0);
             const auto x = integer(get(position, L"x"));
             const auto y = integer(get(position, L"y"));
             const auto size = qqMember(button, L"Size");
-            if (x && y && (!skin.buttons[slot] || other))
+            if (x && y && align >= 0 && align <= 8 && (!skin.buttons[slot] || other))
             {
-                skin.buttons[slot] =
-                    Insets{*x, *y, integer(get(size, L"w")).value_or(20), integer(get(size, L"h")).value_or(20)};
+                const int w = integer(get(size, L"w")).value_or(20);
+                const int h = integer(get(size, L"h")).value_or(20);
+                const auto offset = [](int anchor, int remaining, int inset)
+                {
+                    return anchor == 2 ? remaining - inset : remaining * anchor / 2 + inset;
+                };
+                skin.buttons[slot] = Insets{offset(align % 3, skin.statusSize.cx - w, *x),
+                                            offset(align / 3, skin.statusSize.cy - h, *y), w, h};
             }
         }
     }
@@ -567,13 +592,15 @@ Skin baidu(const Entries& entries)
         Style style;
         style.image = image(entries, get(background.attributes, L"file"));
         style.slice = numbers<4>(get(background.attributes, L"stretchArea"));
-        if (type != L"bkground")
+        const auto drawStyle = get(background.attributes, L"drawStyle");
+        // Status style 2 stretches the whole bitmap. Candidate style 2 tiles both axes.
+        const bool statusBar = type == L"bkground";
+        if (statusBar && drawStyle != L"1" && drawStyle != L"3" && drawStyle != L"4")
         {
-            const auto drawStyle = get(background.attributes, L"drawStyle");
-            // 1 stretches, 2 tiles both axes, 3 tiles horizontally, and 4 tiles vertically.
-            style.tileX = drawStyle == L"2" || drawStyle == L"3";
-            style.tileY = drawStyle == L"2" || drawStyle == L"4";
+            style.slice.reset();
         }
+        style.tileX = drawStyle == L"3" || (!statusBar && drawStyle == L"2");
+        style.tileY = drawStyle == L"4" || (!statusBar && drawStyle == L"2");
         return style;
     };
     Skin skin{std::wstring(get(metadata.child(L"name").attributes, L"value")),
@@ -608,6 +635,15 @@ Skin baidu(const Entries& entries)
     }
     const auto& statusWindow = status.child(L"CStatusWin");
     skin.windows[2] = styleFor(statusWindow, L"bkground");
+    if (const auto size = numbers<2>(get(statusWindow.attributes, L"size")))
+    {
+        skin.statusSize = {(*size)[0], (*size)[1]};
+    }
+    else if (const auto rect = numbers<4>(get(statusWindow.attributes, L"rect")))
+    {
+        skin.statusSize = {(*rect)[2] - (*rect)[0], (*rect)[3] - (*rect)[1]};
+    }
+    skin.opacity = integer(get(statusWindow.attributes, L"alphaValue")).value_or(255);
     const std::array labels{L"BtnCn", L"BtnHalf", L"BtnSymbol", L"BtnSkinBox"};
     for (const auto& button : statusWindow.child(L"Children").children)
     {
@@ -618,12 +654,14 @@ Skin baidu(const Entries& entries)
         }
         const auto index = slot - labels.begin();
         const auto& props = button.child(L"Properties");
-        skin.icons[index][index == 2].image =
-            image(entries, get(props.child(L"normalImg").child(L"CBDImage").attributes, L"file"));
+        const auto asset = [&](View key)
+        {
+            return image(entries, get(props.child(key).child(L"CBDImage").attributes, L"file"));
+        };
+        skin.icons[index][index == 2].frames = {asset(L"normalImg"), asset(L"overImg"), asset(L"downImg")};
         if (index != 3)
         {
-            skin.icons[index][index != 2].image =
-                image(entries, get(props.child(L"normalImg2").child(L"CBDImage").attributes, L"file"));
+            skin.icons[index][index != 2].frames = {asset(L"normalImg2"), asset(L"overImg2"), asset(L"downImg2")};
         }
         const auto position = numbers<2>(get(button.attributes, L"position"));
         const auto size = numbers<2>(get(button.attributes, L"size"));
@@ -636,7 +674,7 @@ Skin baidu(const Entries& entries)
 }
 
 SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, const std::filesystem::path& target,
-              bool strip = false)
+              int stripFrame = -1)
 {
     require(!bytes.empty() && bytes.size() <= maxImage);
     ComPtr<IStream> stream;
@@ -656,12 +694,13 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
     require(SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
             SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr,
                                             0, WICBitmapPaletteTypeCustom)));
-    if (strip)
+    if (stripFrame >= 0)
     {
         require(width % 4 == 0);
         width /= 4;
     }
-    const WICRect region{0, 0, static_cast<INT>(width), static_cast<INT>(height)};
+    const WICRect region{std::max(0, stripFrame) * static_cast<INT>(width), 0, static_cast<INT>(width),
+                         static_cast<INT>(height)};
     const UINT stride = width * 4;
     const UINT pixelBytes = stride * height;
     Bytes pixels(pixelBytes);
@@ -752,6 +791,16 @@ std::wstring manifest(const Skin& skin)
         add(L"code", style.code);
         if (i == 2)
         {
+            if (skin.statusSize.cx > 0 && skin.statusSize.cx <= 2048 && skin.statusSize.cy > 0 &&
+                skin.statusSize.cy <= 2048)
+            {
+                add(L"width", std::to_wstring(skin.statusSize.cx));
+                add(L"height", std::to_wstring(skin.statusSize.cy));
+            }
+            if (skin.opacity > 0 && skin.opacity < 255)
+            {
+                add(L"opacity", std::to_wstring(skin.opacity));
+            }
             for (size_t button = 0; button < statusButtonPositions.size(); ++button)
             {
                 addInsets(statusButtonPositions[button], skin.buttons[button]);
@@ -798,7 +847,7 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
             const auto target = folder / std::format(L"{}-overlay{}.png", names[i], index);
             try
             {
-                writePng(*style.overlays[index].image, {}, factory.Get(), target);
+                writePng(*style.overlays[index].image, style.key, factory.Get(), target);
             }
             catch (const std::runtime_error&)
             {
@@ -812,15 +861,23 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
         for (size_t state = 0; state < skin.icons[i].size(); ++state)
         {
             const auto& icon = skin.icons[i][state];
-            if (icon.image)
+            for (size_t frame = 0; frame < icon.frames.size(); ++frame)
             {
-                const auto target = folder / statusButtonImages[i][state];
+                const auto* bytes = icon.frames[frame] ? icon.frames[frame] : icon.strip;
+                if (!bytes || (frame && bytes == icon.frames[0]))
+                {
+                    continue;
+                }
+                const auto target = folder / (std::wstring(statusFramePrefixes[frame]) + statusButtonImages[i][state]);
                 try
                 {
-                    const auto dimensions =
-                        writePng(*icon.image, skin.windows[2].key, factory.Get(), target, icon.strip);
-                    size.cx = std::max(size.cx, dimensions.cx);
-                    size.cy = std::max(size.cy, dimensions.cy);
+                    const auto dimensions = writePng(*bytes, skin.windows[2].key, factory.Get(), target,
+                                                     icon.frames[frame] ? -1 : static_cast<int>(frame));
+                    if (!frame)
+                    {
+                        size.cx = std::max(size.cx, dimensions.cx);
+                        size.cy = std::max(size.cy, dimensions.cy);
+                    }
                 }
                 catch (const std::runtime_error&)
                 {

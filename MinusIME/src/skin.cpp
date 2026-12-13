@@ -204,7 +204,7 @@ struct Style
 
     struct StatusIcon
     {
-        std::unique_ptr<Bitmap> image;
+        std::array<std::unique_ptr<Bitmap>, statusFramePrefixes.size()> frames;
         RECT ink{};
     };
 
@@ -220,7 +220,10 @@ struct Style
     Color text{255, 27, 37, 51};
     Color selected{255, 23, 80, 168};
     Color code{255, 73, 86, 106};
-    RECT artwork{};
+    SIZE statusSize{};
+    BYTE opacity = 255;
+    bool sogouStatus{};
+    bool qqStatus{};
     std::vector<Overlay> overlays;
     bool compact{};
     bool baiduCandidate{};
@@ -259,7 +262,7 @@ Color readColor(const std::wstring& value, Color fallback)
     return Color(static_cast<ARGB>(0xff000000 | wcstoul(value.c_str(), nullptr, 16)));
 }
 
-RECT artworkBounds(Bitmap& image, bool allowEmpty = false)
+RECT artworkBounds(Bitmap& image)
 {
     const auto width = static_cast<int>(image.GetWidth());
     const auto height = static_cast<int>(image.GetHeight());
@@ -287,7 +290,7 @@ RECT artworkBounds(Bitmap& image, bool allowEmpty = false)
         }
     }
     image.UnlockBits(&pixels);
-    return !allowEmpty && IsRectEmpty(&visible) ? bounds : visible;
+    return visible;
 }
 
 std::unique_ptr<Bitmap> loadPng(const std::filesystem::path& path)
@@ -360,7 +363,18 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
     style.image = loadPng(folder / (std::wstring(name) + L".png"));
     style.compact = setting(name, L"compact", ini) == L"1";
     const bool statusWindow = std::wstring_view(name) == L"status";
-    style.baiduCandidate = !statusWindow && setting(L"skin", L"source", ini) == L"bps";
+    const auto source = setting(L"skin", L"source", ini);
+    style.baiduCandidate = !statusWindow && source == L"bps";
+    if (statusWindow && source != L"bps")
+    {
+        style.slices = {};
+    }
+    if (statusWindow && source == L"bps" && style.image && !slice.empty())
+    {
+        auto& [left, top, right, bottom] = style.slices;
+        right = std::max(0, static_cast<int>(style.image->GetWidth()) - right);
+        bottom = std::max(0, static_cast<int>(style.image->GetHeight()) - bottom);
+    }
     if (style.image && style.baiduCandidate && !slice.empty())
     {
         // The Baidu editor insets its stretch rectangle by one pixel and keeps a one-pixel strip for reversed cuts.
@@ -396,7 +410,7 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             {
                 continue;
             }
-            const auto bounds = artworkBounds(*image, true);
+            const auto bounds = artworkBounds(*image);
             if (IsRectEmpty(&bounds))
             {
                 continue;
@@ -404,15 +418,10 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             width = width ? width : static_cast<int>(image->GetWidth());
             height = height ? height : static_cast<int>(image->GetHeight());
             // A window-sized picture may contain only a right-side illustration.
-            if (align % 3 == 0 && x == 0 && width == static_cast<int>(style.image->GetWidth()) &&
+            if (!statusWindow && align % 3 == 0 && x == 0 && width == static_cast<int>(style.image->GetWidth()) &&
                 bounds.left + bounds.right > static_cast<LONG>(image->GetWidth()))
             {
                 align += 2;
-            }
-            else if (statusWindow && align % 3 == 0 && x > 0 && x + width == static_cast<int>(style.image->GetWidth()))
-            {
-                align += 2;
-                x = 0;
             }
             if (align % 3 == 2)
             {
@@ -428,24 +437,43 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             style.margins[2] = rightMargin;
         }
     }
-    if (statusWindow)
+    if (statusWindow && style.image)
     {
-        if (style.image)
+        style.sogouStatus = source == L"ssf";
+        style.qqStatus = source == L"qpys";
+        const auto dimension = [&](const wchar_t* key, UINT fallback)
         {
-            style.artwork = artworkBounds(*style.image);
-        }
+            const auto value = GetPrivateProfileIntW(name, key, fallback, ini.c_str());
+            return static_cast<LONG>(value && value <= 2048 ? value : fallback);
+        };
+        style.statusSize = {dimension(L"width", style.image->GetWidth()),
+                            dimension(L"height", style.image->GetHeight())};
+        style.opacity =
+            static_cast<BYTE>(std::clamp(GetPrivateProfileIntW(name, L"opacity", 255, ini.c_str()), 1u, 255u));
         for (size_t i = 0; i < statusButtonPositions.size(); ++i)
         {
             style.statusButtons[i] = insets(setting(name, statusButtonPositions[i], ini), {}, 2048);
+            // Disabled SSF widgets often carry opaque editor placeholders.
+            if (style.sogouStatus && !style.statusButtons[i][2])
+            {
+                continue;
+            }
             for (size_t state = 0; state < statusButtonImages[i].size(); ++state)
             {
                 if (const auto filename = statusButtonImages[i][state])
                 {
                     auto icon = loadPng(folder / filename);
-                    const RECT bounds = icon ? artworkBounds(*icon, true) : RECT{};
+                    const RECT bounds = icon ? artworkBounds(*icon) : RECT{};
                     if (!IsRectEmpty(&bounds))
                     {
-                        style.statusIcons[i][state] = {std::move(icon), bounds};
+                        auto& target = style.statusIcons[i][state];
+                        target.ink = bounds;
+                        target.frames[0] = std::move(icon);
+                        for (size_t frame = 1; frame < target.frames.size(); ++frame)
+                        {
+                            target.frames[frame] =
+                                loadPng(folder / (std::wstring(statusFramePrefixes[frame]) + filename));
+                        }
                     }
                 }
             }
@@ -619,7 +647,7 @@ void drawOverlays(Graphics& graphics, const Style& style, LONG width, LONG heigh
 
 template <typename Draw>
 bool showLayer(Popup& popup, POINT location, SIZE size, const std::wstring& label, const skin::TextRenderer& renderer,
-               std::span<const skin::TextRun> runs, Draw draw)
+               std::span<const skin::TextRun> runs, Draw draw, BYTE opacity = 255)
 {
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -652,7 +680,7 @@ bool showLayer(Popup& popup, POINT location, SIZE size, const std::wstring& labe
         return false;
     }
     POINT origin{};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
     const bool shown =
         renderer.draw(dc.get(), size, runs) &&
         UpdateLayeredWindow(popup.window, nullptr, &location, &size, dc.get(), &origin, 0, &blend, ULW_ALPHA);
@@ -675,16 +703,6 @@ float windowScale(HWND window)
 }
 
 const Color statusIconColor(255, 0, 113, 196);
-
-RectF statusIconBox(Bitmap& icon, RECT button, float scale)
-{
-    const float w = float(button.right - button.left);
-    const float h = float(button.bottom - button.top);
-    const float fit = std::min({w / icon.GetWidth(), h / icon.GetHeight(), scale});
-    const float width = icon.GetWidth() * fit;
-    const float height = icon.GetHeight() * fit;
-    return {button.left + (w - width) / 2, button.top + (h - height) / 2, width, height};
-}
 
 void drawStatusIcon(Graphics& graphics, StatusButton button, bool alternate, RectF box, float scale)
 {
@@ -749,6 +767,10 @@ struct SkinWindows::State
     Style bar;
     std::filesystem::path folder;
     std::array<RECT, 4> buttonRects{};
+    std::wstring statusName;
+    std::array<bool, 4> iconStates{};
+    size_t hotButton = buttonRects.size();
+    size_t hotFrame{};
     struct Drag
     {
         POINT start;
@@ -800,6 +822,38 @@ struct SkinWindows::State
                                                      return PtInRect(&rect, point) != FALSE;
                                                  });
         return static_cast<size_t>(button - buttonRects.begin());
+    }
+
+    void drawStatus();
+
+    void highlight(size_t button, size_t frame)
+    {
+        if (button >= buttonRects.size())
+        {
+            frame = 0;
+        }
+        if (button == hotButton && frame == hotFrame)
+        {
+            return;
+        }
+        const auto hasFrame = [&](size_t index, size_t which)
+        {
+            return which && bar.statusIcons[index][iconStates[index]].frames[which];
+        };
+        const bool redraw = hasFrame(hotButton, hotFrame) || hasFrame(button, frame);
+        hotButton = button;
+        hotFrame = frame;
+        if (redraw && IsWindowVisible(status.window))
+        {
+            try
+            {
+                drawStatus();
+            }
+            catch (...)
+            {
+                // Keep the previous layer if rendering fails in the window procedure.
+            }
+        }
     }
 
     void cancelDrag(HWND window)
@@ -855,14 +909,31 @@ struct SkinWindows::State
             {
                 state.drag = Drag{point, initial, button};
                 SetCapture(window);
+                state.highlight(button, 2);
             }
             return 0;
         }
         case WM_MOUSEMOVE:
+        {
+            const POINT point{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
             if (key & MK_LBUTTON)
             {
-                state.moveDrag(window, {GET_X_LPARAM(position), GET_Y_LPARAM(position)});
+                state.moveDrag(window, point);
+                if (state.drag && state.drag->moved)
+                {
+                    state.highlight(state.buttonRects.size(), 0);
+                }
             }
+            else
+            {
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window};
+                TrackMouseEvent(&track);
+                state.highlight(state.buttonAt(point), 1);
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            state.highlight(state.buttonRects.size(), 0);
             return 0;
         case WM_LBUTTONUP:
         {
@@ -883,6 +954,7 @@ struct SkinWindows::State
             return 0;
         case WM_CAPTURECHANGED:
             state.drag.reset();
+            state.highlight(state.buttonRects.size(), 0);
             return 0;
         case WM_RBUTTONUP:
         {
@@ -905,15 +977,18 @@ struct SkinWindows::State
             constexpr UINT horizontal = statusCommandFirst + static_cast<UINT>(StatusButton::Horizontal);
             constexpr UINT vertical = statusCommandFirst + static_cast<UINT>(StatusButton::Vertical);
             constexpr UINT settings = statusCommandFirst + static_cast<UINT>(StatusButton::Settings);
+            constexpr UINT resetSkin = statusCommandFirst + static_cast<UINT>(StatusButton::ResetSkin);
             if (const HMENU menu = CreatePopupMenu())
             {
                 UINT command = 0;
                 if (AppendMenuW(menu, MF_STRING, horizontal, L"候选窗口横版") &&
                     AppendMenuW(menu, MF_STRING, vertical, L"候选窗口竖版") &&
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) && AppendMenuW(menu, MF_STRING, settings, L"设置"))
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) && AppendMenuW(menu, MF_STRING, settings, L"设置") &&
+                    AppendMenuW(menu, MF_STRING, resetSkin, L"恢复默认皮肤"))
                 {
                     CheckMenuRadioItem(menu, horizontal, vertical, state.horizontalCandidates ? horizontal : vertical,
                                        MF_BYCOMMAND);
+
                     if (state.dictionaryMenu)
                     {
                         const auto sources = state.dictionaryMenu(state.context);
@@ -959,7 +1034,7 @@ struct SkinWindows::State
         case WM_COMMAND:
             if (key >= statusCommandFirst &&
                 key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::BaiduDictionary
-                                                                                   : StatusButton::Settings) &&
+                                                                                   : StatusButton::ResetSkin) &&
                 state.click)
             {
                 state.click(state.context, static_cast<StatusButton>(key - statusCommandFirst), window);
@@ -1218,147 +1293,164 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
     state_->context = context;
     state_->horizontalCandidates = horizontal;
     state_->dictionaryMenu = dictionaryMenu;
+    state_->statusName = name;
+    state_->iconStates = {chinese, fullWidth, chinesePunctuation, false};
+    state_->drawStatus();
+}
+
+void SkinWindows::State::drawStatus()
+{
+    const auto owner = status.owner;
+    const auto window = status.window;
     RECT anchor{};
     GetWindowRect(owner, &anchor);
-    if (const auto& saved = state_->statusPosition)
+    if (const auto& saved = statusPosition)
     {
         anchor = {saved->x, saved->y, saved->x + 1, saved->y + 1};
     }
     const auto area = workArea(anchor);
-    const float scale = windowScale(owner);
-    const auto& bar = state_->bar;
-    const LONG available = std::max(1L, area.right - area.left);
-    const auto artWidth = bar.artwork.right - bar.artwork.left;
-    const auto artHeight = bar.artwork.bottom - bar.artwork.top;
-    const bool compactArt = bar.image && std::ranges::any_of(bar.overlays,
-                                                             [](const auto& art)
-                                                             {
-                                                                 return art.align % 3 == 2;
-                                                             });
-    const float artScale =
-        compactArt  ? std::min(64 * scale / bar.image->GetHeight(), float(available) / bar.image->GetWidth())
-        : bar.image ? std::min({std::max({scale, 84 * scale / artWidth, 20 * scale / artHeight}),
-                                float(available) / bar.image->GetWidth(), 120 * scale / bar.image->GetHeight()})
-                    : 0.0f;
-    const auto px = [artScale](LONG value)
+    const auto dpi = GetDpiForWindow(statusPosition ? window : owner);
+    float scale = std::clamp(float(dpi) / 96, 1.0f, 4.0f);
+    if (bar.sogouStatus)
     {
-        return std::lround(value * artScale);
-    };
-    std::optional<Style> fallback;
-    if (bar.image &&
-        (px(bar.artwork.right) - px(bar.artwork.left) < 4 || px(bar.artwork.bottom) <= px(bar.artwork.top)))
-    {
-        fallback.emplace();
+        scale = 1;
     }
-    const auto& style = fallback ? *fallback : bar;
-    const bool useCompactArt = compactArt && style.image;
-    const LONG width = useCompactArt ? std::min(available, std::lround(108 * scale) + px(style.margins[2]))
-                       : style.image ? std::max(1L, px(style.image->GetWidth()))
-                                     : std::min(available, std::lround(252 * scale));
-    const LONG frameHeight = style.image ? std::max(1L, px(style.image->GetHeight())) : std::lround(29 * scale);
-    const LONG height = frameHeight;
+    else if (bar.qqStatus && scale >= 2)
+    {
+        scale = std::floor(scale);
+    }
+    const LONG available = std::max(1L, area.right - area.left);
+    if (bar.image)
+    {
+        scale = std::min({scale, float(available) / bar.statusSize.cx,
+                          float(std::max(1L, area.bottom - area.top)) / bar.statusSize.cy});
+    }
+    const auto px = [scale](LONG value)
+    {
+        return std::lround(value * scale);
+    };
     std::array<RECT, 4> buttons{};
     std::array<RECT, 4> iconBoxes{};
+    LONG width = px(bar.statusSize.cx);
+    LONG height = px(bar.statusSize.cy);
     LONG titleWidth = 0;
-    if (useCompactArt)
+    std::optional<Style> fallback;
+    if (bar.image && width >= 4 && height > 0)
     {
-        const LONG leftSpace = width - px(style.margins[2]);
-        const LONG slotWidth = std::min(width / 4, std::max(1L, (leftSpace - std::lround(12 * scale)) / 4));
-        const LONG start = std::max(0L, (leftSpace - 4 * slotWidth) / 2);
-        const LONG top = std::clamp((px(style.artwork.top) + px(style.artwork.bottom) - std::lround(22 * scale)) / 2,
-                                    0L, height - 1);
+        const RECT canvas{0, 0, width, height};
         for (size_t i = 0; i < buttons.size(); ++i)
         {
-            const LONG left = start + static_cast<LONG>(i) * slotWidth;
-            buttons[i] = {left, top, left + slotWidth, std::min(height, top + std::lround(22 * scale))};
-        }
-    }
-    else if (style.image)
-    {
-        const RECT artwork{px(style.artwork.left), px(style.artwork.top), px(style.artwork.right),
-                           px(style.artwork.bottom)};
-        const auto fits = [&](const RECT& box)
-        {
-            return !IsRectEmpty(&box) && box.left >= artwork.left && box.top >= artwork.top &&
-                   box.right <= artwork.right && box.bottom <= artwork.bottom &&
-                   std::ranges::none_of(buttons,
-                                        [&](const RECT& existing)
-                                        {
-                                            RECT overlap{};
-                                            return IntersectRect(&overlap, &existing, &box) != FALSE;
-                                        });
-        };
-        const auto slotWidth = std::clamp(std::lround(24 * scale), 1L, (artwork.right - artwork.left) / 4);
-        const auto slotHeight = std::clamp(std::lround(22 * scale), 1L, std::max(1L, artwork.bottom - artwork.top));
-        const LONG top = (artwork.top + artwork.bottom - slotHeight) / 2;
-        for (size_t i = 0; i < buttons.size(); ++i)
-        {
-            const auto [left, y, w, h] = style.statusButtons[i];
-            const RECT box{px(left), px(y), px(left + w), px(y + h)};
-            if (IsRectEmpty(&box))
+            const auto [x, y, w, h] = bar.statusButtons[i];
+            const RECT box{px(x), px(y), px(x + w), px(y + h)};
+            if (IntersectRect(&buttons[i], &box, &canvas))
             {
-                continue;
-            }
-            RECT hit = box;
-            if (style.statusIcons[i][0].image &&
-                (i == static_cast<size_t>(StatusButton::Skin) || style.statusIcons[i][1].image))
-            {
-                // Sprites can have overlapping transparent margins or share an entire canvas.
-                hit = {};
-                for (const auto& icon : style.statusIcons[i])
-                {
-                    if (!icon.image)
-                    {
-                        continue;
-                    }
-                    const auto dest = statusIconBox(*icon.image, box, scale);
-                    const float fit = dest.Width / icon.image->GetWidth();
-                    const RECT ink{LONG(std::floor(dest.X + icon.ink.left * fit)),
-                                   LONG(std::floor(dest.Y + icon.ink.top * fit)),
-                                   LONG(std::ceil(dest.X + icon.ink.right * fit)),
-                                   LONG(std::ceil(dest.Y + icon.ink.bottom * fit))};
-                    UnionRect(&hit, &hit, &ink);
-                }
-            }
-            if (fits(hit))
-            {
-                buttons[i] = hit;
                 iconBoxes[i] = box;
             }
         }
-        for (size_t i = buttons.size(); i-- > 0;)
+        // Some sprites share the whole canvas. Restrict only overlapping hit targets to their visible pixels.
+        for (size_t i = 0; i < buttons.size(); ++i)
         {
-            if (!IsRectEmpty(&buttons[i]))
+            const auto& box = iconBoxes[i];
+            const auto& icon = bar.statusIcons[i][iconStates[i]];
+            if (!icon.frames[0] || IsRectEmpty(&box) ||
+                std::ranges::none_of(iconBoxes,
+                                     [&](const RECT& other)
+                                     {
+                                         RECT overlap{};
+                                         return &other != &box && IntersectRect(&overlap, &other, &box);
+                                     }))
             {
                 continue;
             }
-            // Reserve any remaining space on the background for controls without a usable skin position.
-            for (LONG left = artwork.right - slotWidth; left >= artwork.left; --left)
+            const auto x = [&](LONG edge)
             {
-                const RECT box{left, top, left + slotWidth, top + slotHeight};
-                if (fits(box))
-                {
-                    buttons[i] = iconBoxes[i] = box;
-                    break;
-                }
+                return box.left + MulDiv(edge, box.right - box.left, icon.frames[0]->GetWidth());
+            };
+            const auto y = [&](LONG edge)
+            {
+                return box.top + MulDiv(edge, box.bottom - box.top, icon.frames[0]->GetHeight());
+            };
+            const RECT ink{x(icon.ink.left), y(icon.ink.top), x(icon.ink.right), y(icon.ink.bottom)};
+            IntersectRect(&buttons[i], &ink, &canvas);
+        }
+        // A skin can omit controls or give several of them the same position.
+        RECT occupied{};
+        LONG missing = 0;
+        for (size_t i = 0; i < buttons.size(); ++i)
+        {
+            const auto& box = buttons[i];
+            const POINT center{(box.left + box.right) / 2, (box.top + box.bottom) / 2};
+            if (IsRectEmpty(&buttons[i]) || std::any_of(buttons.begin(), buttons.begin() + i,
+                                                        [&](const RECT& other)
+                                                        {
+                                                            return PtInRect(&other, center);
+                                                        }))
+            {
+                buttons[i] = {};
+                ++missing;
+            }
+            else
+            {
+                UnionRect(&occupied, &occupied, &buttons[i]);
             }
         }
-        if (std::ranges::any_of(buttons,
-                                [](const RECT& box)
-                                {
-                                    return IsRectEmpty(&box);
-                                }))
+        if (missing)
         {
-            const LONG start = (artwork.left + artwork.right - 4 * slotWidth) / 2;
+            const LONG side = std::min({std::max(1L, px(24)), height, width / 4});
+            const LONG span = missing * side;
+            LONG x = occupied.right;
+            LONG y = std::clamp((occupied.top + occupied.bottom - side) / 2, 0L, height - side);
+            const LONG center = std::clamp((occupied.left + occupied.right - span) / 2, 0L, width - span);
+            const bool illustrated = height >= 4 * side || bar.qqStatus;
+            if (IsRectEmpty(&occupied))
+            {
+                x = (width - span) / 2;
+                y = (height - side) / 2;
+            }
+            else if (illustrated && occupied.bottom <= height - side)
+            {
+                x = center;
+                y = height - side;
+            }
+            else if (bar.qqStatus && occupied.top >= side)
+            {
+                x = center;
+                y = 0;
+            }
+            else if (illustrated && occupied.bottom - occupied.top > side && x + span <= width)
+            {
+                x = width - span;
+            }
+            else if (x + span > width && occupied.left >= span)
+            {
+                x = occupied.left - span;
+            }
+            else if (x + span > width && (occupied.bottom + side <= height || occupied.top >= side))
+            {
+                x = center;
+                y = occupied.bottom + side <= height ? height - side : 0;
+            }
+            else if (x + span > width)
+            {
+                buttons = {};
+                x = (width - 4 * side) / 2;
+            }
             for (size_t i = 0; i < buttons.size(); ++i)
             {
-                const LONG left = start + static_cast<LONG>(i) * slotWidth;
-                buttons[i] = iconBoxes[i] = {left, top, left + slotWidth, top + slotHeight};
+                if (IsRectEmpty(&buttons[i]))
+                {
+                    buttons[i] = iconBoxes[i] = {x, y, x + side, y + side};
+                    x += side;
+                }
             }
         }
     }
     else
     {
+        fallback.emplace();
+        scale = windowScale(owner);
+        width = std::min(available, std::lround(252 * scale));
+        height = std::lround(29 * scale);
         const LONG w = std::min(width / 4, std::lround(40 * scale));
         titleWidth = width - 4 * w;
         for (size_t i = 0; i < buttons.size(); ++i)
@@ -1367,22 +1459,21 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
             buttons[i] = {x, 0, x + w, height};
         }
     }
-    const std::array<std::wstring_view, 4> labels{chinese ? L"中" : L"英", fullWidth ? L"全" : L"半",
-                                                  chinesePunctuation ? L"。，" : L".,", L"皮"};
-    const std::array iconStates{chinese, fullWidth, chinesePunctuation, false};
-    std::wstring text(name);
+    const auto& style = fallback ? *fallback : bar;
+    const std::array<std::wstring_view, 4> labels{iconStates[0] ? L"中" : L"英", iconStates[1] ? L"全" : L"半",
+                                                  iconStates[2] ? L"。，" : L".,", L"皮"};
+    std::wstring text(statusName);
     for (const auto label : labels)
     {
         text.append(L"  ").append(label);
     }
     const POINT docked{area.right - width - int(12 * scale), area.bottom - height - int(12 * scale)};
-    const auto location = keepOnScreen(state_->statusPosition.value_or(docked), {width, height}, area);
-    const auto& renderer = state_->renderer;
+    const auto location = keepOnScreen(statusPosition.value_or(docked), {width, height}, area);
     std::vector<skin::TextRun> runs;
     if (titleWidth > 7 * scale)
     {
         const auto format = renderer.format(style.font.c_str(), 13 * scale);
-        auto title = renderer.layout(format.Get(), name, titleWidth - 7 * scale, float(height));
+        auto title = renderer.layout(format.Get(), statusName, titleWidth - 7 * scale, float(height));
         if (!title)
         {
             return;
@@ -1390,7 +1481,7 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
         runs.push_back({std::move(title), {7 * scale, 5 * scale}, style.text.GetValue() & 0xffffff});
     }
     constexpr auto language = static_cast<size_t>(StatusButton::Language);
-    if (!bar.statusIcons[language][iconStates[language]].image)
+    if (!style.statusIcons[language][iconStates[language]].frames[0])
     {
         const auto& box = buttons[language];
         const float w = float(box.right - box.left);
@@ -1405,11 +1496,11 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
         runs.push_back({std::move(label), {float(box.left), float(box.top)}, statusIconColor.GetValue() & 0xffffff});
     }
     const bool shown =
-        showLayer(state_->status, location, {width, height}, text, renderer, runs,
+        showLayer(status, location, {width, height}, text, renderer, runs,
                   [&](Graphics& graphics)
                   {
-                      drawFrame(graphics, style, width, frameHeight, style.image ? artScale : scale);
-                      drawOverlays(graphics, style, width, frameHeight, artScale);
+                      drawFrame(graphics, style, width, height, scale);
+                      drawOverlays(graphics, style, width, height, scale);
                       Pen border(Color(255, 172, 187, 205));
                       SolidBrush hitArea(Color(1, 0, 0, 0));
                       for (size_t i = 0; i < labels.size(); ++i)
@@ -1419,10 +1510,12 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
                           const float h = float(box.bottom - box.top);
                           const RectF region(float(box.left), float(box.top), w, h);
                           graphics.FillRectangle(&hitArea, region);
-                          if (const auto& icon = bar.statusIcons[i][iconStates[i]].image)
+                          const auto& frames = style.statusIcons[i][iconStates[i]].frames;
+                          if (const auto& icon = i == hotButton && frames[hotFrame] ? frames[hotFrame] : frames[0])
                           {
-                              const auto& boxForIcon = IsRectEmpty(&iconBoxes[i]) ? box : iconBoxes[i];
-                              graphics.DrawImage(icon.get(), statusIconBox(*icon, boxForIcon, scale));
+                              const auto& dest = iconBoxes[i];
+                              graphics.DrawImage(icon.get(), Rect(dest.left, dest.top, dest.right - dest.left,
+                                                                  dest.bottom - dest.top));
                               continue;
                           }
                           if (!style.image)
@@ -1434,10 +1527,11 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
                               drawStatusIcon(graphics, static_cast<StatusButton>(i), iconStates[i], region, scale);
                           }
                       }
-                  });
+                  },
+                  style.opacity);
     if (shown)
     {
-        state_->buttonRects = buttons;
+        buttonRects = buttons;
     }
 }
 
@@ -1455,6 +1549,8 @@ void SkinWindows::hideStatus()
         return;
     }
     state_->cancelDrag(state_->status.window);
+    state_->hotButton = state_->buttonRects.size();
+    state_->hotFrame = 0;
     state_->status.hide();
 }
 

@@ -8,26 +8,14 @@ using Microsoft::WRL::ComPtr;
 
 namespace ime
 {
-void selectSkin(HWND window, const std::filesystem::path& root)
+void selectSkin(HWND window, const std::filesystem::path& root, StatusButton action)
 {
     if (root.empty())
     {
         return;
     }
     const HWND owner = GetAncestor(window, GA_ROOTOWNER);
-    const HMENU menu = CreatePopupMenu();
-    if (!menu)
-    {
-        return;
-    }
-    AppendMenuW(menu, MF_STRING, 1, L"选择皮肤文件…");
-    AppendMenuW(menu, MF_STRING, 2, L"恢复默认皮肤");
-    RECT area{};
-    GetWindowRect(window, &area);
-    const auto action = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
-                                         area.right, area.top, window, nullptr);
-    DestroyMenu(menu);
-    if (action == 2)
+    if (action == StatusButton::ResetSkin)
     {
         if (!DeleteFileW((root / L"active.txt").c_str()))
         {
@@ -37,10 +25,6 @@ void selectSkin(HWND window, const std::filesystem::path& root)
                 MessageBoxW(owner, L"无法恢复默认皮肤。", L"减减输入法", MB_OK | MB_ICONERROR);
             }
         }
-        return;
-    }
-    if (action != 1)
-    {
         return;
     }
     ComPtr<IFileOpenDialog> picker;

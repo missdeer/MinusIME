@@ -30,6 +30,7 @@ enum class StatusButton
     Horizontal,
     Vertical,
     Settings,
+    ResetSkin,
     RimeDictionary,
     QqDictionary,
     SogouDictionary,
@@ -38,6 +39,7 @@ enum class StatusButton
 inline constexpr UINT statusCommandFirst = 100;
 inline constexpr wchar_t skinCacheVersion[] = L"2";
 inline constexpr size_t maxCandidateOverlays = 16;
+inline constexpr std::array statusFramePrefixes{L"", L"hover-", L"down-"};
 inline constexpr std::array statusButtonPositions{L"button_language", L"button_width", L"button_punctuation",
                                                   L"button_skin"};
 inline constexpr std::array<std::array<const wchar_t*, 2>, 4> statusButtonImages{{
@@ -59,7 +61,7 @@ struct BaseDictionaryMenu
     BaseDictionarySource selected{};
 };
 
-void selectSkin(HWND window, const std::filesystem::path& root);
+void selectSkin(HWND window, const std::filesystem::path& root, StatusButton action);
 
 class SkinWindows
 {

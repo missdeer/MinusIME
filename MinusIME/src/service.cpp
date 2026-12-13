@@ -1977,6 +1977,7 @@ class Service final : public ITfTextInputProcessorEx,
                 }
                 break;
             case StatusButton::Skin:
+            case StatusButton::ResetSkin:
                 if (service.selectingSkin_)
                 {
                     return;
@@ -1984,7 +1985,7 @@ class Service final : public ITfTextInputProcessorEx,
                 service.selectingSkin_ = true;
                 try
                 {
-                    selectSkin(window, service.skinDirectory_);
+                    selectSkin(window, service.skinDirectory_, button);
                 }
                 catch (...)
                 {
@@ -1996,7 +1997,7 @@ class Service final : public ITfTextInputProcessorEx,
             }
             service.updateStatus();
             if ((button == StatusButton::Horizontal || button == StatusButton::Vertical ||
-                 button == StatusButton::Skin) &&
+                 button == StatusButton::Skin || button == StatusButton::ResetSkin) &&
                 service.context_)
             {
                 auto editContext = service.context_;

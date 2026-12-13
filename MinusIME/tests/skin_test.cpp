@@ -209,12 +209,17 @@ void checkNarrowStatus(const fs::path& root)
                         GetMenuStringW(menu, 0, horizontal, ARRAYSIZE(horizontal), MF_BYPOSITION);
                         GetMenuStringW(menu, 1, vertical, ARRAYSIZE(vertical), MF_BYPOSITION);
                         GetMenuStringW(menu, 3, settings, ARRAYSIZE(settings), MF_BYPOSITION);
-                        GetMenuStringW(menu, 4, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
-                        const auto submenu = GetSubMenu(menu, 4);
+                        wchar_t reset[32]{};
+                        GetMenuStringW(menu, 4, reset, ARRAYSIZE(reset), MF_BYPOSITION);
+                        GetMenuStringW(menu, 5, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
+                        const auto submenu = GetSubMenu(menu, 5);
                         MENUITEMINFOW selected{sizeof(selected)};
                         selected.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID;
                         *reinterpret_cast<bool*>(data) =
-                            GetMenuItemCount(menu) == 5 && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                            GetMenuItemCount(menu) == 6 && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                            std::wstring_view(reset) == L"恢复默认皮肤" &&
+                            GetMenuItemID(menu, 4) ==
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::ResetSkin) &&
                             std::wstring_view(vertical) == L"候选窗口竖版" && std::wstring_view(settings) == L"设置" &&
                             GetMenuItemID(menu, 3) ==
                                 ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings) &&
@@ -237,11 +242,13 @@ void checkNarrowStatus(const fs::path& root)
     SendMessageW(popup, WM_RBUTTONUP, 0, point);
     require(layoutMenu && clicked == ime::StatusButton::Skin,
             "status menu lists and checks installed base dictionaries");
+    SendMessageW(popup, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::ResetSkin), 0);
+    require(clicked == ime::StatusButton::ResetSkin, "reset skin is independent of the skin picker");
 }
 
-void checkBaiduStatus(const fs::path& source, const fs::path& root, int height, const std::array<POINT, 4>& points)
+void checkStatus(const fs::path& source, const fs::path& root, SIZE size, const std::array<POINT, 4>& points)
 {
-    require(ime::skin::importFile(source, root), "load Baidu status skin");
+    require(ime::skin::importFile(source, root), "load status skin");
     struct Host
     {
         HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
@@ -250,29 +257,35 @@ void checkBaiduStatus(const fs::path& source, const fs::path& root, int height, 
             DestroyWindow(window);
         }
     } host;
-    require(host.window, "Baidu status host");
+    require(host.window, "status host");
     ime::SkinWindows skin;
     skin.load(root);
     std::optional<ime::StatusButton> clicked;
-    skin.showStatus(host.window, L"MinusIME Baidu status test", true, false, false, false,
+    skin.showStatus(host.window, L"MinusIME status test", true, false, false, false,
                     [](void* context, ime::StatusButton button, HWND)
                     {
                         *static_cast<std::optional<ime::StatusButton>*>(context) = button;
                     },
                     &clicked);
-    const auto popup = FindWindowW(L"STATIC", L"MinusIME Baidu status test  中  半  .,  皮");
+    const auto popup = FindWindowW(L"STATIC", L"MinusIME status test  中  半  .,  皮");
     RECT client{};
-    const auto dpi = GetDpiForWindow(host.window);
+    auto dpi = source.extension() == L".ssf" ? 96u : GetDpiForWindow(host.window);
+    if (source.extension() == L".qpys" && dpi >= 192)
+    {
+        dpi = dpi / 96 * 96;
+    }
     require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) &&
-                client.bottom == MulDiv(height, dpi, 96),
-            "Baidu status buttons stay within the frame height");
+                client.right == MulDiv(size.cx, dpi, 96) && client.bottom == MulDiv(size.cy, dpi, 96),
+            "status window keeps the design canvas");
     for (size_t i = 0; i < points.size(); ++i)
     {
         const auto point = MAKELPARAM(MulDiv(points[i].x, dpi, 96), MulDiv(points[i].y, dpi, 96));
         clicked.reset();
+        SendMessageW(popup, WM_MOUSEMOVE, 0, point);
         SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, point);
         SendMessageW(popup, WM_LBUTTONUP, 0, point);
-        require(clicked == static_cast<ime::StatusButton>(i), "click the Baidu status icon at its rendered position");
+        SendMessageW(popup, WM_MOUSELEAVE, 0, 0);
+        require(clicked == static_cast<ime::StatusButton>(i), "click status icon at its rendered position");
     }
 }
 
@@ -352,6 +365,11 @@ int wmain(int argc, wchar_t** argv) {
             ++imported;
             const auto active = root / selected(root);
             require(fs::exists(active / L"skin.ini"), "skin manifest");
+            if (extension == L".qpys" || path.stem() == L"左然·你是我心动的唯一真相" || path.stem() == L"维尼熊")
+            {
+                require(fs::exists(active / L"hover-status-zh.png") && fs::exists(active / L"down-status-zh.png"),
+                        "status hover and pressed frames are imported");
+            }
             for (const auto name : {L"horizontal.png", L"vertical.png", L"status.png"})
                 require(fs::exists(active / name), "all sample windows converted");
             if (path.stem() == L"维尼熊") {
@@ -434,12 +452,29 @@ int wmain(int argc, wchar_t** argv) {
         checkCandidateResize(fs::path(argv[1]) / L"星语糯糯.ssf", root);
         checkBaiduCandidateResize(fs::path(argv[1]) / L"莫弈·你是我心动的唯一真相.bps", root, {255, 114}, 116);
         checkBaiduCandidateResize(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, {256, 114}, 118);
-        checkBaiduStatus(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, 85,
-                         {{{20, 53}, {68, 53}, {44, 53}, {178, 43}}});
+        checkStatus(fs::path(argv[1]) / L"左然·你是我心动的唯一真相.bps", root, {191, 82},
+                    {{{9, 42}, {68, 53}, {44, 53}, {92, 53}}});
+        checkStatus(fs::path(argv[1]) / L"1041976275.qpys", root, {170, 130},
+                    {{{29, 83}, {17, 118}, {33, 48}, {41, 118}}});
+        checkStatus(fs::path(argv[1]) / L"3994505827.qpys", root, {103, 73},
+                    {{{91, 36}, {67, 12}, {83, 57}, {91, 12}}});
+        checkStatus(fs::path(argv[1]) / L"星语糯糯.ssf", root, {200, 200},
+                    {{{114, 179}, {164, 179}, {188, 179}, {139, 180}}});
+        checkStatus(fs::path(argv[1]) / L"维尼熊.ssf", root, {102, 21}, {{{28, 10}, {44, 10}, {60, 10}, {78, 10}}});
+        checkStatus(fs::path(argv[1]) / L"【初久】流星夜.ssf", root, {174, 111},
+                    {{{157, 26}, {138, 99}, {157, 58}, {162, 99}}});
+        checkStatus(fs::path(argv[1]) / L"艾因·时空中的绘旅人皮肤.ssf", root, {320, 200},
+                    {{{27, 159}, {284, 168}, {308, 168}, {48, 180}}});
+        require(fs::exists(root / selected(root) / L"status-overlay0.png"), "SSF illustration over transparent bar");
         const auto blue = fs::path(argv[1]) / L"【雨欣】魅惑蓝.bps";
         if (fs::exists(blue))
         {
-            checkBaiduStatus(blue, root, 52, {{{48, 27}, {69, 27}, {86, 27}, {111, 27}}});
+            checkStatus(blue, root, {129, 52}, {{{48, 27}, {69, 27}, {86, 27}, {102, 26}}});
+        }
+        const auto white = fs::path(argv[1]) / L"纯白.bps";
+        if (fs::exists(white))
+        {
+            checkStatus(white, root, {132, 28}, {{{40, 15}, {65, 15}, {89, 15}, {113, 15}}});
         }
         checkNarrowStatus(root);
     } catch (const std::exception& error) {
