@@ -39,7 +39,8 @@ std::array<size_t, 2> dictionaryLimits(uint8_t mode)
 constexpr size_t segmentLimit = 100;
 constexpr std::wstring_view segmentDelimiters = L"。！？；，、：…!?;,.: \t\r\n";
 
-constexpr std::array dictionaryMagic{'M', 'I', 'M', 'E', 'D', 'I', 'C', '1'};
+constexpr std::array legacyMagic{'M', 'I', 'M', 'E', 'D', 'I', 'C', '1'};
+constexpr std::array dictionaryMagic{'M', 'I', 'M', 'E', 'D', 'I', 'C', '2'};
 
 struct DictionaryHeader
 {
@@ -48,23 +49,45 @@ struct DictionaryHeader
     uint32_t count;
 };
 
-struct DictionaryRecord
+static_assert(sizeof(DictionaryHeader) == 16 && sizeof(wchar_t) == 2);
+
+// A block fits in 16 bits even with 64 code bytes and 64 UTF-16 units per entry.
+constexpr size_t blockSize = 256;
+static_assert(blockSize * (64 + 64 * sizeof(wchar_t)) <= UINT16_MAX);
+
+struct TextIndex
 {
-    uint64_t requiredLetters;
-    double score;
-    uint32_t codeOffset;
-    uint32_t wordOffset;
-    uint32_t codeLength;
-    uint32_t wordLength;
+    uint16_t offset;
+    uint8_t codeLength;
+    uint8_t wordLength;
+};
+static_assert(sizeof(TextIndex) == 4);
+
+// Keep like values together for solid compression. Each column supports direct mapped lookup.
+struct DictionaryLayout
+{
+    DictionaryLayout(uint64_t count, Scheme scheme, uint32_t scoreCount)
+        : masks(sizeof(DictionaryHeader) + sizeof(uint32_t)),
+          scores(masks + (scheme == Scheme::Pinyin ? count * sizeof(uint64_t) : 0)),
+          scoreIds(scores + uint64_t{scoreCount} * sizeof(double)), blocks(scoreIds + count * sizeof(uint32_t)),
+          indices(blocks + ((count + blockSize - 1) / blockSize) * sizeof(uint32_t)),
+          text(indices + count * sizeof(TextIndex))
+    {
+    }
+
+    uint64_t masks;
+    uint64_t scores;
+    uint64_t scoreIds;
+    uint64_t blocks;
+    uint64_t indices;
+    uint64_t text;
 };
 
-static_assert(sizeof(DictionaryHeader) == 16 && sizeof(DictionaryRecord) == 32 && sizeof(wchar_t) == 2);
-
-DictionaryRecord readRecord(const char* bytes, size_t index)
+template <typename T> T readValue(const char* bytes, size_t index = 0)
 {
-    DictionaryRecord record;
-    std::memcpy(&record, bytes + sizeof(DictionaryHeader) + index * sizeof(record), sizeof(record));
-    return record;
+    T value;
+    std::memcpy(&value, bytes + index * sizeof(T), sizeof(T));
+    return value;
 }
 
 bool validCode(std::string_view code)
@@ -255,40 +278,110 @@ bool writeDictionary(std::vector<SourceEntry>& entries, const std::filesystem::p
                           return left.word < right.word;
                       });
     constexpr auto maxSize = std::numeric_limits<uint32_t>::max();
-    if (entries.empty() || entries.size() > (maxSize - sizeof(DictionaryHeader)) / sizeof(DictionaryRecord))
+    if (entries.empty() || DictionaryLayout(entries.size(), scheme, 0).text > maxSize)
     {
         return false;
     }
     const DictionaryHeader header{dictionaryMagic, static_cast<uint32_t>(scheme),
                                   static_cast<uint32_t>(entries.size())};
-    const auto textOffset = sizeof(header) + entries.size() * sizeof(DictionaryRecord);
+    std::vector<uint64_t> masks;
+    if (scheme == Scheme::Pinyin)
+    {
+        masks.reserve(entries.size());
+    }
+    std::unordered_map<double, uint32_t> scoreIndex;
+    std::vector<double> scores;
+    std::vector<uint32_t> scoreIds;
+    std::vector<uint32_t> blocks;
+    std::vector<TextIndex> indices;
+    scoreIds.reserve(entries.size());
+    indices.reserve(entries.size());
     std::string text;
-    std::vector<DictionaryRecord> records;
-    records.reserve(entries.size());
     for (const auto& entry : entries)
     {
         const size_t wordBytes = entry.word.size() * sizeof(wchar_t);
         const size_t padding = entry.code.size() % alignof(wchar_t);
-        if (entry.code.size() + padding + wordBytes > maxSize - textOffset - text.size())
+        if (entry.code.size() > 64 || entry.word.size() > 64 ||
+            entry.code.size() + padding + wordBytes > maxSize - text.size())
         {
             return false;
         }
-        const auto codeOffset = static_cast<uint32_t>(textOffset + text.size());
+        if (scheme == Scheme::Pinyin)
+        {
+            masks.push_back(entry.requiredLetters);
+        }
+        const auto [slot, inserted] = scoreIndex.try_emplace(entry.score, static_cast<uint32_t>(scores.size()));
+        if (inserted)
+        {
+            scores.push_back(entry.score);
+        }
+        scoreIds.push_back(slot->second);
+        if (indices.size() % blockSize == 0)
+        {
+            blocks.push_back(static_cast<uint32_t>(text.size()));
+        }
+        indices.push_back({static_cast<uint16_t>(text.size() - blocks.back()), static_cast<uint8_t>(entry.code.size()),
+                           static_cast<uint8_t>(entry.word.size())});
         text.append(entry.code).append(padding, '\0');
-        const auto wordOffset = static_cast<uint32_t>(textOffset + text.size());
         text.append(reinterpret_cast<const char*>(entry.word.data()), wordBytes);
-        records.push_back({entry.requiredLetters, entry.score, codeOffset, wordOffset,
-                           static_cast<uint32_t>(entry.code.size()), static_cast<uint32_t>(entry.word.size())});
+    }
+    const auto scoreCount = static_cast<uint32_t>(scores.size());
+    const DictionaryLayout layout(header.count, scheme, scoreCount);
+    if (layout.text + text.size() > maxSize)
+    {
+        return false;
+    }
+    for (auto& block : blocks)
+    {
+        block += static_cast<uint32_t>(layout.text);
     }
     std::ofstream output(destination, std::ios::binary);
     output.write(reinterpret_cast<const char*>(&header), sizeof(header));
-    output.write(reinterpret_cast<const char*>(records.data()), records.size() * sizeof(DictionaryRecord));
+    output.write(reinterpret_cast<const char*>(&scoreCount), sizeof(scoreCount));
+    const auto writeColumn = [&output]<typename T>(const std::vector<T>& column)
+    {
+        if (!column.empty())
+        {
+            output.write(reinterpret_cast<const char*>(column.data()), column.size() * sizeof(T));
+        }
+    };
+    writeColumn(masks);
+    writeColumn(scores);
+    writeColumn(scoreIds);
+    writeColumn(blocks);
+    writeColumn(indices);
     output.write(text.data(), text.size());
     output.close();
     return static_cast<bool>(output);
 }
 
 } // namespace
+
+struct Dictionary::Record
+{
+    uint64_t requiredLetters;
+    double score;
+    uint32_t codeOffset;
+    uint32_t wordOffset;
+    uint32_t codeLength;
+    uint32_t wordLength;
+};
+
+Dictionary::Record Dictionary::recordAt(size_t index) const
+{
+    if (!columns_.indices)
+    {
+        static_assert(sizeof(Record) == 32);
+        return readValue<Record>(static_cast<const char*>(view_.get()) + sizeof(DictionaryHeader), index);
+    }
+    const auto item = readValue<TextIndex>(columns_.indices, index);
+    const auto block = readValue<uint32_t>(columns_.blocks, index / blockSize);
+    const auto code = block + item.offset;
+    const auto word = code + item.codeLength + item.codeLength % 2;
+    const auto scoreId = readValue<uint32_t>(columns_.scoreIds, index);
+    return {columns_.masks ? readValue<uint64_t>(columns_.masks, index) : 0,
+            readValue<double>(columns_.scores, scoreId), code, word, item.codeLength, item.wordLength};
+}
 
 bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme,
                          SourceFormat format)
@@ -489,23 +582,56 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
     DictionaryHeader header;
     std::memcpy(&header, bytes, sizeof(header));
     const auto length = static_cast<size_t>(size.QuadPart);
-    if (header.magic != dictionaryMagic || header.scheme != static_cast<uint32_t>(scheme) || !header.count ||
-        header.count > (length - sizeof(header)) / sizeof(DictionaryRecord))
+    if (header.scheme != static_cast<uint32_t>(scheme) || !header.count)
     {
         return {};
     }
-    const auto textOffset = sizeof(header) + header.count * sizeof(DictionaryRecord);
+    auto dictionary = std::make_shared<Dictionary>();
+    dictionary->view_ = std::move(view);
+    size_t textOffset = 0;
+    uint32_t scoreCount = 0;
+    if (header.magic == dictionaryMagic && length >= sizeof(header) + sizeof(uint32_t))
+    {
+        scoreCount = readValue<uint32_t>(bytes + sizeof(header));
+        const DictionaryLayout layout(header.count, scheme, scoreCount);
+        if (!scoreCount || scoreCount > header.count || layout.text > length)
+        {
+            return {};
+        }
+        dictionary->columns_ = {scheme == Scheme::Pinyin ? bytes + layout.masks : nullptr, bytes + layout.scores,
+                                bytes + layout.scoreIds, bytes + layout.blocks, bytes + layout.indices};
+        textOffset = static_cast<size_t>(layout.text);
+    }
+    else if (header.magic == legacyMagic && header.count <= (length - sizeof(header)) / sizeof(Record))
+    {
+        textOffset = sizeof(header) + header.count * sizeof(Record);
+    }
+    else
+    {
+        return {};
+    }
     const auto fits = [textOffset, length](size_t offset, size_t count)
     {
         return offset >= textOffset && offset <= length && count <= length - offset;
     };
     std::string_view previousCode;
+    size_t nextOffset = textOffset;
     for (size_t i = 0; i < header.count; ++i)
     {
-        const auto record = readRecord(bytes, i);
-        if (!fits(record.codeOffset, record.codeLength) || record.wordLength == 0 || record.wordLength > 64 ||
-            record.wordOffset % alignof(wchar_t) || !fits(record.wordOffset, record.wordLength * sizeof(wchar_t)) ||
-            !std::isfinite(record.score) || record.score <= 0)
+        if (scoreCount)
+        {
+            const auto& columns = dictionary->columns_;
+            if (readValue<uint32_t>(columns.scoreIds, i) >= scoreCount ||
+                (i % blockSize == 0 && readValue<uint32_t>(columns.blocks, i / blockSize) != nextOffset))
+            {
+                return {};
+            }
+        }
+        const auto record = dictionary->recordAt(i);
+        if ((scoreCount && record.codeOffset != nextOffset) || !fits(record.codeOffset, record.codeLength) ||
+            record.wordLength == 0 || record.wordLength > 64 || record.wordOffset % alignof(wchar_t) ||
+            !fits(record.wordOffset, record.wordLength * sizeof(wchar_t)) || !std::isfinite(record.score) ||
+            record.score <= 0)
         {
             return {};
         }
@@ -515,9 +641,8 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
             return {};
         }
         previousCode = code;
+        nextOffset = record.wordOffset + record.wordLength * sizeof(wchar_t);
     }
-    auto dictionary = std::make_shared<Dictionary>();
-    dictionary->view_ = std::move(view);
     dictionary->count_ = header.count;
     dictionary->scheme_ = scheme;
     return dictionary;
@@ -526,7 +651,7 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
 Dictionary::Entry Dictionary::entryAt(size_t index) const
 {
     const auto* bytes = static_cast<const char*>(view_.get());
-    const auto record = readRecord(bytes, index);
+    const auto record = recordAt(index);
     return {{bytes + record.codeOffset, record.codeLength},
             {reinterpret_cast<const wchar_t*>(bytes + record.wordOffset), record.wordLength},
             record.score,

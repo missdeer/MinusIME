@@ -79,6 +79,50 @@ void testExtractedDictionary(const std::filesystem::path& scratch)
             "normalize pinyin, prefer smaller priority scores, and skip digit codes");
 }
 
+void testDictionaryFormats(const std::filesystem::path& scratch)
+{
+    using ime::Dictionary;
+    constexpr auto scheme = ime::Scheme::Wubi;
+    const auto legacy = scratch / L"legacy.dict";
+    // One MIMEDIC1 entry with code "a", word "工" and score 1.0.
+    constexpr char fixture[] = "MIMEDIC1\x01\0\0\0\x01\0\0\0"
+                               "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xf0\x3f"
+                               "\x30\0\0\0\x32\0\0\0\x01\0\0\0\x01\0\0\0"
+                               "a\0\xE5\x5D";
+    std::ofstream(legacy, std::ios::binary).write(fixture, sizeof(fixture) - 1);
+    const auto old = Dictionary::load(legacy, scheme);
+    require(old && contains(old->decode("a"), L"工"), "load a pre-upgrade dictionary");
+
+    const auto source = scratch / L"blocks.txt";
+    const auto output = scratch / L"blocks.dict";
+    {
+        std::ofstream file(source);
+        for (int i = 0; i < 256; ++i)
+        {
+            file << "字" << i << "\ta\t1\n";
+        }
+        file << "末\tzz\t1\n";
+    }
+    require(Dictionary::compile(source, output, scheme, Dictionary::SourceFormat::Tsv), "compile two blocks");
+    {
+        const auto mapped = Dictionary::load(output, scheme);
+        require(mapped && contains(mapped->decode("zz"), L"末"), "read the first entry in a partial second block");
+        require(std::filesystem::file_size(output) < 257 * 32, "compact dictionary fits below legacy index size");
+    }
+    // The Wubi header and one shared double precede the score IDs.
+    const auto corrupt = [](const std::filesystem::path& path, std::streamoff offset)
+    {
+        std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(offset).put('\xff');
+    };
+    const auto invalidBlock = scratch / L"invalid-block.dict";
+    std::filesystem::copy_file(output, invalidBlock);
+    corrupt(output, 20 + 8);
+    require(!Dictionary::load(output, scheme), "reject an invalid score ID");
+    corrupt(invalidBlock, 20 + 8 + 257 * 4 + 4);
+    require(!Dictionary::load(invalidBlock, scheme), "reject an invalid second block offset");
+}
+
 void testQpyd(const std::filesystem::path& scratch, const std::filesystem::path& data)
 {
     using ime::CellDictionaryResult;
@@ -405,6 +449,7 @@ int wmain(int argc, wchar_t** argv) {
         testCellDictionaries(scratch, data);
         testQpyd(scratch, data);
         testExtractedDictionary(scratch);
+        testDictionaryFormats(scratch);
 
         const auto dictionaryFile = scratch / L"weights.yaml";
         std::ofstream(dictionaryFile) << "...\n坏\tq\t12suffix\n我\tq\t30\ttr\n你\tq\n好\tq\t\n"

@@ -25,6 +25,7 @@ ArchitecturesInstallIn64BitMode=x64os
 OutputDir=out\installers
 OutputBaseFilename={#DisplayName}-{#AppVersion}-Setup
 WizardStyle=modern
+Compression=lzma2/ultra64
 SolidCompression=yes
 
 [Languages]

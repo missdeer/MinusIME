@@ -143,6 +143,16 @@ class Dictionary
         void operator()(const void* view) const noexcept;
     };
     std::unique_ptr<const void, Unmap> view_{nullptr, Unmap{nullptr}};
+    struct Columns
+    {
+        const char* masks{};
+        const char* scores{};
+        const char* scoreIds{};
+        const char* blocks{};
+        const char* indices{};
+    } columns_;
+    struct Record;
+    Record recordAt(size_t index) const;
     size_t count_{};
     Scheme scheme_{};
 };
