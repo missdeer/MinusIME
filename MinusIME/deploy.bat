@@ -81,7 +81,7 @@ if not exist "%output%\%~1\MinusIME.dll" (
     exit /b 1
 )
 if /i not "%action%"=="uninstall" (
-    for %%F in (data\pinyin.v1.dict data\wubi.v1.dict) do (
+    for %%F in (data\pinyin.v1.dict data\pinyin-aux.txt data\wubi.v1.dict) do (
         if not exist "%output%\%arch%\%%F" (
             echo Missing "%output%\%arch%\%%F"
             exit /b 1

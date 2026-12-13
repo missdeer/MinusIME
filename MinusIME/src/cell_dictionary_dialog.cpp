@@ -2,6 +2,7 @@
 #include "cell_dictionary.h"
 #include "settings_ids.h"
 
+#include <commctrl.h>
 #include <shobjidl.h>
 
 namespace ime
@@ -9,16 +10,7 @@ namespace ime
 namespace
 {
 
-struct DialogState
-{
-    const std::filesystem::path& base;
-    const std::filesystem::path& merged;
-    const Profile& profile;
-    BaseDictionarySource selection;
-    std::vector<std::wstring> names;
-};
-
-void reloadList(HWND dialog, DialogState& state)
+void reloadList(HWND dialog, CellDictionaryPage& state)
 {
     const auto names = listCellDictionaries(state.merged);
     state.names.clear();
@@ -69,14 +61,16 @@ std::filesystem::path chooseSource(HWND dialog)
     return path.get();
 }
 
+} // namespace
+
 INT_PTR CALLBACK manageDictionaries(HWND dialog, UINT message, WPARAM command, LPARAM param) noexcept
 try
 {
     if (message == WM_INITDIALOG)
     {
-        SetWindowLongPtrW(dialog, DWLP_USER, param);
-        auto& state = *reinterpret_cast<DialogState*>(param);
-        SetWindowTextW(dialog, (std::wstring(state.profile.chinese) + L"词库管理").c_str());
+        const auto data = reinterpret_cast<PROPSHEETPAGEW*>(param)->lParam;
+        SetWindowLongPtrW(dialog, DWLP_USER, data);
+        auto& state = *reinterpret_cast<CellDictionaryPage*>(data);
         reloadList(dialog, state);
         return TRUE;
     }
@@ -84,30 +78,27 @@ try
     {
         return FALSE;
     }
-    auto& state = *reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    auto& state = *reinterpret_cast<CellDictionaryPage*>(GetWindowLongPtrW(dialog, DWLP_USER));
     const auto selected = SendDlgItemMessageW(dialog, IDC_CELL_DICTIONARIES, LB_GETCURSEL, 0, 0);
     const bool hasSelection = static_cast<size_t>(selected) < state.names.size();
     CellDictionaryResult result;
     switch (LOWORD(command))
     {
-    case IDCANCEL:
-        EndDialog(dialog, 0);
-        return TRUE;
     case IDC_CELL_DICTIONARIES:
         EnableWindow(GetDlgItem(dialog, IDC_CELL_REMOVE), hasSelection);
         return TRUE;
     case IDC_CELL_IMPORT:
         if (const auto path = chooseSource(dialog); !path.empty())
         {
-            result = importCellDictionary(state.base, state.merged, state.profile.scheme, path, state.selection);
+            result = importCellDictionary(state.base, state.merged, state.scheme, path, state.selection);
             break;
         }
         return TRUE;
     case IDC_CELL_REMOVE:
         if (hasSelection)
         {
-            result = removeCellDictionary(state.base, state.merged, state.profile.scheme, state.names[selected],
-                                          state.selection);
+            result =
+                removeCellDictionary(state.base, state.merged, state.scheme, state.names[selected], state.selection);
             break;
         }
         return TRUE;
@@ -127,23 +118,18 @@ try
         }
         MessageBoxW(dialog, error, L"词库管理", MB_OK | MB_ICONERROR);
     }
+    else
+    {
+        state.changed = true;
+    }
     reloadList(dialog, state);
     return TRUE;
 }
 catch (...)
 {
-    EndDialog(dialog, 0);
+    EnableWindow(GetDlgItem(dialog, IDC_CELL_REMOVE), FALSE);
+    MessageBoxW(dialog, L"无法更新词库列表。", L"词库管理", MB_OK | MB_ICONERROR);
     return TRUE;
-}
-
-} // namespace
-
-void showCellDictionaries(HWND owner, const std::filesystem::path& base, const std::filesystem::path& merged,
-                          const Profile& profile, BaseDictionarySource selection)
-{
-    DialogState state{base, merged, profile, selection};
-    DialogBoxParamW(module, MAKEINTRESOURCEW(IDD_CELL_DICTIONARIES), owner, manageDictionaries,
-                    reinterpret_cast<LPARAM>(&state));
 }
 
 } // namespace ime

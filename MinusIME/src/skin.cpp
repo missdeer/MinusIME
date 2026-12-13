@@ -759,14 +759,12 @@ struct SkinWindows::State
             constexpr UINT horizontal = statusCommandFirst + static_cast<UINT>(StatusButton::Horizontal);
             constexpr UINT vertical = statusCommandFirst + static_cast<UINT>(StatusButton::Vertical);
             constexpr UINT settings = statusCommandFirst + static_cast<UINT>(StatusButton::Settings);
-            constexpr UINT dictionaries = statusCommandFirst + static_cast<UINT>(StatusButton::Dictionaries);
             if (const HMENU menu = CreatePopupMenu())
             {
                 UINT command = 0;
                 if (AppendMenuW(menu, MF_STRING, horizontal, L"候选窗口横版") &&
                     AppendMenuW(menu, MF_STRING, vertical, L"候选窗口竖版") &&
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) && AppendMenuW(menu, MF_STRING, settings, L"设置") &&
-                    (!state.dictionaryMenu || AppendMenuW(menu, MF_STRING, dictionaries, L"词库管理…")))
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) && AppendMenuW(menu, MF_STRING, settings, L"设置"))
                 {
                     CheckMenuRadioItem(menu, horizontal, vertical, state.horizontalCandidates ? horizontal : vertical,
                                        MF_BYCOMMAND);
@@ -872,7 +870,8 @@ void SkinWindows::load(const std::filesystem::path& root)
     state_->folder = std::move(folder);
 }
 
-void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal)
+void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal,
+                                 bool followCaret, bool topmost)
 {
     if (!state_ || !state_->gdiplus || !state_->candidates.ensure(owner, false))
     {
@@ -1008,6 +1007,16 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         location.y = caret.top - height - 3;
     }
     location.y = std::clamp(location.y, area.top, area.bottom - height);
+    if (!followCaret)
+    {
+        location = {area.left + (area.right - area.left - width) / 2, area.bottom - height};
+    }
+    const HWND window = state_->candidates.window;
+    if (((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) != topmost)
+    {
+        SetWindowPos(window, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+    }
     showLayer(state_->candidates, location, {width, height}, text,
               [&](Graphics& graphics)
               {

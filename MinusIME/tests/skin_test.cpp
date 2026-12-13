@@ -160,12 +160,12 @@ void checkNarrowStatus(const fs::path& root)
                         GetMenuStringW(menu, 0, horizontal, ARRAYSIZE(horizontal), MF_BYPOSITION);
                         GetMenuStringW(menu, 1, vertical, ARRAYSIZE(vertical), MF_BYPOSITION);
                         GetMenuStringW(menu, 3, settings, ARRAYSIZE(settings), MF_BYPOSITION);
-                        GetMenuStringW(menu, 5, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
-                        const auto submenu = GetSubMenu(menu, 5);
+                        GetMenuStringW(menu, 4, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
+                        const auto submenu = GetSubMenu(menu, 4);
                         MENUITEMINFOW selected{sizeof(selected)};
                         selected.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID;
                         *reinterpret_cast<bool*>(data) =
-                            GetMenuItemCount(menu) == 6 && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                            GetMenuItemCount(menu) == 5 && std::wstring_view(horizontal) == L"候选窗口横版" &&
                             std::wstring_view(vertical) == L"候选窗口竖版" && std::wstring_view(settings) == L"设置" &&
                             GetMenuItemID(menu, 3) ==
                                 ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings) &&

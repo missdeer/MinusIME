@@ -3,6 +3,7 @@
 #include "skin.h"
 
 #include <textstor.h>
+#include <commctrl.h>
 
 #include <algorithm>
 #include <bit>
@@ -311,32 +312,65 @@ void changeSettings(HWND host, bool wubi, bool apply, bool disableDigits = false
     require(SetTimer(host, timerId, 10,
                      [](HWND host, UINT, UINT_PTR id, DWORD)
                      {
-                         const auto dialog = popupWithText(L"输入法设置");
+                         auto& action = *static_cast<Action*>(GetPropW(host, L"MinusIME test settings"));
+                         const auto dialog = popupWithText(action.wubi ? L"五笔减减设置" : L"拼音减减设置");
                          if (!dialog)
                          {
                              return;
                          }
                          KillTimer(host, id);
-                         auto& action = *static_cast<Action*>(GetPropW(host, L"MinusIME test settings"));
+                         if (!action.wubi)
+                         {
+                             const auto page = [dialog](int index)
+                             {
+                                 PropSheet_SetCurSel(dialog, nullptr, index);
+                                 return PropSheet_GetCurrentPageHwnd(dialog);
+                             };
+                             auto general = page(0);
+                             action.observed = IsDlgButtonChecked(general, IDC_COMPOSE) == BST_CHECKED &&
+                                               !IsWindowEnabled(GetDlgItem(general, IDC_ARABIC_FIRST));
+                             SendDlgItemMessageW(general, IDC_CHINESE_NUMBERS, BM_CLICK, 0, 0);
+                             action.observed &= IsWindowEnabled(GetDlgItem(general, IDC_ARABIC_FIRST)) != 0;
+                             CheckDlgButton(page(1), IDC_FUZZY_3, BST_CHECKED);
+                             auto keys = page(2);
+                             action.observed &= GetDlgItemInt(keys, IDC_FIRST_PAGE, nullptr, FALSE) == 6;
+                             SendDlgItemMessageW(keys, IDC_SWITCH_KEY + 1, BM_CLICK, 0, 0);
+                             SetDlgItemInt(keys, IDC_FIRST_PAGE, 5, FALSE);
+                             SetDlgItemInt(keys, IDC_OTHER_PAGE, 4, FALSE);
+                             for (int control : {IDC_MINUS_EQUALS, IDC_COMMA_PERIOD, IDC_BRACKETS})
+                             {
+                                 CheckDlgButton(keys, control, BST_CHECKED);
+                             }
+                             action.observed &= !IsWindowEnabled(GetDlgItem(page(3), IDC_PHRASE_PAGES));
+                             auto habits = page(4);
+                             CheckDlgButton(habits, IDC_PUNCTUATION_SELECTION, BST_CHECKED);
+                             CheckDlgButton(habits, IDC_V_ENGLISH, BST_CHECKED);
+                             CheckDlgButton(habits, IDC_V_SPACES, BST_CHECKED);
+                             action.observed &= GetDlgItem(page(5), IDC_AUX_FILE) != nullptr;
+                             CheckDlgButton(page(6), IDC_MUTE_ERRORS, BST_CHECKED);
+                             PropSheet_PressButton(dialog, action.apply ? PSBTN_OK : PSBTN_CANCEL);
+                             return;
+                         }
+                         auto general = PropSheet_GetCurrentPageHwnd(dialog);
                          action.observed =
-                             (IsWindowEnabled(GetDlgItem(dialog, IDC_FOUR_CODE_FREQUENCY)) != FALSE) == action.wubi &&
-                             IsWindowEnabled(GetDlgItem(dialog, IDC_PAGE_3)) &&
-                             IsDlgButtonChecked(dialog, IDC_PAGE_6) == BST_CHECKED;
-                         SendDlgItemMessageW(dialog, IDC_PAGE_5, BM_CLICK, 0, 0);
+                             (IsWindowEnabled(GetDlgItem(general, IDC_FOUR_CODE_FREQUENCY)) != FALSE) == action.wubi &&
+                             IsWindowEnabled(GetDlgItem(general, IDC_PAGE_3)) &&
+                             IsDlgButtonChecked(general, IDC_PAGE_6) == BST_CHECKED;
+                         SendDlgItemMessageW(general, IDC_PAGE_5, BM_CLICK, 0, 0);
                          for (const auto control : {IDC_CHINESE_NUMBERS, IDC_MINUS_EQUALS, IDC_COMMA_PERIOD,
                                                     IDC_PUNCTUATION_SELECTION, IDC_MUTE_ERRORS})
                          {
-                             CheckDlgButton(dialog, control, BST_CHECKED);
+                             CheckDlgButton(general, control, BST_CHECKED);
                          }
                          if (action.disableDigits)
                          {
-                             SendDlgItemMessageW(dialog, IDC_NO_DIGIT_SELECTION, BM_CLICK, 0, 0);
-                             CheckDlgButton(dialog, IDC_NO_SHIFT_SELECTION, BST_CHECKED);
+                             SendDlgItemMessageW(general, IDC_NO_DIGIT_SELECTION, BM_CLICK, 0, 0);
+                             CheckDlgButton(general, IDC_NO_SHIFT_SELECTION, BST_CHECKED);
                              action.observed = action.observed &&
-                                               IsDlgButtonChecked(dialog, IDC_PAGE_3) == BST_CHECKED &&
-                                               !IsWindowEnabled(GetDlgItem(dialog, IDC_PAGE_5));
+                                               IsDlgButtonChecked(general, IDC_PAGE_3) == BST_CHECKED &&
+                                               !IsWindowEnabled(GetDlgItem(general, IDC_PAGE_5));
                          }
-                         SendMessageW(dialog, WM_COMMAND, action.apply ? IDOK : IDCANCEL, 0);
+                         PropSheet_PressButton(dialog, action.apply ? PSBTN_OK : PSBTN_CANCEL);
                      }),
             "set timer to interact with modal settings");
     SendMessageW(status, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings), 0);
@@ -394,8 +428,9 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         struct DictionaryDialog
         {
             std::wstring title;
+            int index;
             bool observed{};
-        } state{std::wstring(profile.chinese) + L"词库管理"};
+        } state{std::wstring(profile.chinese) + L"设置", profile.scheme == ime::Scheme::Pinyin ? 7 : 1};
         require(SetPropW(host, L"MinusIME test dictionaries", &state), "attach the dictionary dialog test state");
         constexpr UINT_PTR timer = 2;
         require(SetTimer(host, timer, 10,
@@ -406,19 +441,20 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
                              const auto dialog = popupWithText(state.title.c_str());
                              if (dialog)
                              {
-                                 state.observed = GetWindow(dialog, GW_OWNER) == owner &&
-                                                  GetDlgItem(dialog, IDC_CELL_DICTIONARIES) &&
-                                                  GetDlgItem(dialog, IDC_CELL_IMPORT) &&
-                                                  !IsWindowEnabled(GetDlgItem(dialog, IDC_CELL_REMOVE));
-                                 SendMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+                                 PropSheet_SetCurSel(dialog, nullptr, state.index);
+                                 auto page = PropSheet_GetCurrentPageHwnd(dialog);
+                                 state.observed =
+                                     GetWindow(dialog, GW_OWNER) == owner && GetDlgItem(page, IDC_CELL_DICTIONARIES) &&
+                                     GetDlgItem(page, IDC_CELL_IMPORT) && GetDlgItem(page, IDC_CELL_REMOVE) &&
+                                     !IsWindowEnabled(GetDlgItem(page, IDC_CELL_REMOVE)) && !GetDlgItem(page, IDCANCEL);
+                                 PropSheet_PressButton(dialog, PSBTN_CANCEL);
                              }
                          }),
-                "set timer to inspect the modal dictionary dialog");
-        SendMessageW(status, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Dictionaries),
-                     0);
+                "set timer to inspect the dictionary tab");
+        SendMessageW(status, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings), 0);
         KillTimer(host, timer);
         RemovePropW(host, L"MinusIME test dictionaries");
-        require(state.observed, "the status command opens dictionary management for this scheme");
+        require(state.observed, "settings includes the dictionary tab for this scheme");
     }
     restoreFocus();
     status = popupWithText(L"中  半  。，  皮");
@@ -594,6 +630,45 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     require(popupWithText(L"1/"), "Shift+Tab goes back a candidate page");
     key(LOBYTE(VkKeyScanW(L';')));
     require(!store.text.ends_with(L"a") && !store.text.ends_with(L";"), "semicolon selects a composition candidate");
+    if (!wubi)
+    {
+        key(VK_LCONTROL);
+        check(keys->OnKeyUp(context.Get(), VK_LCONTROL, 0, &eaten), "release Ctrl");
+        check(keys->OnTestKeyDown(context.Get(), 'A', 0, &eaten), "test English after Ctrl");
+        require(!eaten, "Ctrl toggles English");
+        key(VK_RCONTROL);
+        check(keys->OnKeyUp(context.Get(), VK_RCONTROL, 0, &eaten), "release right Ctrl");
+        key('V');
+        key('A');
+        key(VK_SPACE);
+        key('B');
+        key(VK_RETURN);
+        require(store.text.ends_with(L"a b"), "V input accepts spaces and drops the prefix");
+        for (char ch : std::string_view("LIHAO"))
+        {
+            key(ch);
+        }
+        require(popupWithText(L"你好"), "the dialog enabled n/l fuzzy matching");
+        key(VK_ESCAPE);
+        key('N');
+        key('I');
+        key(VK_TAB);
+        key('P');
+        key('S');
+        require(popupWithText(L"你") && !popupWithText(L"泥"), "filter ni by its first two strokes");
+        key(VK_ESCAPE);
+        for (char ch : std::string_view("OSZ"))
+        {
+            key(ch);
+        }
+        key('1');
+        require(popupWithText(L"①") && store.text.ends_with(L"①osz"), "repeat a symbol group");
+        key(VK_ESCAPE);
+        key('A');
+        key(LOBYTE(VkKeyScanW(L']')));
+        require(popupWithText(L"2/") && popupWithText(L"4. ") && !popupWithText(L"5. "), "other-page capacity");
+        key(VK_ESCAPE);
+    }
     check(document->Pop(TF_POPF_ALL), "Pop");
 }
 

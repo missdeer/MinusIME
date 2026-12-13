@@ -39,6 +39,10 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\miniz-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\data\{#Scheme}-AUTHORS"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\{#Scheme}-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+#if Scheme == "pinyin"
+Source: "out\x64\data\pinyin-aux.txt"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\cnchar-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+#endif
 #if Scheme == "wubi"
 Source: "out\x64\data\wubi-GPL-3.0"; DestDir: "{app}\data"; Flags: ignoreversion
 #endif

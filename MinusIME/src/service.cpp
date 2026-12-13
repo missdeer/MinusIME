@@ -11,6 +11,8 @@
 #include <functional>
 #include <format>
 #include <list>
+#include <fstream>
+#include <sstream>
 #include <mutex>
 #include <new>
 #include <utility>
@@ -148,8 +150,8 @@ struct LearningSession
     ModuleReference module;
     Association association;
 
-    LearningSession(const std::filesystem::path& corpus, std::filesystem::path userFile)
-        : association(corpus, std::move(userFile))
+    LearningSession(const std::filesystem::path& corpus, std::filesystem::path userFile, uint8_t dictionarySize)
+        : association(corpus, std::move(userFile), 1, dictionarySize)
     {
     }
 };
@@ -418,8 +420,9 @@ class Service final : public ITfTextInputProcessorEx,
                 skinDirectory_ = local / L"skins";
             }
             retryLearning();
-            learning_.emplace_back(dataDirectory_ / L"association.txt", std::move(learning));
-            reloadSettings();
+            settings_ = loadSettings(profile_.scheme);
+            learning_.emplace_back(dataDirectory_ / L"association.txt", std::move(learning), settings_.dictionarySize);
+            applySettings();
             skin_.load(skinDirectory_);
             manager_ = manager;
             client_ = client;
@@ -591,12 +594,12 @@ class Service final : public ITfTextInputProcessorEx,
             return E_POINTER;
         }
         *eaten = FALSE;
-        const auto shift = shiftKey(key, flags);
-        if (!shift || (pendingShift_ && pendingShift_ != shift))
+        const auto side = modifierSide(key, flags);
+        if (!side || (pendingModifier_ && pendingModifier_ != side))
         {
-            pendingShift_ = 0;
+            pendingModifier_ = 0;
         }
-        if (!context || learning_.empty())
+        if (!context || learning_.empty() || showingSettings_)
         {
             return S_OK;
         }
@@ -620,15 +623,23 @@ class Service final : public ITfTextInputProcessorEx,
             return S_OK;
         }
         const bool active = !code_.empty();
-        const bool selectWithShift = shift && active && !settings_.noShiftSelection && !shortcuts() &&
-                                     pageRows()[shift == VK_LSHIFT ? 1 : 2] != nullptr;
-        *eaten = selectWithShift || (key < eatenKeys_.size() && shift && eatenKeys_[key]) ||
+        const bool handleModifier = side && (selects(side) || switches(side)) && !(GetKeyState(VK_MENU) & 0x8000) &&
+                                    !(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
+                                    !(GetKeyState(isCtrl(side) ? VK_SHIFT : VK_CONTROL) & 0x8000);
+        *eaten = handleModifier || (key < eatenKeys_.size() && side && eatenKeys_[key]) ||
                  (chinese_ &&
                   (letter(key) || (active && !modifier(key)) ||
                    (settings_.chineseNumbers && digitKey(key) && !shortcuts() && !(GetKeyState(VK_SHIFT) & 0x8000)))) ||
                  ((fullWidth_ || chinesePunctuation_) && directCharacter(asciiCharacter(key, flags)) != 0);
         if (!*eaten && !modifier(key))
         {
+            if (key == VK_BACK && undoUntil_ && GetTickCount64() <= undoUntil_ && lastContext_.Get() == context &&
+                !shortcuts())
+            {
+                learning_.front().association.undoNewWord();
+            }
+            undoUntil_ = 0;
+            afterDigit_ = digitKey(key) && !shortcuts() && !(GetKeyState(VK_SHIFT) & 0x8000);
             resetHistory();
         }
         return S_OK;
@@ -651,18 +662,37 @@ class Service final : public ITfTextInputProcessorEx,
         {
             eatenKeys_[key] = false;
         }
-        const auto shift = shiftKey(key, flags);
-        if (shift && shift == pendingShift_)
+        const auto side = modifierSide(key, flags);
+        if (side && side == pendingModifier_)
         {
-            pendingShift_ = 0;
-            if (SUCCEEDED(result) && *eaten && context && context_.Get() == context && !shortcuts())
+            pendingModifier_ = 0;
+            if (SUCCEEDED(result) && *eaten && context && (!context_ || context_.Get() == context) &&
+                !disabled(context))
             {
                 try
                 {
                     edit(client_, context, TF_ES_SYNC,
-                         [this, context, shift](TfEditCookie cookie)
+                         [this, context, side](TfEditCookie cookie)
                          {
-                             return keyDown(context, shift, 0, cookie);
+                             if (selects(side))
+                             {
+                                 return keyDown(context, side, 0, cookie);
+                             }
+                             if (switches(side))
+                             {
+                                 if (composition_)
+                                 {
+                                     auto hr = finish(cookie, settings_.commitOnSwitch ? rawCode() : L"");
+                                     if (FAILED(hr))
+                                     {
+                                         return hr;
+                                     }
+                                 }
+                                 chinese_ = !chinese_;
+                                 resetHistory();
+                                 updateStatus();
+                             }
+                             return S_OK;
                          });
                 }
                 catch (...)
@@ -683,11 +713,11 @@ class Service final : public ITfTextInputProcessorEx,
         *eaten = FALSE;
         try
         {
-            if (const auto shift = shiftKey(key, flags))
+            if (const auto side = modifierSide(key, flags))
             {
                 if (!(flags & (1L << 30)) && !(key < eatenKeys_.size() && eatenKeys_[key]))
                 {
-                    pendingShift_ = shift;
+                    pendingModifier_ = side;
                 }
                 *eaten = TRUE;
             }
@@ -721,6 +751,34 @@ class Service final : public ITfTextInputProcessorEx,
     }
 
   private:
+    std::filesystem::path auxiliaryDirectory() const
+    {
+        return skinDirectory_.empty() ? std::filesystem::path{} : skinDirectory_.parent_path() / L"fzm";
+    }
+
+    void applySettings()
+    {
+        if (profile_.scheme == Scheme::Pinyin)
+        {
+            chinese_ = !settings_.initialEnglish;
+            fullWidth_ = settings_.fullWidth;
+            chinesePunctuation_ = settings_.chinesePunctuation;
+            horizontal_ = settings_.horizontal;
+            auxiliary_.clear();
+        }
+        if (!learning_.empty())
+        {
+            if (profile_.scheme == Scheme::Pinyin)
+            {
+                learning_.front().association.configure(settings_);
+            }
+            else
+            {
+                learning_.front().association.useUserDictionary(!settings_.noUserDictionary);
+            }
+        }
+    }
+
     void reloadSettings()
     {
         const auto settings = loadSettings(profile_.scheme);
@@ -728,20 +786,52 @@ class Service final : public ITfTextInputProcessorEx,
         {
             boundary();
             settings_ = settings;
+            applySettings();
         }
-        if (!learning_.empty())
+        else if (!settings_.keepFocus)
         {
-            learning_.front().association.useUserDictionary(!settings_.noUserDictionary);
+            applySettings();
         }
     }
 
-    static WPARAM shiftKey(WPARAM key, LPARAM flags)
+    static WPARAM modifierSide(WPARAM key, LPARAM flags)
     {
+        if (key == VK_CONTROL)
+        {
+            return flags & (1L << 24) ? VK_RCONTROL : VK_LCONTROL;
+        }
+        if (isCtrl(key))
+        {
+            return key;
+        }
         if (key == VK_SHIFT)
         {
             return ((flags >> 16) & 0xff) == 0x36 ? VK_RSHIFT : VK_LSHIFT;
         }
         return key == VK_LSHIFT || key == VK_RSHIFT ? key : 0;
+    }
+
+    static bool isCtrl(WPARAM key)
+    {
+        return key == VK_LCONTROL || key == VK_RCONTROL;
+    }
+
+    static size_t modifierRow(WPARAM key)
+    {
+        return key == VK_LSHIFT || key == VK_LCONTROL ? 1 : 2;
+    }
+
+    bool selects(WPARAM key) const
+    {
+        return !settings_.noShiftSelection &&
+               (isCtrl(key) ? settings_.selectionKey == 1
+                            : settings_.selectionKey == 0 || settings_.selectionKey == 3) &&
+               !code_.empty() && pageRows()[modifierRow(key)];
+    }
+
+    bool switches(WPARAM key) const
+    {
+        return settings_.switchKey == (isCtrl(key) ? 1 : 0);
     }
 
     static char digitKey(WPARAM key)
@@ -818,6 +908,11 @@ class Service final : public ITfTextInputProcessorEx,
         {
             return 0;
         }
+        if ((afterDigit_ || numberComposition()) &&
+            (settings_.afterNumber == 1 || (settings_.afterNumber == 2 && ascii == L'.')) && iswpunct(ascii))
+        {
+            return ascii;
+        }
         if (chinesePunctuation_)
         {
             constexpr std::wstring_view english = L"!(),.:;?[]\\^_`<>";
@@ -882,7 +977,9 @@ class Service final : public ITfTextInputProcessorEx,
         preeditCaret_.Reset();
         selected_ = 0;
         page_ = 0;
-        pendingShift_ = 0;
+        pendingModifier_ = 0;
+        auxReady_ = false;
+        singleOnly_ = false;
         skin_.hideCandidates();
     }
 
@@ -947,7 +1044,9 @@ class Service final : public ITfTextInputProcessorEx,
 
     HRESULT boundary(bool eraseText = true) noexcept
     {
-        pendingShift_ = 0;
+        pendingModifier_ = 0;
+        afterDigit_ = false;
+        undoUntil_ = 0;
         resetHistory();
         if (composition_ && context_)
         {
@@ -1073,25 +1172,40 @@ class Service final : public ITfTextInputProcessorEx,
         return settings_.noDigitSelection ? 3 : settings_.candidatesPerPage;
     }
 
+    size_t subsequentCapacity() const
+    {
+        return settings_.noDigitSelection ? 3 : settings_.otherPage;
+    }
+
     size_t pageCount() const
     {
-        const auto capacity = candidatesPerPage();
-        return std::max<size_t>(1, (normal_.size() + capacity - 1) / capacity);
+        if (normal_.size() <= candidatesPerPage())
+        {
+            return 1;
+        }
+        return 2 + (normal_.size() - candidatesPerPage() - 1) / subsequentCapacity();
     }
 
     std::array<const Candidate*, pageSize + 3> pageRows() const
     {
         std::array<const Candidate*, pageSize + 3> rows{};
-        const auto capacity = candidatesPerPage();
-        const size_t first = page_ * capacity;
+        const auto capacity = page_ == 0 ? candidatesPerPage() : subsequentCapacity();
+        const size_t first = page_ == 0 ? 0 : candidatesPerPage() + (page_ - 1) * capacity;
         for (size_t i = first; i < std::min(first + capacity, normal_.size()); ++i)
         {
-            rows[i - first] = &normal_[i];
+            if (!normal_[i].text.empty())
+            {
+                rows[i - first] = &normal_[i];
+            }
         }
         if (page_ == 0 && !settings_.noDigitSelection)
         {
             size_t index = capacity;
-            const size_t end = capacity + 3;
+            const size_t end = std::min(rows.size(), capacity + 3);
+            if (index == end)
+            {
+                return rows;
+            }
             bool hasLearned = false;
             for (const auto& prediction : predicted_)
             {
@@ -1132,15 +1246,30 @@ class Service final : public ITfTextInputProcessorEx,
     {
         // finish clears the candidate lists on success.
         const auto item = candidate; // NOLINT(performance-unnecessary-copy-initialization)
-        const auto code = code_;
+        const auto code = code_.substr(0, code_.find(';'));
         const bool number = numberComposition();
+        const bool repeat = settings_.repeatSymbols && !symbolGroup(code_).empty();
+        auto context = context_;
         const HRESULT hr = finish(cookie, item.text);
+        if (SUCCEEDED(hr) && repeat)
+        {
+            auto caret = selection(context.Get(), cookie);
+            if (caret)
+            {
+                refresh(context.Get(), caret.Get(), cookie, code);
+            }
+            return hr;
+        }
         if (SUCCEEDED(hr) && !number && !learning_.empty())
         {
             try
             {
                 learning_.front().association.commit(item.text, code, item.tokens, item.prediction,
                                                      fourCodeFrequency(code));
+                if (settings_.undoWord && item.text.size() > 1)
+                {
+                    undoUntil_ = GetTickCount64() + 3000;
+                }
             }
             catch (...)
             {
@@ -1148,6 +1277,212 @@ class Service final : public ITfTextInputProcessorEx,
             }
         }
         return hr;
+    }
+
+    void loadAuxiliary()
+    {
+        auto read = [&](const std::filesystem::path& path, bool custom)
+        {
+            std::error_code error;
+            if (std::filesystem::file_size(path, error) > 4 * 1024 * 1024 || error)
+            {
+                return;
+            }
+            std::ifstream input(path);
+            std::string line;
+            while (std::getline(input, line))
+            {
+                if (line.starts_with("\xef\xbb\xbf"))
+                {
+                    line.erase(0, 3);
+                }
+                wchar_t ch{};
+                if (line.size() < 4 ||
+                    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line.data(), 3, &ch, 1) != 1 || ch < 0x3400 ||
+                    ch > 0x9fff)
+                {
+                    continue;
+                }
+                auto& entry = auxiliary_[ch];
+                if (!custom)
+                {
+                    auto last = line.rfind('\t');
+                    if (last == line.npos)
+                    {
+                        continue;
+                    }
+                    entry.strokes = line.substr(last + 1);
+                    if (!settings_.customAux && last > 4)
+                    {
+                        entry.radicals.push_back(line.substr(4, last - 4));
+                    }
+                }
+                else
+                {
+                    std::istringstream codes(line.substr(3));
+                    std::string value;
+                    while (entry.radicals.size() < 16 && codes >> value)
+                    {
+                        if (value.size() <= 16 && value.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == value.npos)
+                        {
+                            entry.radicals.push_back(value);
+                        }
+                    }
+                }
+            }
+        };
+        read(dataDirectory_ / L"pinyin-aux.txt", false);
+        if (settings_.customAux && !auxiliaryDirectory().empty())
+        {
+            read(auxiliaryDirectory() / settings_.auxFile, true);
+        }
+    }
+
+    bool matchesAuxiliary(std::wstring_view word, std::string_view code) const
+    {
+        if (word.size() > 1 && code.size() > word.size())
+        {
+            return false;
+        }
+        for (size_t i = 0; i < code.size(); ++i)
+        {
+            auto it = auxiliary_.find(word[i]);
+            if (it == auxiliary_.end())
+            {
+                return false;
+            }
+            const auto& entry = it->second;
+            auto part = word.size() == 1 ? code : code.substr(i, 1);
+            auto strokes = std::string(part);
+            bool digits = false;
+            for (auto& ch : strokes)
+            {
+                const auto index = std::string_view("67890").find(ch);
+                if (index != std::string_view::npos)
+                {
+                    digits = true;
+                    ch = "hspdz"[index];
+                }
+                else if (ch == 'n')
+                {
+                    ch = 'd';
+                }
+            }
+            if ((settings_.noStrokes || !entry.strokes.starts_with(strokes)) &&
+                (digits || std::ranges::none_of(entry.radicals,
+                                                [part](const auto& radical)
+                                                {
+                                                    return radical.starts_with(part);
+                                                })))
+            {
+                return false;
+            }
+            if (word.size() == 1)
+            {
+                break;
+            }
+        }
+        return true;
+    }
+
+    std::wstring_view symbolGroup(std::string_view code) const
+    {
+        if (!settings_.symbolGroups || profile_.scheme != Scheme::Pinyin)
+        {
+            return {};
+        }
+        if (code == "osz")
+        {
+            return L"①②③④⑤⑥⑦⑧⑨⑩";
+        }
+        if (code == "osx")
+        {
+            return L"±×÷≈≠≤≥∞∑√∫";
+        }
+        if (code == "ojt")
+        {
+            return L"←↑→↓↔↕↖↗↘↙";
+        }
+        if (code == "obd")
+        {
+            return L"，。！？；：“”‘’、…—";
+        }
+        return {};
+    }
+
+    void arrange(std::vector<Candidate>& items, std::string_view code, std::string_view aux)
+    {
+        if (!aux.empty() && auxiliary_.empty())
+        {
+            loadAuxiliary();
+        }
+        size_t longCount = 0;
+        std::erase_if(items,
+                      [&](const Candidate& item)
+                      {
+                          if ((singleOnly_ || (settings_.auxSingle && !aux.empty())) && item.text.size() != 1)
+                          {
+                              return true;
+                          }
+                          if (!aux.empty() && !matchesAuxiliary(item.text, aux))
+                          {
+                              return true;
+                          }
+                          return item.longWord && settings_.longCount && ++longCount > settings_.longCount;
+                      });
+        auto ordinary = std::stable_partition(items.begin(), items.end(),
+                                              [](const Candidate& item)
+                                              {
+                                                  return !item.longWord;
+                                              });
+        auto position = items.begin() + std::min<ptrdiff_t>(ordinary - items.begin(), settings_.longPosition - 1);
+        std::rotate(position, ordinary, items.end());
+        if (settings_.symbols && aux.empty() && !singleOnly_)
+        {
+            static constexpr std::pair<std::string_view, wchar_t> symbols[]{
+                {"jh", L'。'},  {"dh", L'，'},     {"wh", L'？'}, {"th", L'！'}, {"fh", L'；'},
+                {"mh", L'：'},  {"dunhao", L'、'}, {"slh", L'…'}, {"pzh", L'—'}, {"du", L'°'},
+                {"rmb", L'￥'}, {"dg", L'√'},      {"ch", L'×'}};
+            for (auto [name, symbol] : symbols)
+            {
+                if (code == name)
+                {
+                    items.insert(items.begin() + std::min<ptrdiff_t>(1, items.size()),
+                                 Candidate{std::wstring(1, symbol)});
+                }
+            }
+        }
+        if (settings_.limitPages || settings_.separate)
+        {
+            const auto limit = candidatesPerPage() + (settings_.phrasePages - 1) * subsequentCapacity();
+            size_t count = 0;
+            if (settings_.limitPages)
+            {
+                std::erase_if(items,
+                              [&](const Candidate& item)
+                              {
+                                  return item.text.size() > 1 && ++count > limit;
+                              });
+            }
+            if (settings_.separate)
+            {
+                auto first = std::stable_partition(items.begin(), items.end(),
+                                                   [](const Candidate& item)
+                                                   {
+                                                       return item.text.size() > 1;
+                                                   });
+                const auto phrases = static_cast<size_t>(first - items.begin());
+                if (phrases && first != items.end())
+                {
+                    const auto padding =
+                        phrases <= candidatesPerPage()
+                            ? candidatesPerPage() - phrases
+                            : (subsequentCapacity() - (phrases - candidatesPerPage()) % subsequentCapacity()) %
+                                  subsequentCapacity();
+                    items.insert(first, padding, Candidate{});
+                }
+            }
+        }
     }
 
     HRESULT refresh(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string code)
@@ -1161,13 +1496,41 @@ class Service final : public ITfTextInputProcessorEx,
             return S_FALSE;
         }
         const bool number = code.front() >= '0' && code.front() <= '9';
-        auto candidates = number ? chineseNumberCandidates(code) : dictionary_->decode(code, settings_.charset);
+        const auto split = code.find(';');
+        const auto spelling = std::string_view(code).substr(0, split);
+        const auto aux = split == code.npos ? std::string_view{} : std::string_view(code).substr(split + 1);
+        const auto group = symbolGroup(code);
+        std::vector<Candidate> candidates;
         std::vector<Candidate> predictions;
-        if (!number)
+        if (number)
+        {
+            candidates = chineseNumberCandidates(code);
+            if (settings_.arabicFirst)
+            {
+                candidates.insert(candidates.begin(), Candidate{std::wstring(code.begin(), code.end())});
+            }
+        }
+        else if (!group.empty())
+        {
+            for (auto ch : group)
+            {
+                candidates.push_back({std::wstring(1, ch)});
+            }
+        }
+        else if (settings_.vEnglish && code.front() == 'v')
+        {
+            candidates.push_back({std::wstring(code.begin() + 1, code.end())});
+        }
+        else
         {
             auto& association = learning_.front().association;
-            association.rerank(code, candidates, candidatesPerPage(), fourCodeFrequency(code));
-            if (!settings_.noDigitSelection)
+            candidates = dictionary_->decode(spelling, settings_.charset, settings_);
+            association.rerank(spelling, candidates, candidatesPerPage(), fourCodeFrequency(spelling));
+            if (profile_.scheme == Scheme::Pinyin)
+            {
+                arrange(candidates, spelling, aux);
+            }
+            if (!settings_.noDigitSelection && !singleOnly_ && split == code.npos && candidatesPerPage() < 9)
             {
                 predictions = code_.empty() ? association.predictions() : predicted_;
                 if (code_.empty())
@@ -1193,7 +1556,7 @@ class Service final : public ITfTextInputProcessorEx,
         {
             selected_ = candidatesPerPage();
         }
-        if (normal_.empty() && predicted_.empty() && !settings_.muteErrors)
+        if (normal_.empty() && predicted_.empty() && !settings_.muteErrors && !code_.ends_with('\''))
         {
             MessageBeep(MB_ICONWARNING);
         }
@@ -1236,7 +1599,72 @@ class Service final : public ITfTextInputProcessorEx,
             resetHistory();
         }
 
+        undoUntil_ = 0;
         const bool number = numberComposition();
+        const auto ascii = asciiCharacter(key, flags);
+        const wchar_t character = directCharacter(ascii);
+        afterDigit_ = false;
+        if (key == VK_LSHIFT || key == VK_RSHIFT || isCtrl(key))
+        {
+            if (!selects(key))
+            {
+                return S_FALSE;
+            }
+            return choose(cookie, *pageRows()[modifierRow(key)]);
+        }
+        if (settings_.vEnglish && code_.starts_with('v') && !shortcuts())
+        {
+            if (key == VK_RETURN || (key == VK_SPACE && !settings_.vSpaces))
+            {
+                resetHistory();
+                return finish(cookie, std::wstring(code_.begin() + 1, code_.end()));
+            }
+            if (ascii)
+            {
+                if (code_.size() >= 64)
+                {
+                    return S_OK;
+                }
+                return refresh(context, caret.Get(), cookie, code_ + static_cast<char>(ascii));
+            }
+        }
+        if (profile_.scheme == Scheme::Pinyin && !code_.empty() && !number && !shortcuts())
+        {
+            const auto digit = digitKey(key);
+            const bool plain = !(GetKeyState(VK_SHIFT) & 0x8000);
+            const auto stroke = std::string_view("67890").find(digit);
+            const bool direct =
+                plain && settings_.strokeDigits && !settings_.noStrokes && stroke != std::string_view::npos;
+            if (direct || (auxReady_ && letter(key)))
+            {
+                auto code = code_;
+                if (!code.contains(';'))
+                {
+                    code += ';';
+                }
+                if (code.size() >= 64)
+                {
+                    return S_OK;
+                }
+                code += direct ? digit : static_cast<char>(key - 'A' + 'a');
+                return refresh(context, caret.Get(), cookie, std::move(code));
+            }
+            if ((plain && digit == '0' && settings_.zeroAux) ||
+                (key == VK_TAB && plain && settings_.tabSingle && !singleOnly_))
+            {
+                singleOnly_ = true;
+                auxReady_ = true;
+                return refresh(context, caret.Get(), cookie, code_);
+            }
+            if (ascii == L'\'' && !settings_.punctuationSelection && !code_.contains(';'))
+            {
+                if (code_.size() >= 64 || code_.back() == '\'')
+                {
+                    return S_OK;
+                }
+                return refresh(context, caret.Get(), cookie, code_ + '\'');
+            }
+        }
         if (const char digit = digitKey(key); digit && chinese_ && settings_.chineseNumbers &&
                                               (code_.empty() || number) && !shortcuts() &&
                                               !(GetKeyState(VK_SHIFT) & 0x8000))
@@ -1280,8 +1708,6 @@ class Service final : public ITfTextInputProcessorEx,
             code.push_back(static_cast<char>(key - 'A' + 'a'));
             return refresh(context, caret.Get(), cookie, std::move(code));
         }
-        const auto ascii = asciiCharacter(key, flags);
-        const wchar_t character = directCharacter(ascii);
         if (code_.empty())
         {
             if (!character)
@@ -1317,13 +1743,15 @@ class Service final : public ITfTextInputProcessorEx,
             {
                 if (const auto* candidate = rows[digit - '1'])
                 {
+                    if (settings_.selectAux && !auxReady_ && !code_.contains(';') && symbolGroup(code_).empty())
+                    {
+                        selected_ = digit - '1';
+                        auxReady_ = true;
+                        show(context, cookie);
+                        return S_OK;
+                    }
                     return choose(cookie, *candidate);
                 }
-            }
-            if (key == VK_LSHIFT || key == VK_RSHIFT)
-            {
-                const auto* candidate = rows[key == VK_LSHIFT ? 1 : 2];
-                return candidate && !settings_.noShiftSelection ? choose(cookie, *candidate) : S_FALSE;
             }
             if (settings_.punctuationSelection && (ascii == L';' || ascii == L'\''))
             {
@@ -1332,13 +1760,15 @@ class Service final : public ITfTextInputProcessorEx,
                     return choose(cookie, *candidate);
                 }
             }
-            const bool previousPage = key == VK_PRIOR || (key == VK_TAB && shifted) ||
-                                      (settings_.minusEquals && ascii == L'-') ||
-                                      (settings_.commaPeriod && ascii == L',');
+            const bool previousPage =
+                key == VK_PRIOR || (key == VK_TAB && shifted) || (settings_.brackets && ascii == L'[') ||
+                (settings_.minusEquals && ascii == L'-') || (settings_.commaPeriod && ascii == L',');
             const bool nextPage = key == VK_NEXT || (key == VK_TAB && !shifted) ||
-                                  (settings_.minusEquals && ascii == L'=') || (settings_.commaPeriod && ascii == L'.');
+                                  (settings_.brackets && ascii == L']') || (settings_.minusEquals && ascii == L'=') ||
+                                  (settings_.commaPeriod && ascii == L'.');
             if ((previousPage || nextPage) && !number)
             {
+                auxReady_ = profile_.scheme == Scheme::Pinyin && (key == VK_TAB || settings_.pageAux);
                 if (nextPage && page_ + 1 < pageCount())
                 {
                     ++page_;
@@ -1368,11 +1798,21 @@ class Service final : public ITfTextInputProcessorEx,
                 }
                 break;
             case VK_BACK:
+                if (singleOnly_ && !code_.contains(';'))
+                {
+                    singleOnly_ = auxReady_ = false;
+                    return refresh(context, caret.Get(), cookie, code_);
+                }
+                auxReady_ = false;
                 if (code_.size() == 1)
                 {
                     return finish(cookie, L"");
                 }
-                return refresh(context, caret.Get(), cookie, code_.substr(0, code_.size() - 1));
+                {
+                    const bool lastAux =
+                        !(settings_.vEnglish && code_.starts_with('v')) && code_[code_.size() - 2] == ';';
+                    return refresh(context, caret.Get(), cookie, code_.substr(0, code_.size() - (lastAux ? 2 : 1)));
+                }
             case VK_UP:
             case VK_DOWN:
                 for (auto i = static_cast<int>(selected_) + (key == VK_UP ? -1 : 1);
@@ -1389,6 +1829,13 @@ class Service final : public ITfTextInputProcessorEx,
             }
         }
         auto raw = rawCode();
+        if (settings_.pushPunctuation && iswpunct(ascii))
+        {
+            if (auto selected = pageRows()[selected_])
+            {
+                raw = selected->text;
+            }
+        }
         if (character)
         {
             raw += character;
@@ -1489,25 +1936,19 @@ class Service final : public ITfTextInputProcessorEx,
             case StatusButton::Settings:
                 if (!service.showingSettings_)
                 {
+                    const auto source =
+                        service.mergedDictionary_.empty()
+                            ? BaseDictionarySource::Rime
+                            : selectedBaseDictionary(service.mergedDictionary_).value_or(BaseDictionarySource::Rime);
+                    const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
+                    CellDictionaryPage dictionaries{base, service.mergedDictionary_, service.profile_.scheme, source};
                     service.showingSettings_ = true;
-                    showSettings(GetAncestor(window, GA_ROOTOWNER), service.profile_);
+                    showSettings(GetAncestor(window, GA_ROOTOWNER), service.auxiliaryDirectory(), dictionaries);
                     service.showingSettings_ = false;
                     service.reloadSettings();
-                }
-                break;
-            case StatusButton::Dictionaries:
-                if (!service.showingSettings_ && !service.mergedDictionary_.empty())
-                {
-                    const auto source =
-                        selectedBaseDictionary(service.mergedDictionary_).value_or(BaseDictionarySource::Rime);
-                    const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
-                    service.showingSettings_ = true;
-                    service.boundary();
-                    showCellDictionaries(GetAncestor(window, GA_ROOTOWNER), base, service.mergedDictionary_,
-                                         service.profile_, source);
-                    service.showingSettings_ = false;
-                    if (service.manager_)
+                    if (dictionaries.changed && service.manager_)
                     {
+                        service.boundary();
                         service.dictionary_ =
                             dictionaryFor(service.profile_.scheme, service.dataDirectory_, service.mergedDictionary_);
                     }
@@ -1618,7 +2059,11 @@ class Service final : public ITfTextInputProcessorEx,
         HWND owner = nullptr;
         view->GetWnd(&owner);
         std::wstring text(code_.begin(), code_.end());
-        if (pageCount() > 1)
+        if (!settings_.hideTips && auxReady_ && !code_.contains(';'))
+        {
+            text += L"  辅助码";
+        }
+        if (!settings_.hideTips && pageCount() > 1)
         {
             text += std::format(L"  {}/{}", page_ + 1, pageCount());
         }
@@ -1635,13 +2080,13 @@ class Service final : public ITfTextInputProcessorEx,
             {
                 role = SkinText::Prediction;
             }
-            const auto marker = i == selected_ ? L'▶' : L' ';
+            const auto marker = !settings_.hideMarker && i == selected_ ? L'▶' : L' ';
             auto label = settings_.noDigitSelection || numberComposition()
                              ? std::format(L"{} {}", marker, candidate->text)
                              : std::format(L"{} {}. {}", marker, i + 1, candidate->text);
             lines.push_back({std::move(label), role});
         }
-        skin_.showCandidates(owner, caret, lines, horizontal_);
+        skin_.showCandidates(owner, caret, lines, horizontal_, settings_.followCaret, settings_.topmost);
     }
     catch (...)
     {
@@ -1686,7 +2131,17 @@ class Service final : public ITfTextInputProcessorEx,
     std::vector<Candidate> predicted_;
     size_t selected_{};
     size_t page_{};
-    WPARAM pendingShift_{};
+    bool afterDigit_{};
+    bool auxReady_{};
+    bool singleOnly_{};
+    ULONGLONG undoUntil_{};
+    struct AuxCodes
+    {
+        std::string strokes;
+        std::vector<std::string> radicals;
+    };
+    std::map<wchar_t, AuxCodes> auxiliary_;
+    WPARAM pendingModifier_{};
     SkinWindows skin_;
     std::filesystem::path skinDirectory_;
     std::array<bool, 256> eatenKeys_{};

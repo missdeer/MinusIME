@@ -30,7 +30,6 @@ enum class StatusButton
     Horizontal,
     Vertical,
     Settings,
-    Dictionaries,
     RimeDictionary,
     QqDictionary,
     SogouDictionary,
@@ -69,7 +68,8 @@ class SkinWindows
     ~SkinWindows();
 
     void load(const std::filesystem::path& root);
-    void showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal);
+    void showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal,
+                        bool followCaret = true, bool topmost = true);
     void showStatus(HWND owner, std::wstring_view name, bool chinese, bool fullWidth, bool chinesePunctuation,
                     bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
                     BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept = nullptr);

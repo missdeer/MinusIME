@@ -20,6 +20,44 @@ bool contains(const std::vector<ime::Candidate>& candidates, std::wstring_view w
     return std::ranges::any_of(candidates, [word](const auto& entry) { return entry.text == word; });
 }
 
+void testPinyinOptions(const ime::Dictionary& dictionary)
+{
+    ime::InputSettings options;
+    const auto lookup = [&](std::string_view code)
+    {
+        return dictionary.decode(code, options.charset, options);
+    };
+    options.shortInitials = 1;
+    require(contains(lookup("zdao"), L"知道"), "allow a short retroflex initial");
+    options.shortInitials = 0;
+    options.fuzzy[0] = options.fuzzy[3] = true;
+    require(contains(lookup("zhou"), L"走") && contains(lookup("zou"), L"周"), "match zh and z in both directions");
+    require(contains(lookup("lihao"), L"你好"), "match a fuzzy initial in a phrase");
+    options.fuzzy.fill(false);
+    options.fuzzy[6] = true;
+    require(contains(lookup("changang"), L"长安"), "match the final of the second syllable");
+    options.fuzzy.fill(false);
+    options.autoSplit = false;
+    require(!contains(lookup("xian"), L"西安") && contains(lookup("xi'an"), L"西安"),
+            "require an explicit separator before an");
+    options.autoSplit = true;
+    options.compose = false;
+    require(!contains(lookup("pinyinshu"), L"拼音书"), "disable composition of a segmented sentence");
+    options.incomplete = false;
+    require(!contains(lookup("zhd"), L"知道") && contains(lookup("zhidao"), L"知道"), "require complete spelling");
+
+    ime::Association memory({}, {});
+    options.undoWord = true;
+    memory.configure(options);
+    memory.commit(L"知道", "zhidao", {L"知道"}, false);
+    auto candidates = std::vector<ime::Candidate>{{L"指导", 100}, {L"知道", 1}};
+    memory.rerank("zhidao", candidates);
+    require(candidates.front().text == L"知道", "pin the selected phrase");
+    memory.undoNewWord();
+    memory.rerank("zhidao", candidates);
+    require(candidates.front().text == L"指导", "undo learning a new phrase");
+}
+
 void testExtractedDictionary(const std::filesystem::path& scratch)
 {
     using ime::Dictionary;
@@ -280,6 +318,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto pinyin = ime::Dictionary::load(data / L"pinyin.v1.dict", ime::Scheme::Pinyin);
         const auto wubi = ime::Dictionary::load(data / L"wubi.v1.dict", ime::Scheme::Wubi);
         require(pinyin && wubi, "licensed dictionaries load");
+        testPinyinOptions(*pinyin);
         require(contains(pinyin->decode("nihao"), L"你好"), "pinyin word");
         require(contains(pinyin->decode("jintian"), L"今天"), "pinyin context");
         for (const char* code : {"pinyins", "pinyinsh"}) {

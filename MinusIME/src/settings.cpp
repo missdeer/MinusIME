@@ -1,5 +1,7 @@
 #include "settings.h"
 #include "settings_ids.h"
+#include <commctrl.h>
+#include <algorithm>
 
 namespace ime
 {
@@ -26,6 +28,307 @@ constexpr Checkbox checkboxes[]{
     {IDC_PUNCTUATION_SELECTION, &InputSettings::punctuationSelection},
     {IDC_NO_SHIFT_SELECTION, &InputSettings::noShiftSelection},
 };
+
+enum class Control
+{
+    Check,
+    Radio,
+    Spin,
+    Combo
+};
+
+// Field order is the on-disk PinyinV2 format, independent of compiler layout and bitness.
+constexpr void pinyinFields(InputSettings& s, auto field)
+{
+    field(IDC_SHORT_INITIALS, s.shortInitials, Control::Radio, 0, 1);
+    field(IDC_FREQUENCY, s.frequency, Control::Radio, 0, 2);
+    field(IDC_DICTIONARY_SIZE, s.dictionarySize, Control::Radio, 0, 2);
+    field(IDC_CHARSET, s.charset, Control::Combo, 0, 2);
+    field(IDC_CHINESE_PUNCTUATION, s.chinesePunctuation);
+    field(IDC_FULL_WIDTH, s.fullWidth);
+    field(IDC_CHINESE_NUMBERS, s.chineseNumbers);
+    field(IDC_ARABIC_FIRST, s.arabicFirst);
+    field(IDC_INITIAL_ENGLISH, s.initialEnglish);
+    field(IDC_COMPOSE, s.compose);
+    field(IDC_FORGET_SENTENCES, s.forgetSentences);
+    field(IDC_PHRASE_FREQUENCY, s.phraseFrequency);
+    field(IDC_SINGLE_FREQUENCY, s.singleFrequency);
+    field(IDC_NO_USER_DICTIONARY, s.noUserDictionary);
+    field(IDC_FUZZY_0, s.fuzzy[0]);
+    field(IDC_FUZZY_1, s.fuzzy[1]);
+    field(IDC_FUZZY_2, s.fuzzy[2]);
+    field(IDC_FUZZY_3, s.fuzzy[3]);
+    field(IDC_FUZZY_4, s.fuzzy[4]);
+    field(IDC_FUZZY_5, s.fuzzy[5]);
+    field(IDC_FUZZY_6, s.fuzzy[6]);
+    field(IDC_FUZZY_7, s.fuzzy[7]);
+    field(IDC_FUZZY_8, s.fuzzy[8]);
+    field(IDC_FUZZY_9, s.fuzzy[9]);
+    field(IDC_FUZZY_10, s.fuzzy[10]);
+    field(IDC_SELECTION_KEY, s.selectionKey, Control::Radio, 0, 3);
+    field(IDC_MINUS_EQUALS, s.minusEquals);
+    field(IDC_BRACKETS, s.brackets);
+    field(IDC_COMMA_PERIOD, s.commaPeriod);
+    field(IDC_SWITCH_KEY, s.switchKey, Control::Radio, 0, 2);
+    field(IDC_COMMIT_ON_SWITCH, s.commitOnSwitch);
+    field(IDC_NO_DIGIT_SELECTION, s.noDigitSelection);
+    field(IDC_STROKE_DIGITS, s.strokeDigits);
+    field(IDC_FIRST_PAGE, s.candidatesPerPage, Control::Spin, 1, 9);
+    field(IDC_OTHER_PAGE, s.otherPage, Control::Spin, 1, 9);
+    field(IDC_LIMIT_PAGES, s.limitPages);
+    field(IDC_PHRASE_PAGES, s.phrasePages, Control::Spin, 1, 99);
+    field(IDC_PIN_WORDS, s.pinWords);
+    field(IDC_SYMBOLS, s.symbols);
+    field(IDC_SYMBOL_GROUPS, s.symbolGroups);
+    field(IDC_AFTER_NUMBER, s.afterNumber, Control::Radio, 0, 2);
+    field(IDC_LONG_MODE, s.longMode, Control::Radio, 0, 2);
+    field(IDC_LONG_START, s.longStart, Control::Spin, 1, 16);
+    field(IDC_LONG_POSITION, s.longPosition, Control::Spin, 1, 9);
+    field(IDC_LONG_COUNT, s.longCount, Control::Spin, 0, 99);
+    field(IDC_SEPARATE, s.separate);
+    field(IDC_PUSH_PUNCTUATION, s.pushPunctuation);
+    field(IDC_PAGE_AUX, s.pageAux);
+    field(IDC_SELECT_AUX, s.selectAux);
+    field(IDC_ZERO_AUX, s.zeroAux);
+    field(IDC_TAB_SINGLE, s.tabSingle);
+    field(IDC_V_ENGLISH, s.vEnglish);
+    field(IDC_V_SPACES, s.vSpaces);
+    field(IDC_INCOMPLETE, s.incomplete);
+    field(IDC_AUTO_SPLIT, s.autoSplit);
+    field(IDC_REPEAT_SYMBOLS, s.repeatSymbols);
+    field(IDC_UNDO_WORD, s.undoWord);
+    field(IDC_PUNCTUATION_SELECTION, s.punctuationSelection);
+    field(IDC_NO_STROKES, s.noStrokes);
+    field(IDC_AUX_SINGLE, s.auxSingle);
+    field(IDC_CUSTOM_AUX, s.customAux);
+    field(IDC_FOLLOW_CARET, s.followCaret);
+    field(IDC_TOPMOST, s.topmost);
+    field(IDC_HIDE_MARKER, s.hideMarker);
+    field(IDC_HIDE_TIPS, s.hideTips);
+    field(IDC_HORIZONTAL, s.horizontal);
+    field(IDC_KEEP_FOCUS, s.keepFocus);
+    field(IDC_MUTE_ERRORS, s.muteErrors);
+}
+
+struct PinyinConfig
+{
+    static constexpr size_t fieldCount = []
+    {
+        InputSettings settings;
+        size_t count = 0;
+        pinyinFields(settings,
+                     [&](auto...)
+                     {
+                         ++count;
+                     });
+        return count;
+    }();
+    BYTE values[fieldCount]{};
+    wchar_t file[MAX_PATH]{};
+};
+
+bool loadPinyin(InputSettings& s)
+{
+    PinyinConfig config;
+    DWORD bytes = sizeof(config);
+    if (RegGetValueW(HKEY_CURRENT_USER, settingsKey, L"PinyinV2", RRF_RT_REG_BINARY, nullptr, &config, &bytes) !=
+            ERROR_SUCCESS ||
+        bytes != sizeof(config))
+    {
+        return false;
+    }
+    size_t i = 0;
+    pinyinFields(s,
+                 [&](int, auto& value, Control = Control::Check, int low = 0, int high = 1)
+                 {
+                     const int saved = config.values[i++];
+                     if (saved >= low && saved <= high)
+                     {
+                         value = static_cast<std::remove_reference_t<decltype(value)>>(saved);
+                     }
+                 });
+    config.file[MAX_PATH - 1] = 0;
+    std::wstring_view name(config.file);
+    if (name.ends_with(L".txt") && name.find_first_of(L"\\/:") == name.npos)
+    {
+        s.auxFile = name;
+    }
+    else
+    {
+        s.customAux = false;
+    }
+    return true;
+}
+
+struct SettingsDialog
+{
+    InputSettings settings;
+    const std::filesystem::path& auxiliary;
+    size_t pageIndex{2};
+};
+
+void enableOptions(HWND page)
+{
+    const auto checked = [page](int id)
+    {
+        return IsDlgButtonChecked(page, id) == BST_CHECKED;
+    };
+    const auto enable = [page](int id, bool enabled)
+    {
+        if (auto control = GetDlgItem(page, id))
+        {
+            EnableWindow(control, enabled);
+        }
+    };
+    enable(IDC_ARABIC_FIRST, checked(IDC_CHINESE_NUMBERS));
+    enable(IDC_FORGET_SENTENCES, checked(IDC_COMPOSE));
+    enable(IDC_V_SPACES, checked(IDC_V_ENGLISH));
+    enable(IDC_AUX_FILE, checked(IDC_CUSTOM_AUX));
+    for (auto id :
+         {IDC_FIRST_PAGE, IDC_OTHER_PAGE, IDC_PHRASE_PAGES, IDC_LONG_START, IDC_LONG_POSITION, IDC_LONG_COUNT})
+    {
+        bool enabled = id == IDC_PHRASE_PAGES ? checked(IDC_LIMIT_PAGES)
+                       : id >= IDC_LONG_START ? !checked(IDC_LONG_MODE + 2)
+                                              : !checked(IDC_NO_DIGIT_SELECTION);
+        enable(id, enabled);
+        enable(id + 1, enabled);
+    }
+    if (GetDlgItem(page, IDC_SELECTION_KEY))
+    {
+        bool shift = checked(IDC_SELECTION_KEY);
+        bool ctrl = checked(IDC_SELECTION_KEY + 1);
+        bool both = checked(IDC_SELECTION_KEY + 3);
+        if (both || (shift && checked(IDC_SWITCH_KEY)) || (ctrl && checked(IDC_SWITCH_KEY + 1)))
+        {
+            CheckRadioButton(page, IDC_SWITCH_KEY, IDC_SWITCH_KEY + 2, IDC_SWITCH_KEY + (both ? 0 : 2));
+        }
+        enable(IDC_SWITCH_KEY, !shift && !both);
+        enable(IDC_SWITCH_KEY + 1, !ctrl && !both);
+        enable(IDC_SWITCH_KEY + 2, !both);
+        enable(IDC_COMMIT_ON_SWITCH, !checked(IDC_SWITCH_KEY + 2));
+    }
+}
+
+INT_PTR CALLBACK pinyinEvents(HWND page, UINT message, WPARAM key, LPARAM data)
+{
+    const bool init = message == WM_INITDIALOG;
+    if (init)
+    {
+        SetWindowLongPtrW(page, DWLP_USER, reinterpret_cast<PROPSHEETPAGEW*>(data)->lParam);
+    }
+    else if (message == WM_COMMAND && HIWORD(key) == BN_CLICKED)
+    {
+        enableOptions(page);
+        return TRUE;
+    }
+    else if (message != WM_NOTIFY || reinterpret_cast<NMHDR*>(data)->code != PSN_KILLACTIVE)
+    {
+        return FALSE;
+    }
+    auto& state = *reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(page, DWLP_USER));
+    auto& settings = state.settings;
+    pinyinFields(settings,
+                 [&](int id, auto& value, Control type = Control::Check, int low = 0, int high = 1)
+                 {
+                     HWND control = GetDlgItem(page, id);
+                     if (!control)
+                     {
+                         return;
+                     }
+                     int v = static_cast<int>(value);
+                     if (init)
+                     {
+                         switch (type)
+                         {
+                         case Control::Check:
+                             CheckDlgButton(page, id, v);
+                             break;
+                         case Control::Radio:
+                             CheckRadioButton(page, id, id + high, id + v);
+                             break;
+                         case Control::Spin:
+                             SendDlgItemMessageW(page, id + 1, UDM_SETRANGE32, low, high);
+                             SendDlgItemMessageW(page, id + 1, UDM_SETPOS32, 0, v);
+                             break;
+                         case Control::Combo:
+                             for (auto label : charsets)
+                             {
+                                 SendMessageW(control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+                             }
+                             SendMessageW(control, CB_SETCURSEL, v, 0);
+                             break;
+                         }
+                         return;
+                     }
+                     switch (type)
+                     {
+                     case Control::Check:
+                         v = IsDlgButtonChecked(page, id);
+                         break;
+                     case Control::Radio:
+                         for (int i = 0; i <= high; ++i)
+                         {
+                             if (IsDlgButtonChecked(page, id + i) == BST_CHECKED)
+                             {
+                                 v = i;
+                             }
+                         }
+                         break;
+                     case Control::Spin:
+                         v = static_cast<int>(GetDlgItemInt(page, id, nullptr, FALSE));
+                         v = std::clamp(v, low, high);
+                         SetDlgItemInt(page, id, v, FALSE);
+                         break;
+                     case Control::Combo:
+                         v = static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0));
+                         break;
+                     }
+                     value = static_cast<std::remove_reference_t<decltype(value)>>(std::clamp(v, low, high));
+                 });
+    if (auto files = GetDlgItem(page, IDC_AUX_FILE))
+    {
+        if (init)
+        {
+            std::error_code error;
+            if (!state.auxiliary.empty())
+            {
+                std::filesystem::create_directories(state.auxiliary, error);
+                for (std::filesystem::directory_iterator it(state.auxiliary, error);
+                     !error && it != std::filesystem::directory_iterator{}; it.increment(error))
+                {
+                    auto file = it->path().filename();
+                    if (file.extension() == L".txt" && file.native().size() < MAX_PATH && it->is_regular_file(error))
+                    {
+                        SendMessageW(files, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(file.c_str()));
+                    }
+                }
+            }
+            auto index = SendMessageW(files, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                      reinterpret_cast<LPARAM>(settings.auxFile.c_str()));
+            SendMessageW(files, CB_SETCURSEL, index == CB_ERR ? 0 : index, 0);
+            if (SendMessageW(files, CB_GETCOUNT, 0, 0) == 0)
+            {
+                CheckDlgButton(page, IDC_CUSTOM_AUX, BST_UNCHECKED);
+                EnableWindow(GetDlgItem(page, IDC_CUSTOM_AUX), FALSE);
+            }
+        }
+        else
+        {
+            wchar_t file[MAX_PATH]{};
+            GetWindowTextW(files, file, MAX_PATH);
+            settings.auxFile = file;
+        }
+    }
+    if (init)
+    {
+        enableOptions(page);
+    }
+    else
+    {
+        SetWindowLongPtrW(page, DWLP_MSGRESULT, FALSE);
+    }
+    return TRUE;
+}
 
 const wchar_t* valueName(Scheme scheme)
 {
@@ -71,19 +374,14 @@ void updatePageSizeControls(HWND dialog, size_t pageIndex)
     }
 }
 
-struct SettingsDialog
-{
-    const Profile& profile;
-    size_t pageIndex{2};
-};
-
-INT_PTR CALLBACK settingsEvents(HWND dialog, UINT message, WPARAM key, LPARAM data)
+INT_PTR CALLBACK wubiEvents(HWND dialog, UINT message, WPARAM key, LPARAM data)
 {
     if (message == WM_INITDIALOG)
     {
-        auto& state = *reinterpret_cast<SettingsDialog*>(data);
-        SetWindowLongPtrW(dialog, DWLP_USER, data);
-        const auto settings = loadSettings(state.profile.scheme);
+        const auto param = reinterpret_cast<PROPSHEETPAGEW*>(data)->lParam;
+        auto& state = *reinterpret_cast<SettingsDialog*>(param);
+        SetWindowLongPtrW(dialog, DWLP_USER, param);
+        const auto& settings = state.settings;
         for (const auto& [id, enabled] : checkboxes)
         {
             CheckDlgButton(dialog, id, settings.*enabled ? BST_CHECKED : BST_UNCHECKED);
@@ -94,7 +392,6 @@ INT_PTR CALLBACK settingsEvents(HWND dialog, UINT message, WPARAM key, LPARAM da
             SendMessageW(charset, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         }
         SendMessageW(charset, CB_SETCURSEL, static_cast<WPARAM>(settings.charset), 0);
-        EnableWindow(GetDlgItem(dialog, IDC_FOUR_CODE_FREQUENCY), state.profile.scheme == Scheme::Wubi);
         for (size_t i = 0; i < std::size(pageSizes); ++i)
         {
             if (pageSizes[i] == settings.candidatesPerPage)
@@ -105,50 +402,40 @@ INT_PTR CALLBACK settingsEvents(HWND dialog, UINT message, WPARAM key, LPARAM da
         updatePageSizeControls(dialog, state.pageIndex);
         return TRUE;
     }
-    if (message != WM_COMMAND)
+    if (message != WM_COMMAND && (message != WM_NOTIFY || reinterpret_cast<NMHDR*>(data)->code != PSN_KILLACTIVE))
     {
         return FALSE;
     }
     auto& state = *reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(dialog, DWLP_USER));
-    const auto id = LOWORD(key);
-    switch (id)
+    if (message == WM_COMMAND)
     {
-    case IDC_PAGE_3:
-    case IDC_PAGE_5:
-    case IDC_PAGE_6:
-        state.pageIndex = id - IDC_PAGE_3;
-        return TRUE;
-    case IDC_NO_DIGIT_SELECTION:
-        updatePageSizeControls(dialog, state.pageIndex);
-        return TRUE;
-    case IDOK:
+        const auto id = LOWORD(key);
+        switch (id)
+        {
+        case IDC_PAGE_3:
+        case IDC_PAGE_5:
+        case IDC_PAGE_6:
+            state.pageIndex = id - IDC_PAGE_3;
+            return TRUE;
+        case IDC_NO_DIGIT_SELECTION:
+            updatePageSizeControls(dialog, state.pageIndex);
+            return TRUE;
+        }
+        return FALSE;
+    }
+    auto& settings = state.settings;
+    settings.candidatesPerPage = pageSizes[state.pageIndex];
+    const auto charset = SendDlgItemMessageW(dialog, IDC_CHARSET, CB_GETCURSEL, 0, 0);
+    if (charset >= 0 && static_cast<size_t>(charset) < std::size(charsets))
     {
-        InputSettings settings;
-        settings.candidatesPerPage = pageSizes[state.pageIndex];
-        const auto charset = SendDlgItemMessageW(dialog, IDC_CHARSET, CB_GETCURSEL, 0, 0);
-        if (charset >= 0 && static_cast<size_t>(charset) < std::size(charsets))
-        {
-            settings.charset = static_cast<CharacterSet>(charset);
-        }
-        for (const auto& [control, enabled] : checkboxes)
-        {
-            settings.*enabled = IsDlgButtonChecked(dialog, control) == BST_CHECKED;
-        }
-        if (saveSettings(state.profile.scheme, settings))
-        {
-            EndDialog(dialog, IDOK);
-        }
-        else
-        {
-            MessageBoxW(dialog, L"无法保存输入法设置。", L"输入法设置", MB_OK | MB_ICONERROR);
-        }
-        return TRUE;
+        settings.charset = static_cast<CharacterSet>(charset);
     }
-    case IDCANCEL:
-        EndDialog(dialog, IDCANCEL);
-        return TRUE;
+    for (const auto& [control, enabled] : checkboxes)
+    {
+        settings.*enabled = IsDlgButtonChecked(dialog, control) == BST_CHECKED;
     }
-    return FALSE;
+    SetWindowLongPtrW(dialog, DWLP_MSGRESULT, FALSE);
+    return TRUE;
 }
 
 } // namespace
@@ -156,6 +443,10 @@ INT_PTR CALLBACK settingsEvents(HWND dialog, UINT message, WPARAM key, LPARAM da
 InputSettings loadSettings(Scheme scheme)
 {
     InputSettings settings;
+    if (scheme == Scheme::Pinyin && loadPinyin(settings))
+    {
+        return settings;
+    }
     DWORD value = 0;
     DWORD bytes = sizeof(value);
     if (RegGetValueW(HKEY_CURRENT_USER, settingsKey, valueName(scheme), RRF_RT_REG_DWORD, nullptr, &value, &bytes) !=
@@ -178,13 +469,81 @@ InputSettings loadSettings(Scheme scheme)
     {
         settings.*checkboxes[i].enabled = (value & (DWORD{1} << (i + 4))) != 0;
     }
+    settings.selectionKey = settings.noShiftSelection ? 2 : 0;
+    settings.otherPage = static_cast<uint8_t>(settings.candidatesPerPage);
     return settings;
 }
 
-void showSettings(HWND owner, const Profile& profile)
+void showSettings(HWND owner, const std::filesystem::path& auxiliary, CellDictionaryPage& dictionaries)
 {
-    SettingsDialog state{profile};
-    DialogBoxParamW(module, MAKEINTRESOURCEW(IDD_SETTINGS), owner, settingsEvents, reinterpret_cast<LPARAM>(&state));
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_UPDOWN_CLASS | ICC_TAB_CLASSES};
+    InitCommonControlsEx(&controls);
+    const bool pinyin = dictionaries.scheme == Scheme::Pinyin;
+    SettingsDialog state{loadSettings(dictionaries.scheme), auxiliary};
+    constexpr int ids[]{IDD_GENERAL, IDD_FUZZY, IDD_KEYS, IDD_DISPLAY, IDD_HABITS, IDD_AUX, IDD_OTHER};
+    PROPSHEETPAGEW pages[std::size(ids) + 1]{};
+    UINT count = 0;
+    auto addPage = [&](int id, DLGPROC events, auto& data)
+    {
+        auto& page = pages[count++];
+        page.dwSize = sizeof(page);
+        page.hInstance = module;
+        page.pszTemplate = MAKEINTRESOURCEW(id);
+        page.pfnDlgProc = events;
+        page.lParam = reinterpret_cast<LPARAM>(&data);
+    };
+    if (pinyin)
+    {
+        for (int id : ids)
+        {
+            addPage(id, pinyinEvents, state);
+        }
+    }
+    else
+    {
+        addPage(IDD_SETTINGS, wubiEvents, state);
+    }
+    if (!dictionaries.merged.empty())
+    {
+        addPage(IDD_CELL_DICTIONARIES, manageDictionaries, dictionaries);
+    }
+    PROPSHEETHEADERW sheet{};
+    sheet.dwSize = sizeof(sheet);
+    sheet.dwFlags = PSH_PROPSHEETPAGE | PSH_NOAPPLYNOW | PSH_NOCONTEXTHELP;
+    sheet.hwndParent = owner;
+    sheet.hInstance = module;
+    sheet.pszCaption = pinyin ? L"拼音减减设置" : L"五笔减减设置";
+    sheet.nPages = count;
+    sheet.ppsp = pages;
+    const auto result = PropertySheetW(&sheet);
+    if (result == IDOK)
+    {
+        if (!pinyin)
+        {
+            if (!saveSettings(Scheme::Wubi, state.settings))
+            {
+                MessageBoxW(owner, L"无法保存五笔设置。", sheet.pszCaption, MB_ICONERROR);
+            }
+            return;
+        }
+        PinyinConfig config;
+        size_t i = 0;
+        pinyinFields(state.settings,
+                     [&](int, auto value, auto...)
+                     {
+                         config.values[i++] = static_cast<BYTE>(value);
+                     });
+        wcscpy_s(config.file, state.settings.auxFile.c_str());
+        if (RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, L"PinyinV2", REG_BINARY, &config, sizeof(config)) !=
+            ERROR_SUCCESS)
+        {
+            MessageBoxW(owner, L"无法保存拼音设置。", sheet.pszCaption, MB_ICONERROR);
+        }
+    }
+    else if (result < 0)
+    {
+        MessageBoxW(owner, L"无法打开输入法设置。", sheet.pszCaption, MB_ICONERROR);
+    }
 }
 
 } // namespace ime

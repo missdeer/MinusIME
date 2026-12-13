@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <bitset>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -26,7 +27,15 @@ namespace
 
 constexpr int pairKind = 0;
 constexpr int typingKind = 1;
-constexpr std::array<size_t, 2> limits{50'000, 20'000};
+std::array<size_t, 2> dictionaryLimits(uint8_t mode)
+{
+    if (mode == 2)
+    {
+        return {SIZE_MAX, SIZE_MAX};
+    }
+    const size_t multiplier = mode == 1 ? 2 : 1;
+    return {50000 * multiplier, 20000 * multiplier};
+}
 constexpr size_t segmentLimit = 100;
 constexpr std::wstring_view segmentDelimiters = L"。！？；，、：…!?;,.: \t\r\n";
 
@@ -610,13 +619,135 @@ std::vector<Candidate> chineseNumberCandidates(std::string_view digits)
     return candidates;
 }
 
-std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet charset) const
+namespace
+{
+// A required h after z/c/s belongs to the same syllable.
+uint64_t syllables(std::string_view code, uint64_t mask)
+{
+    for (auto bits = mask & ~uint64_t{1}; bits; bits &= bits - 1)
+    {
+        size_t i = std::countr_zero(bits);
+        if (i < code.size() && code[i] == 'h' && std::string_view("zcs").contains(code[i - 1]))
+        {
+            mask &= ~(uint64_t{1} << i);
+        }
+    }
+    return mask;
+}
+
+constexpr std::pair<std::string_view, std::string_view> fuzzyPairs[]{
+    {"zh", "z"},   {"ch", "c"},   {"sh", "s"},   {"n", "l"},      {"l", "r"},     {"f", "h"},
+    {"an", "ang"}, {"en", "eng"}, {"in", "ing"}, {"ian", "iang"}, {"uan", "uang"}};
+
+bool fuzzyMatch(std::string_view typed, std::string_view spelling, uint64_t starts, const InputSettings& settings)
+{
+    std::bitset<65> offsets{1};
+    auto match = [&](std::string_view target, size_t first, size_t end)
+    {
+        std::bitset<65> next;
+        for (size_t offset = 0; offset <= typed.size(); ++offset)
+        {
+            if (!offsets[offset])
+            {
+                continue;
+            }
+            const auto tail = typed.substr(offset);
+            if (tail.starts_with(target))
+            {
+                next.set(offset + target.size());
+            }
+            for (size_t i = first; i < end; ++i)
+            {
+                if (!settings.fuzzy[i])
+                {
+                    continue;
+                }
+                auto [a, b] = fuzzyPairs[i];
+                if (target == a)
+                {
+                    std::swap(a, b);
+                }
+                if (target == b && tail.starts_with(a))
+                {
+                    next.set(offset + a.size());
+                }
+            }
+        }
+        offsets = next;
+        return offsets.any();
+    };
+    while (!spelling.empty())
+    {
+        const size_t length = std::min(spelling.size(), static_cast<size_t>(std::countr_zero(starts & ~uint64_t{1})));
+        const auto part = spelling.substr(0, length);
+        const size_t initialLength = part.starts_with("zh") || part.starts_with("sh") || part.starts_with("ch") ? 2
+                                     : std::string_view("aeo").contains(part.front())                           ? 0
+                                                                                                                : 1;
+        if (!match(part.substr(0, initialLength), 0, 6) || !match(part.substr(initialLength), 6, std::size(fuzzyPairs)))
+        {
+            return false;
+        }
+        spelling.remove_prefix(length);
+        if (!spelling.empty())
+        {
+            starts >>= length;
+        }
+    }
+    return offsets[typed.size()];
+}
+} // namespace
+
+std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet charset,
+                                          const InputSettings& options) const
 {
     if (code.empty() || code.size() > 64)
     {
         return {};
     }
-    constexpr size_t limit = 60;
+    const bool pinyin = scheme_ == Scheme::Pinyin;
+    std::string joined;
+    uint64_t separators = 0;
+    if (pinyin && code.contains('\''))
+    {
+        for (char c : code)
+        {
+            if (c == '\'')
+            {
+                separators |= uint64_t{1} << joined.size();
+            }
+            else
+            {
+                joined += c;
+            }
+        }
+        code = joined;
+        if (code.empty())
+        {
+            return {};
+        }
+    }
+    const auto boundaries = [&](const Entry& item, size_t offset = 0)
+    {
+        if (!pinyin || (options.autoSplit && !separators))
+        {
+            return true;
+        }
+        const auto starts = syllables(item.code, item.requiredLetters);
+        const auto explicitStarts = (separators >> offset) & (~uint64_t{} >> (64 - item.code.size()));
+        if ((explicitStarts & starts) != explicitStarts)
+        {
+            return false;
+        }
+        for (size_t i = 0; !options.autoSplit && i < item.code.size(); ++i)
+        {
+            if (offset + i && ((starts & ~explicitStarts) >> i & 1) && std::string_view("aeo").contains(item.code[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const size_t limit = pinyin ? 1000 : 60;
     const auto entries = std::views::iota(size_t{0}, count_) | std::views::transform(
                                                                    [this](size_t index)
                                                                    {
@@ -636,7 +767,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         {
             break;
         }
-        if (!seen.contains(item.word) && inCharacterSet(item.word, charset))
+        if (!seen.contains(item.word) && boundaries(item) && inCharacterSet(item.word, charset))
         {
             auto word = std::wstring(item.word);
             seen.insert(word);
@@ -644,6 +775,47 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         }
     }
 
+    if (pinyin && std::ranges::contains(options.fuzzy, true) && !separators)
+    {
+        std::string initials(1, code.front());
+        for (size_t i = 3; i < 6; ++i)
+        {
+            if (!options.fuzzy[i])
+            {
+                continue;
+            }
+            auto [a, b] = fuzzyPairs[i];
+            if (code.starts_with(a))
+            {
+                initials += b;
+            }
+            if (code.starts_with(b))
+            {
+                initials += a;
+            }
+        }
+        const auto exact = result.size();
+        for (char initial : initials)
+        {
+            for (auto it = best(std::string_view(&initial, 1)); it != entries.end(); ++it)
+            {
+                auto item = *it;
+                if (item.code.front() != initial)
+                {
+                    break;
+                }
+                if (item.code != code &&
+                    fuzzyMatch(code, item.code, syllables(item.code, item.requiredLetters), options) &&
+                    boundaries(item) && inCharacterSet(item.word, charset) && seen.emplace(item.word).second)
+                {
+                    auto word = std::wstring(item.word);
+                    result.push_back({word, item.score * 0.8, false, {word}});
+                }
+            }
+        }
+        std::ranges::sort(result.begin() + static_cast<ptrdiff_t>(exact), result.end(), std::greater{},
+                          &Candidate::score);
+    }
     struct Path
     {
         double cost{};
@@ -667,7 +839,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     };
 
     // shortcut: keep one segmented path, expand to a lattice when sentence ranking is needed.
-    if (result.empty() && scheme_ == Scheme::Pinyin)
+    if (result.empty() && pinyin && options.compose)
     {
         paths.resize(code.size() + 1);
         for (size_t end = 1; end <= code.size(); ++end)
@@ -685,6 +857,10 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                     if (next.code != segment)
                     {
                         break;
+                    }
+                    if (!boundaries(next, start))
+                    {
+                        continue;
                     }
                     if (inCharacterSet(next.word, charset))
                     {
@@ -709,7 +885,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         }
     }
 
-    if (result.size() == limit)
+    if (result.size() >= limit)
     {
         return result;
     }
@@ -730,7 +906,9 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     }
     const auto matchesAbbreviation = [&](const Entry& item)
     {
-        if (std::popcount(item.requiredLetters) > static_cast<int>(code.size()))
+        const auto requiredLetters =
+            options.shortInitials ? syllables(item.code, item.requiredLetters) : item.requiredLetters;
+        if (std::popcount(requiredLetters) > static_cast<int>(code.size()))
         {
             return false;
         }
@@ -739,7 +917,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         {
             // Each bit marks a reachable offset in the typed code. Finals can be skipped.
             const uint64_t advanced = (offsets & typedLetters[item.code[i] - 'a']) << 1;
-            const bool required = (item.requiredLetters & (uint64_t{1} << i)) != 0;
+            const bool required = (requiredLetters & (uint64_t{1} << i)) != 0;
             offsets = required ? advanced : offsets | advanced;
         }
         return (offsets & (uint64_t{1} << code.size())) != 0;
@@ -748,6 +926,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     {
         std::wstring_view word;
         double score;
+        bool longWord{};
     };
     std::vector<Completion> completions;
     const auto prefix = abbreviate ? code.substr(0, 1) : code;
@@ -758,26 +937,54 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         {
             break;
         }
-        if (item.code.size() <= code.size())
+        if (item.code.size() <= code.size() || !boundaries(item))
         {
             continue;
         }
         const double score = item.score / (1.0 + double(item.code.size() - code.size()));
-        if (abbreviate && matchesAbbreviation(item))
+        if (abbreviate && options.incomplete && matchesAbbreviation(item))
         {
             if (inCharacterSet(item.word, charset))
             {
                 completions.push_back({item.word, 0.03 * score});
             }
         }
-        else if (item.code.starts_with(code) && inCharacterSet(item.word, charset))
+        else if (pinyin && code.size() >= options.longStart && item.word.size() > options.longStart &&
+                 inCharacterSet(item.word, charset))
+        {
+            auto starts = syllables(item.code, item.requiredLetters);
+            size_t initials = 0;
+            for (auto bits = starts; bits && initials < code.size(); bits &= bits - 1)
+            {
+                const auto pos = static_cast<size_t>(std::countr_zero(bits));
+                if (pos >= item.code.size() || item.code[pos] != code[initials])
+                {
+                    break;
+                }
+                ++initials;
+            }
+            const bool fullPrefix = item.code.starts_with(code);
+            const bool longer = (starts >> code.size()) != 0;
+            if ((options.longMode != 2 && initials == code.size() && initials < item.word.size()) ||
+                (fullPrefix && longer && options.longMode == 0 &&
+                 std::popcount(starts & ((uint64_t{1} << code.size()) - 1)) >= options.longStart))
+            {
+                completions.push_back({item.word, 0.02 * score, true});
+            }
+            else if (fullPrefix && options.incomplete && !longer)
+            {
+                completions.push_back({item.word, 0.01 * score});
+            }
+        }
+        else if (item.code.starts_with(code) && options.incomplete && inCharacterSet(item.word, charset))
         {
             completions.push_back({item.word, 0.01 * score});
         }
     }
 
     Candidate prefixSentence;
-    if (result.empty() && completions.empty() && !paths.empty())
+    if (options.incomplete && options.autoSplit && !separators && result.empty() && completions.empty() &&
+        !paths.empty())
     {
         // Complete the unfinished tail after the longest decoded prefix.
         for (size_t split = code.size() - 1; split > 0; --split)
@@ -818,7 +1025,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                           }
                           return left.word < right.word;
                       });
-    for (const auto& [item, score] : completions)
+    for (const auto& [item, score, longWord] : completions)
     {
         auto text = prefixSentence.text;
         text.append(item);
@@ -826,7 +1033,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         {
             auto tokens = prefixSentence.tokens;
             tokens.emplace_back(item);
-            result.push_back({std::move(text), score, false, std::move(tokens)});
+            result.push_back({std::move(text), score, false, std::move(tokens), false, longWord});
         }
         if (result.size() == limit)
         {
@@ -847,9 +1054,11 @@ void Association::Count::add(double increment, int today)
     day = today;
 }
 
-Association::Association(const std::filesystem::path& corpus, std::filesystem::path userFile, unsigned strength)
+Association::Association(const std::filesystem::path& corpus, std::filesystem::path userFile, unsigned strength,
+                         uint8_t dictionarySize)
     : userFile_(std::move(userFile)),
-      threshold_(std::array{0.10, 0.05, 0.03, 0.02, 0.30}[strength >= 1 && strength <= 5 ? strength - 1 : 0])
+      threshold_(std::array{0.10, 0.05, 0.03, 0.02, 0.30}[strength >= 1 && strength <= 5 ? strength - 1 : 0]),
+      limits_(dictionaryLimits(dictionarySize))
 {
     std::ifstream input(corpus);
     std::string line;
@@ -923,7 +1132,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
         auto word = columnText(statement.get(), 2);
         const double count = sqlite3_column_double(statement.get(), 3);
         const int day = sqlite3_column_int(statement.get(), 4);
-        if (kind < 0 || kind > 1 || prefix.empty() || userSizes_[kind] >= limits[kind] ||
+        if (kind < 0 || kind > 1 || prefix.empty() || userSizes_[kind] >= limits_[kind] ||
             !(count >= 1 && count <= 65535) || day > today || decay(count, day, today) < 1)
         {
             continue;
@@ -971,6 +1180,25 @@ void Association::trim(UserTable& table, int kind, size_t limit, int today)
     }
 }
 
+void Association::configure(const InputSettings& settings)
+{
+    pinyin_ = true;
+    options_ = settings;
+    limits_ = dictionaryLimits(settings.dictionarySize);
+    useUserDictionary(!settings.noUserDictionary);
+}
+
+void Association::undoNewWord()
+{
+    for (const auto& key : newEntries_)
+    {
+        userSizes_[key.kind] -= users_.erase(key);
+        pendingSizes_[key.kind] -= pending_.erase(key);
+    }
+    newEntries_.clear();
+    resetContext();
+}
+
 void Association::record(Key key, int today)
 {
     const auto kind = key.kind;
@@ -978,13 +1206,17 @@ void Association::record(Key key, int today)
     {
         auto [entry, inserted] = table.try_emplace(key);
         entry->second.add(1, today);
-        if (!inserted || ++size <= limits[kind])
+        if (!inserted || ++size <= limits_[kind])
         {
             return;
         }
-        size = limits[kind] - 512;
+        size = limits_[kind] - 512;
         trim(table, kind, size, today);
     };
+    if (options_.undoWord && !users_.contains(key))
+    {
+        newEntries_.push_back(key);
+    }
     update(users_, userSizes_[kind]);
     if (!userFile_.empty())
     {
@@ -996,11 +1228,14 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
                          bool prediction, bool fourCodeFrequency)
 {
     const int today = currentDay();
+    newEntries_.clear();
     if (fourCodeFrequency && !prediction)
     {
         record({typingKind, typingKey(code, text, true), {}}, today);
     }
-    const bool remember = !prediction && text.size() > 1 && !code.empty();
+    const bool learn = options_.frequency != 2 && !(options_.forgetSentences && words.size() > 1);
+    const bool remember = learn && !prediction &&
+                          (text.size() > 1 ? options_.phraseFrequency : options_.singleFrequency) && !code.empty();
     if (text.empty() || words.empty() || !std::ranges::all_of(words, wordToken) ||
         !std::ranges::all_of(text,
                              [](wchar_t ch)
@@ -1018,15 +1253,15 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     }
     cache_.reset();
     lastCommit_.assign(text);
+    if (remember && wordToken(text))
+    {
+        record({typingKind, typingKey(code, text), {}}, today);
+    }
     for (const auto& word : words)
     {
-        if (!context_[1].empty())
+        if (learn && !context_[1].empty())
         {
             record({pairKind, context_[1], word}, today);
-        }
-        if (remember && word.size() > 1)
-        {
-            record({typingKind, typingKey(code, word), {}}, today);
         }
         context_[0] = std::move(context_[1]);
         context_[1] = word;
@@ -1212,6 +1447,10 @@ void Association::useUserDictionary(bool use)
 void Association::rerank(std::string_view code, std::vector<Candidate>& candidates, size_t firstPage,
                          bool fourCodeFrequency)
 {
+    if (options_.frequency == 2)
+    {
+        return;
+    }
     const auto& cache = query();
     const auto has = [](const auto& list, const std::wstring& word)
     {
@@ -1230,6 +1469,10 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
     for (auto it = candidates.begin(); it != end; ++it)
     {
         const auto& word = it->text;
+        if (pinyin_ && (word.size() == 1 ? !options_.singleFrequency : !options_.phraseFrequency))
+        {
+            continue;
+        }
         double factor = 1.0;
         if (has(cache.bigrams, word) || has(cache.learned, word))
         {
@@ -1241,7 +1484,7 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
         }
         if (useUserDictionary_ && frequency(*it, false) >= 1)
         {
-            factor *= 1.25;
+            factor *= options_.frequency == 0 ? 1.25 : std::min(1.25, 1.0 + 0.05 * frequency(*it, false));
         }
         it->score *= std::min(2.0, factor);
     }
@@ -1250,6 +1493,25 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
                      {
                          return left.score > right.score;
                      });
+    if (pinyin_ && options_.pinWords && useUserDictionary_ && userSizes_[typingKind] && !fourCodeFrequency &&
+        !candidates.empty())
+    {
+        double highest = options_.frequency == 0 ? 0.0 : 2.0;
+        auto best = candidates.begin();
+        for (auto it = candidates.begin(); it != candidates.end(); ++it)
+        {
+            if (it->text.size() == 1 ? !options_.singleFrequency : !options_.phraseFrequency)
+            {
+                continue;
+            }
+            if (auto count = frequency(*it, false); count > highest)
+            {
+                highest = count;
+                best = it;
+            }
+        }
+        std::rotate(candidates.begin(), best, best + 1);
+    }
     if (fourCodeFrequency && useUserDictionary_)
     {
         std::stable_sort(candidates.begin(), candidates.end(),
@@ -1318,14 +1580,26 @@ bool Association::save()
         }
     }
     write.reset();
-    if (!exec(
-            db.get(),
-            "DELETE FROM learned WHERE effective(n,day)<1;"
+    if (!exec(db.get(), "DELETE FROM learned WHERE effective(n,day)<1;"))
+    {
+        return false;
+    }
+    for (size_t kind = 0; kind < limits_.size(); ++kind)
+    {
+        if (limits_[kind] == SIZE_MAX)
+        {
+            continue;
+        }
+        auto sql = std::format(
             "DELETE FROM learned WHERE (kind,prefix,word) IN "
-            "(SELECT kind,prefix,word FROM learned WHERE kind=0 ORDER BY effective(n,day) DESC LIMIT -1 OFFSET 50000);"
-            "DELETE FROM learned WHERE (kind,prefix,word) IN "
-            "(SELECT kind,prefix,word FROM learned WHERE kind=1 ORDER BY effective(n,day) DESC LIMIT -1 OFFSET 20000);"
-            "COMMIT"))
+            "(SELECT kind,prefix,word FROM learned WHERE kind={} ORDER BY effective(n,day) DESC LIMIT -1 OFFSET {})",
+            kind, limits_[kind]);
+        if (!exec(db.get(), sql.c_str()))
+        {
+            return false;
+        }
+    }
+    if (!exec(db.get(), "COMMIT"))
     {
         return false;
     }
