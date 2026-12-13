@@ -49,5 +49,14 @@ Source: "out\x64\data\wubi-GPL-3.0"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\{#DictionarySource}"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\association.txt"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\{#Scheme}.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+#if Scheme == "pinyin"
+Source: "out\x64\data\qq_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\sogou_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\baidu_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+#elif Scheme == "wubi"
+Source: "out\x64\data\qq_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\sogou_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\baidu_wubi.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+#endif
 Source: "out\x86\{#Product}.dll"; DestDir: "{app}"; DestName: "{#Product}32.dll"; Flags: 32bit regserver ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\{#Product}.dll"; DestDir: "{app}"; Flags: 64bit regserver ignoreversion restartreplace uninsrestartdelete; Check: IsWin64

@@ -17,7 +17,7 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、data 码表、联想示例和码表许可证。
 
-构建会把 `../analysis/extracted` 中已有的 QQ、搜狗和百度拼音及五笔 86 基础码表编译成同名的 `*.v1.dict`，复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
+构建统一从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表。八份源文件均为必需，缺少任一份会导致构建失败。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
 
 ## 生成独立安装包
 
@@ -27,7 +27,7 @@ cmake --install build-msvc-x64 --prefix out/x64
 cmake --build build-msvc-x64 --target installers
 ```
 
-`setup.iss` 在 `out/installers` 生成两个独立的 EXE。每包只带对应方案的 Rime 码表。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两款可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
+`setup.iss` 在 `out/installers` 生成两个独立的 EXE。每包包含对应方案的 Rime、QQ、搜狗和百度四份编译码表。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两款可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
 
 如果之前用 `install.bat` 注册过合并版，请先运行 `uninstall.bat`，再安装独立版。两种部署方式共用同一套输入法标识，混用可能会覆盖注册信息。
 
@@ -119,11 +119,12 @@ ZIP 和 Deflate 由静态链接的 miniz 3.1.1 处理，许可证随部署包提
 
 ## 码表来源
 
-码表以原始 UTF-8 文件随项目分发，许可证和署名在 data 内。解码器和 TSF 服务由本项目实现。
+基础码表的 UTF-8 源文件以及 Rime 和 cnchar 的许可证与署名位于 `data/`。解码器和 TSF 服务由本项目实现。
 
 - 拼音码表采用 Apache-2.0 的 Rime 袖珍简化字拼音词典。 [固定版本](https://github.com/rime/rime-pinyin-simp/tree/0c6861ef7420ee780270ca6d993d18d4101049d0)
 - `pinyin-aux.txt` 的笔画和偏旁由 [cnchar-order](https://www.npmjs.com/package/cnchar-order/v/3.2.6) 和 [cnchar-radical](https://www.npmjs.com/package/cnchar-radical/v/3.2.6) 3.2.6 转换，部首读音首字母参考上述拼音词典。MIT 许可见 `cnchar-LICENSE`。
 - 五笔码表采用 LGPL-3.0 的 Rime 五笔 86 词典。 [固定版本](https://github.com/rime/rime-wubi/tree/152a0d3f3efe40cae216d1e3b338242446848d07)
+- QQ、搜狗和百度的基础码表采用制表符分隔的文本格式，各文件开头的注释标明来源和字段。安装包只收录这六份码表中对应方案的编译结果。
 
 ## 许可证
 

@@ -43,7 +43,8 @@ add_executable(dict_compile tools/dict_compile.cpp)
 target_link_libraries(dict_compile PRIVATE ime_engine)
 
 set(dictionary_dir "${CMAKE_CURRENT_BINARY_DIR}/dictionaries")
-function(compile_dictionary name scheme input)
+function(compile_dictionary name scheme source)
+    set(input "${CMAKE_CURRENT_SOURCE_DIR}/data/${source}")
     set(output "${dictionary_dir}/${name}.v1.dict")
     add_custom_command(OUTPUT "${output}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${dictionary_dir}"
@@ -53,34 +54,30 @@ function(compile_dictionary name scheme input)
         VERBATIM)
     set(dictionaries ${dictionaries} "${output}" PARENT_SCOPE)
 endfunction()
-compile_dictionary(pinyin pinyin "${CMAKE_CURRENT_SOURCE_DIR}/data/pinyin_simp.dict.yaml")
-compile_dictionary(wubi wubi "${CMAKE_CURRENT_SOURCE_DIR}/data/wubi86.dict.yaml")
+compile_dictionary(pinyin pinyin pinyin_simp.dict.yaml)
+compile_dictionary(qq_pinyin pinyin qq_pinyin.txt priority-tsv)
+compile_dictionary(sogou_pinyin pinyin sogou_pinyin.txt priority-tsv)
+compile_dictionary(baidu_pinyin pinyin baidu_pinyin.txt tsv)
+compile_dictionary(wubi wubi wubi86.dict.yaml)
+compile_dictionary(qq_wubi86 wubi qq_wubi86.txt tsv)
+compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt tsv)
+compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 
-function(compile_extracted_dictionary name scheme format)
-    file(GLOB input CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../analysis/extracted/${name}.txt")
-    if(input)
-        compile_dictionary("${name}" "${scheme}" "${input}" "${format}")
-        set(dictionaries ${dictionaries} PARENT_SCOPE)
-    endif()
-endfunction()
-compile_extracted_dictionary(qq_pinyin pinyin priority-tsv)
-compile_extracted_dictionary(sogou_pinyin pinyin priority-tsv)
-compile_extracted_dictionary(baidu_pinyin pinyin tsv)
-compile_extracted_dictionary(qq_wubi86 wubi tsv)
-compile_extracted_dictionary(sogou_wubi86 wubi tsv)
-compile_extracted_dictionary(baidu_wubi wubi tsv)
-
+# Stage compiled dictionaries without duplicating the vendor TSV sources.
+set(runtime_data
+    association.txt cnchar-LICENSE pinyin-aux.txt
+    pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
+    wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
+list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
 add_custom_target(ime_data
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:MinusIME>/data"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MinusIME>/data"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${dictionaries} "$<TARGET_FILE_DIR:MinusIME>/data"
+        ${runtime_data} ${dictionaries} "$<TARGET_FILE_DIR:MinusIME>/data"
     DEPENDS ${dictionaries}
     VERBATIM)
 add_dependencies(ime_service ime_data)
 install(TARGETS MinusIME PinyinMinus WubiMinus RUNTIME DESTINATION .)
-install(DIRECTORY data/ DESTINATION data)
-install(FILES ${dictionaries} DESTINATION data)
+install(FILES ${runtime_data} ${dictionaries} DESTINATION data)
 install(FILES third_party/miniz/LICENSE DESTINATION . RENAME miniz-LICENSE)
 
 find_program(ISCC iscc HINTS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")
