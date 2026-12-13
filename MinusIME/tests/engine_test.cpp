@@ -3,6 +3,7 @@
 #include "miniz.h"
 
 #include <windows.h>
+#include <process.h>
 
 #include <algorithm>
 #include <cstring>
@@ -79,7 +80,7 @@ void testExtractedDictionary(const std::filesystem::path& scratch)
             "normalize pinyin, prefer smaller priority scores, and skip digit codes");
 }
 
-void testDictionaryFormats(const std::filesystem::path& scratch)
+void testDictionaryFormats(const std::filesystem::path& scratch, const std::filesystem::path& converter)
 {
     using ime::Dictionary;
     constexpr auto scheme = ime::Scheme::Wubi;
@@ -90,8 +91,45 @@ void testDictionaryFormats(const std::filesystem::path& scratch)
                                "\x30\0\0\0\x32\0\0\0\x01\0\0\0\x01\0\0\0"
                                "a\0\xE5\x5D";
     std::ofstream(legacy, std::ios::binary).write(fixture, sizeof(fixture) - 1);
-    const auto old = Dictionary::load(legacy, scheme);
-    require(old && contains(old->decode("a"), L"工"), "load a pre-upgrade dictionary");
+    require(!Dictionary::load(legacy, scheme), "the engine only accepts V2 dictionaries");
+    const auto convert = [&converter](const std::filesystem::path& input, const std::filesystem::path& output)
+    {
+        const auto from = L"\"" + input.native() + L"\"";
+        const auto to = L"\"" + output.native() + L"\"";
+        return _wspawnl(_P_WAIT, converter.c_str(), L"dict_convert", from.c_str(), to.c_str(), nullptr);
+    };
+    const auto converted = scratch / L"converted dictionary.dict";
+    require(convert(legacy, converted) == 0, "convert a V1 base dictionary");
+    const auto mappedLegacy = Dictionary::load(converted, scheme);
+    require(mappedLegacy && contains(mappedLegacy->decode("a"), L"工"), "read a converted V2 dictionary");
+    require(convert(legacy, legacy) == 1 && std::filesystem::file_size(legacy) == sizeof(fixture) - 1,
+            "do not overwrite the input");
+    const auto rejected = scratch / L"rejected.dict";
+    require(convert(converted, rejected) == 1 && !std::filesystem::exists(rejected), "reject a V2 input");
+    std::filesystem::resize_file(legacy, sizeof(fixture) - 2);
+    require(convert(legacy, rejected) == 1 && !std::filesystem::exists(rejected), "reject truncated V1 text");
+
+    // Pinyin "ni hao", score 2.5, with an embedded source and a QQ selection.
+    constexpr char pinyin[] = "MIMEDIC1\0\0\0\0\x01\0\0\0"
+                              "\x05\0\0\0\0\0\0\0\0\0\0\0\0\0\x04\x40"
+                              "\x30\0\0\0\x36\0\0\0\x05\0\0\0\x02\0\0\0"
+                              "nihao\0\x60\x4f\x7d\x59";
+    constexpr char trailer[] = "\x01\0\0\0\x03\0\0\0x\0a\0b\x01\0\0\0MIMECEL2\x0d\0\0\0";
+    const auto merged = scratch / L"merged.dict";
+    std::ofstream(legacy, std::ios::binary).write(pinyin, sizeof(pinyin) - 1).write(trailer, sizeof(trailer) - 1);
+    require(convert(legacy, merged) == 0, "convert a merged V1 dictionary");
+    const auto dictionary = Dictionary::load(merged, ime::Scheme::Pinyin);
+    require(dictionary && contains(dictionary->decode("nh"), L"你好"), "preserve the pinyin abbreviation mask");
+    const auto exact = dictionary->decode("nihao");
+    require(!exact.empty() && exact.front().score == 2.5, "preserve the pinyin score");
+    std::array<char, sizeof(trailer) - 1> tail{};
+    std::ifstream stream(merged, std::ios::binary);
+    stream.seekg(-static_cast<std::streamoff>(tail.size()), std::ios::end);
+    require(stream.read(tail.data(), tail.size()) && std::memcmp(tail.data(), trailer, tail.size()) == 0 &&
+                ime::selectedBaseDictionary(merged) == ime::BaseDictionarySource::Qq,
+            "preserve embedded sources and selection byte for byte");
+    std::filesystem::resize_file(legacy, std::filesystem::file_size(legacy) - 1);
+    require(convert(legacy, rejected) == 1 && !std::filesystem::exists(rejected), "reject truncated source metadata");
 
     const auto source = scratch / L"blocks.txt";
     const auto output = scratch / L"blocks.dict";
@@ -449,7 +487,7 @@ int wmain(int argc, wchar_t** argv) {
         testCellDictionaries(scratch, data);
         testQpyd(scratch, data);
         testExtractedDictionary(scratch);
-        testDictionaryFormats(scratch);
+        testDictionaryFormats(scratch, fs::absolute(argv[0]).parent_path() / L"dict_convert.exe");
 
         const auto dictionaryFile = scratch / L"weights.yaml";
         std::ofstream(dictionaryFile) << "...\n坏\tq\t12suffix\n我\tq\t30\ttr\n你\tq\n好\tq\t\n"
