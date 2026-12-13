@@ -19,8 +19,8 @@ target_include_directories(ime_engine PUBLIC src)
 target_link_libraries(ime_engine PRIVATE winsqlite3)
 
 enable_language(RC)
-add_library(MinusIME SHARED src/server.cpp src/service.cpp src/settings.cpp src/settings.rc src/cell_dictionary_dialog.cpp
-    src/skin.cpp src/skin_import.cpp src/MinusIME.def)
+add_library(ime_service OBJECT src/service.cpp src/settings.cpp src/settings.rc src/cell_dictionary_dialog.cpp
+    src/skin.cpp src/skin_import.cpp)
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz PUBLIC third_party/miniz)
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
@@ -29,7 +29,13 @@ target_link_libraries(ime_engine PRIVATE miniz)
 add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp)
 target_include_directories(ime_skin PUBLIC src)
 target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32)
-target_link_libraries(MinusIME PRIVATE ime_engine ime_skin ole32 oleaut32 uuid advapi32 user32 gdi32 shell32 gdiplus comctl32)
+target_link_libraries(ime_service PUBLIC ime_engine ime_skin ole32 oleaut32 uuid advapi32 user32 gdi32 shell32 gdiplus comctl32)
+foreach(target IN ITEMS MinusIME PinyinMinus WubiMinus)
+    add_library(${target} SHARED src/server.cpp src/MinusIME.def)
+    target_link_libraries(${target} PRIVATE ime_service)
+endforeach()
+target_compile_definitions(PinyinMinus PRIVATE MINUSIME_SCHEME=Pinyin)
+target_compile_definitions(WubiMinus PRIVATE MINUSIME_SCHEME=Wubi)
 add_executable(dict_compile tools/dict_compile.cpp)
 target_link_libraries(dict_compile PRIVATE ime_engine)
 
@@ -68,11 +74,20 @@ add_custom_target(ime_data
         ${dictionaries} "$<TARGET_FILE_DIR:MinusIME>/data"
     DEPENDS ${dictionaries}
     VERBATIM)
-add_dependencies(MinusIME ime_data)
-install(TARGETS MinusIME RUNTIME DESTINATION .)
+add_dependencies(ime_service ime_data)
+install(TARGETS MinusIME PinyinMinus WubiMinus RUNTIME DESTINATION .)
 install(DIRECTORY data/ DESTINATION data)
 install(FILES ${dictionaries} DESTINATION data)
 install(FILES third_party/miniz/LICENSE DESTINATION . RENAME miniz-LICENSE)
+
+find_program(ISCC iscc HINTS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")
+if(ISCC)
+    add_custom_target(installers
+        COMMAND "${ISCC}" /DAppVersion=${PROJECT_VERSION} /DScheme=pinyin setup.iss
+        COMMAND "${ISCC}" /DAppVersion=${PROJECT_VERSION} /DScheme=wubi setup.iss
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VERBATIM)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
@@ -83,8 +98,11 @@ if(BUILD_TESTING)
     add_executable(tsf_test tests/tsf_test.cpp)
     target_include_directories(tsf_test PRIVATE src)
     target_link_libraries(tsf_test PRIVATE ole32 uuid user32 advapi32)
-    add_dependencies(tsf_test MinusIME)
+    add_dependencies(tsf_test MinusIME PinyinMinus WubiMinus)
     add_test(NAME tsf COMMAND tsf_test "$<TARGET_FILE:MinusIME>")
+    add_test(NAME tsf_pinyin COMMAND tsf_test "$<TARGET_FILE:PinyinMinus>" Pinyin--)
+    add_test(NAME tsf_wubi COMMAND tsf_test "$<TARGET_FILE:WubiMinus>" Wubi--)
+    set_tests_properties(tsf tsf_pinyin tsf_wubi PROPERTIES RESOURCE_LOCK tsf)
     if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../input-method-skins")
         add_executable(skin_test tests/skin_test.cpp src/skin.cpp)
         target_link_libraries(skin_test PRIVATE ime_skin ole32 windowscodecs user32 gdi32 gdiplus comctl32)

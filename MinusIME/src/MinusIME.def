@@ -1,4 +1,3 @@
-LIBRARY MinusIME
 EXPORTS
     DllGetClassObject PRIVATE
     DllCanUnloadNow PRIVATE

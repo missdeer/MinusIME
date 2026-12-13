@@ -1,6 +1,8 @@
 # 拼音减减 · 五笔减减
 
-Windows 桌面 TSF 输入法，使用 C++23 和 CMake。一个 MinusIME.dll 注册两套简体中文输入配置。Windows 输入法选择器显示 **拼音减减** 和 **五笔减减**，对应的英文产品名为 **Pinyin--** 和 **Wubi--**。
+致敬现代输入法的先行者“拼音加加”和“五笔加加”。
+
+Windows 桌面 TSF 输入法，使用 C++23 和 CMake。**拼音减减**（Pinyin--）和 **五笔减减**（Wubi--）可以分别安装，也可以通过开发用的 MinusIME.dll 一起注册。
 
 ## 构建和测试
 
@@ -17,7 +19,19 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 构建会把 `../analysis/extracted` 中已有的 QQ、搜狗和百度拼音及五笔 86 基础码表编译成同名的 `*.v1.dict`，复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
 
-## 安装和卸载
+## 生成独立安装包
+
+安装带有简体中文语言文件的 Inno Setup 6.4.3。按上面的步骤构建两个架构，并将最新产物分别安装到 `out/x64` 和 `out/x86`。在本目录执行以下命令。
+
+```bat
+cmake --build build-msvc-x64 --target installers
+```
+
+`setup.iss` 在 `out/installers` 生成两个独立的 EXE。每包只带对应方案的 Rime 码表。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两款可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
+
+如果之前用 `install.bat` 注册过合并版，请先运行 `uninstall.bat`，再安装独立版。两种部署方式共用同一套输入法标识，混用可能会覆盖注册信息。
+
+## 开发用合并版的安装和卸载
 
 在项目目录运行 `deploy.bat check` 检查构建产物，然后双击 `install.bat` 安装，或双击 `uninstall.bat` 卸载。安装和卸载会在需要时弹出 Windows 用户账户控制提示。
 

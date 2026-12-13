@@ -600,7 +600,10 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3)
+    {
+        return 2;
+    }
     try {
         check(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "CoInitializeEx");
         struct Apartment {
@@ -624,6 +627,13 @@ int wmain(int argc, wchar_t** argv) {
             SettingsRegistry registry;
             for (const auto& profile : ime::profiles)
             {
+                if (argc == 3 && std::wstring_view(argv[2]) != profile.english)
+                {
+                    ComPtr<IClassFactory> factory;
+                    require(getFactory(profile.clsid, IID_PPV_ARGS(&factory)) == CLASS_E_CLASSNOTAVAILABLE && !factory,
+                            "standalone DLL rejects the other input method");
+                    continue;
+                }
                 exercise(profile, getFactory, thread.Get(), client);
             }
         }

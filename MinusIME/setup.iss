@@ -1,0 +1,49 @@
+﻿#if Scheme == "pinyin"
+  #define Product "PinyinMinus"
+  #define DisplayName "拼音减减"
+  #define DictionarySource "pinyin_simp.dict.yaml"
+#elif Scheme == "wubi"
+  #define Product "WubiMinus"
+  #define DisplayName "五笔减减"
+  #define DictionarySource "wubi86.dict.yaml"
+#else
+  #error Unsupported input method
+#endif
+
+[Setup]
+AppId=MinusIME.{#Product}
+AppName={#DisplayName}
+AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
+DefaultDirName={autopf}\{#Product}
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+MinVersion=10.0
+ArchitecturesAllowed=x86os or x64os
+ArchitecturesInstallIn64BitMode=x64os
+OutputDir=out\installers
+OutputBaseFilename={#DisplayName}-{#AppVersion}-Setup
+WizardStyle=modern
+SolidCompression=yes
+
+[Languages]
+Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[Messages]
+FinishedLabel=已安装 [name]。请重新打开应用，按 Win+空格切换到 [name]。
+FinishedLabelNoIcons=已安装 [name]。请重新打开应用，按 Win+空格切换到 [name]。
+
+[Files]
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "out\x64\miniz-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "out\x64\data\{#Scheme}-AUTHORS"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\{#Scheme}-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+#if Scheme == "wubi"
+Source: "out\x64\data\wubi-GPL-3.0"; DestDir: "{app}\data"; Flags: ignoreversion
+#endif
+Source: "out\x64\data\{#DictionarySource}"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\association.txt"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\{#Scheme}.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x86\{#Product}.dll"; DestDir: "{app}"; DestName: "{#Product}32.dll"; Flags: 32bit regserver ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\{#Product}.dll"; DestDir: "{app}"; Flags: 64bit regserver ignoreversion restartreplace uninsrestartdelete; Check: IsWin64

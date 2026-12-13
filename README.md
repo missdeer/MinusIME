@@ -6,7 +6,11 @@ MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服�
 - 支持横排和竖排候选窗口，以及搜狗 `.ssf`、QQ `.qpys` 和百度 `.bps` 皮肤导入。
 - 右键点击状态栏，选择「设置」即可调整候选数量、翻页和选字键、中文数字及字库范围。两套输入方案分别保存设置。
 
-## 从源码安装
+## 独立安装包
+
+拼音减减和五笔减减可分别安装和卸载。使用 Inno Setup [生成独立安装包](MinusIME/README.md#生成独立安装包)，输出目录为 `MinusIME/out/installers`。
+
+## 从源码安装合并版
 
 需要 Visual Studio 2022 17.14 的 C++ 桌面开发工具、Windows SDK、CMake 3.26 或更新版本及 Ninja。在 x64 Native Tools Command Prompt 中，从仓库根目录运行：
 

@@ -25,6 +25,12 @@ std::filesystem::path modulePath()
 namespace
 {
 
+#ifdef MINUSIME_SCHEME
+constexpr std::array serverProfiles{profiles[static_cast<size_t>(Scheme::MINUSIME_SCHEME)]};
+#else
+constexpr auto& serverProfiles = profiles;
+#endif
+
 class Factory final : public IClassFactory
 {
   public:
@@ -323,7 +329,7 @@ HRESULT registerServer(bool install)
     }
     if (!install)
     {
-        for (const auto& profile : profiles)
+        for (const auto& profile : serverProfiles)
         {
             const HRESULT removed = registration.remove(profile);
             if (FAILED(removed) && SUCCEEDED(hr))
@@ -342,7 +348,7 @@ HRESULT registerServer(bool install)
     struct InstallAttempt
     {
         Registration& registration;
-        std::array<Registration::Install, std::size(profiles)> changes;
+        std::array<Registration::Install, std::size(serverProfiles)> changes;
         bool committed{};
         ~InstallAttempt()
         {
@@ -350,14 +356,14 @@ HRESULT registerServer(bool install)
             {
                 for (size_t i = changes.size(); i > 0; --i)
                 {
-                    registration.rollback(profiles[i - 1], changes[i - 1]);
+                    registration.rollback(serverProfiles[i - 1], changes[i - 1]);
                 }
             }
         }
     } attempt{registration, {}};
     for (size_t i = 0; i < attempt.changes.size(); ++i)
     {
-        hr = registration.add(profiles[i], dll, attempt.changes[i]);
+        hr = registration.add(serverProfiles[i], dll, attempt.changes[i]);
         if (FAILED(hr))
         {
             return hr;
@@ -386,7 +392,7 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID clsid, REFIID iid, void*
         return E_POINTER;
     }
     *result = nullptr;
-    for (const auto& profile : ime::profiles)
+    for (const auto& profile : ime::serverProfiles)
     {
         if (clsid != profile.clsid)
         {

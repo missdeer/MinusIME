@@ -50,3 +50,27 @@ jobs:
       - name: Verify deployable packages
         shell: cmd
         run: deploy.bat check
+
+      - name: Build standalone installers with Inno Setup
+        shell: pwsh
+        run: |
+          $language = "${env:ProgramFiles(x86)}\Inno Setup 6\Languages\ChineseSimplified.isl"
+          if (-not (Test-Path -LiteralPath $language)) {
+            $revision = 'cfdf48923178df4b4f040e038b423aa555a61ffc' # Inno Setup 6.7.1
+            Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/$revision/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $language
+          }
+          cmake --build build-msvc-x64 --target installers
+
+      - name: Upload 拼音减减 installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: MinusIME/out/installers/拼音减减-*-Setup.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload 五笔减减 installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: MinusIME/out/installers/五笔减减-*-Setup.exe
+          archive: false
+          if-no-files-found: error
