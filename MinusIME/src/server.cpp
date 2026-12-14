@@ -181,7 +181,13 @@ struct RegistryValue
 
 struct Registration
 {
-    static constexpr std::array requiredCategories{&GUID_TFCAT_TIP_KEYBOARD, &GUID_TFCAT_TIPCAP_COMLESS};
+    static constexpr std::array requiredCategories{&GUID_TFCAT_TIP_KEYBOARD,
+                                                   &GUID_TFCAT_TIPCAP_COMLESS,
+                                                   &GUID_TFCAT_TIPCAP_INPUTMODECOMPARTMENT,
+                                                   &GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
+                                                   &GUID_TFCAT_TIPCAP_UIELEMENTENABLED,
+                                                   &GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
+                                                   &GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT};
 
     ComPtr<ITfInputProcessorProfileMgr> manager;
     ComPtr<ITfCategoryMgr> categories;

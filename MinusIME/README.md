@@ -45,6 +45,12 @@ cmake --build build-msvc-x64 --target installers
 
 注册后重开待测试应用，通过 Win+空格切换输入法。若列表里没有简体中文，先在 Windows 语言设置中添加中文（简体，中国），再检查该语言下的键盘列表。注册遵循 Windows TSF 的 COM 和语言配置流程。 [Microsoft TSF 注册文档](https://learn.microsoft.com/en-us/windows/win32/tsf/text-service-registration)
 
+## Windows 输入状态与候选界面
+
+升级后请重新注册 DLL 并重开应用，让 Windows 识别新的 TSF 能力。支持系统输入指示器的桌面上，可点击「中」或「A」切换中英文。应用可通过 TSF 读取或设置中英文、全半角和标点模式。支持显示属性的编辑器会用点状下划线标记未上屏的编码。
+
+应用接管候选列表时，减减提供候选文字、分页和选中位置，并按应用要求隐藏自己的候选框。沉浸模式下使用随包基础词库和默认皮肤，不显示浮动状态栏，也不读取桌面的合并词库或写入个人学习记录。应用容器需要有权读取 DLL 和同目录下的 `data`，建议使用默认安装位置 Program Files。
+
 ## 输入操作
 
 | 操作 | 按键 |

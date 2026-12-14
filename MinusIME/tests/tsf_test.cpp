@@ -4,6 +4,7 @@
 
 #include <textstor.h>
 #include <commctrl.h>
+#include <ctffunc.h>
 
 #include <algorithm>
 #include <bit>
@@ -184,10 +185,52 @@ using GetFactory = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
 using CanUnload = HRESULT(WINAPI*)();
 
 // Capture the key sink in the test process and use native TSF edit sessions.
-class TestThread final : public ITfThreadMgr, public ITfKeystrokeMgr {
+class TestThread final : public ITfThreadMgr, public ITfKeystrokeMgr, public ITfUIElementMgr
+{
   public:
     explicit TestThread(ITfThreadMgr* thread) : thread_(thread) {}
+    ComPtr<ITfCandidateListUIElement> candidates;
+    bool drawInHost{};
+    unsigned updates{};
+    HRESULT STDMETHODCALLTYPE BeginUIElement(ITfUIElement* element, BOOL* show, DWORD* id) override
+    {
+        *show = FALSE;
+        *id = 42;
+        return element->QueryInterface(IID_PPV_ARGS(&candidates));
+    }
+    HRESULT STDMETHODCALLTYPE UpdateUIElement(DWORD id) override
+    {
+        if (id != 42 || !candidates)
+        {
+            return E_INVALIDARG;
+        }
+        ++updates;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE EndUIElement(DWORD id) override
+    {
+        if (id != 42)
+        {
+            return E_INVALIDARG;
+        }
+        candidates.Reset();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetUIElement(DWORD, ITfUIElement**) override
+    {
+        return E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE EnumUIElements(IEnumTfUIElements**) override
+    {
+        return E_NOTIMPL;
+    }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** result) override {
+        if (drawInHost && id == __uuidof(ITfUIElementMgr))
+        {
+            *result = static_cast<ITfUIElementMgr*>(this);
+            AddRef();
+            return S_OK;
+        }
         if (id == __uuidof(ITfKeystrokeMgr)) {
             *result = static_cast<ITfKeystrokeMgr*>(this);
             AddRef();
@@ -406,6 +449,8 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     ComPtr<ITfTextInputProcessorEx> tip;
     check(factory->CreateInstance(nullptr, IID_PPV_ARGS(&tip)), "CreateInstance");
     TestThread testThread(thread);
+    testThread.drawInHost = (flags & TF_TMAE_UIELEMENTENABLEDONLY) != 0;
+    require(tip->ActivateEx(&testThread, client, TF_TMAE_SECUREMODE) == E_NOTIMPL, "secure mode stays disabled");
     check(tip->ActivateEx(&testThread, client, flags), "activate TIP");
     struct Activation {
         ITfTextInputProcessorEx* tip;
@@ -414,6 +459,80 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     const auto& keys = testThread.keys;
     require(keys != nullptr, "TIP advised a key event sink");
     check(keys->OnSetFocus(TRUE), "give keyboard sink focus");
+    if (testThread.drawInHost)
+    {
+        BOOL eaten = FALSE;
+        check(keys->OnKeyDown(context.Get(), 'A', 0, &eaten), "compose in UI-less mode");
+        auto& list = testThread.candidates;
+        require(eaten && list && testThread.updates, "host gets candidate UI updates");
+        BOOL shown = TRUE;
+        check(list->IsShown(&shown), "query UI-less visibility");
+        require(!shown && !popupWithText(L"中  半") && !popupWithText(L"1. "), "host owns candidate rendering");
+        UINT count{}, index{}, pages{};
+        check(list->GetCount(&count), "count candidates");
+        check(list->GetSelection(&index), "read selection");
+        check(list->GetPageIndex(nullptr, 0, &pages), "count pages");
+        require(count > 1 && pages > 0 && !index, "first candidate initially selected");
+        UINT hostPages[]{0, 1};
+        check(list->SetPageIndex(hostPages, 2), "host chooses page boundaries");
+        BSTR first{};
+        check(list->GetString(0, &first), "read first candidate");
+        std::wstring expected(first);
+        SysFreeString(first);
+        check(keys->OnKeyDown(context.Get(), VK_DOWN, 0, &eaten), "move highlight");
+        check(list->GetSelection(&index), "read moved selection");
+        UINT page{};
+        check(list->GetCurrentPage(&page), "read host page");
+        require(page == 1, "host pagination survives a selection change");
+        require(index == 1 && testThread.updates >= 2, "host tracks the keyboard selection");
+        check(keys->OnKeyDown(context.Get(), VK_UP, 0, &eaten), "restore highlight");
+        check(keys->OnKeyDown(context.Get(), VK_SPACE, 0, &eaten), "commit host selection");
+        require(store.text == expected && !list, "commit ends UI and matches host text");
+        check(document->Pop(TF_POPF_ALL), "Pop");
+        return;
+    }
+    ComPtr<ITfDisplayAttributeProvider> provider;
+    check(tip.As(&provider), "query display attribute provider");
+    ComPtr<IEnumTfDisplayAttributeInfo> attributes;
+    check(provider->EnumDisplayAttributeInfo(&attributes), "enumerate preedit style");
+    ComPtr<ITfDisplayAttributeInfo> info;
+    check(attributes->Next(1, &info, nullptr), "read preedit style");
+    TF_DISPLAYATTRIBUTE style{};
+    check(info->GetAttributeInfo(&style), "read underline");
+    require(style.bAttr == TF_ATTR_INPUT && style.lsStyle == TF_LS_DOT, "mark unconverted input");
+    ComPtr<ITfLangBarItemMgr> bar;
+    check(thread->QueryInterface(IID_PPV_ARGS(&bar)), "query language bar");
+    ComPtr<ITfLangBarItem> item;
+    check(bar->GetItem(GUID_LBI_INPUTMODE, &item), "find input indicator");
+    require(item != nullptr, "input indicator is installed");
+    ComPtr<ITfLangBarItemButton> mode;
+    check(item.As(&mode), "query mode button");
+    HICON icon{};
+    check(mode->GetIcon(&icon), "render mode icon");
+    DestroyIcon(icon);
+    ComPtr<ITfCompartmentMgr> compartments;
+    check(thread->QueryInterface(IID_PPV_ARGS(&compartments)), "open thread compartments");
+    ComPtr<ITfCompartment> open, conversion;
+    check(compartments->GetCompartment(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE, &open), "open state");
+    check(compartments->GetCompartment(GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, &conversion),
+          "conversion state");
+    check(mode->OnClick(TF_LBI_CLK_LEFT, {}, nullptr), "toggle English from input indicator");
+    VARIANT value{};
+    check(open->GetValue(&value), "read English mode");
+    require(value.vt == VT_I4 && value.lVal == 0 && popupWithText(L"英  半"), "tray updates status and open state");
+    value.lVal =
+        TF_CONVERSIONMODE_NATIVE | TF_CONVERSIONMODE_FULLSHAPE | TF_CONVERSIONMODE_SYMBOL | TF_CONVERSIONMODE_ROMAN;
+    check(conversion->SetValue(client, &value), "request full-width Chinese from host");
+    require(popupWithText(L"中  全"), "host conversion state reaches the skin");
+    value.lVal &= ~TF_CONVERSIONMODE_FULLSHAPE;
+    check(conversion->SetValue(client, &value), "restore half-width");
+    value.lVal = 0;
+    check(open->SetValue(client, &value), "host closes Chinese input");
+    check(conversion->GetValue(&value), "read synchronized conversion state");
+    require(!(value.lVal & TF_CONVERSIONMODE_NATIVE) && (value.lVal & TF_CONVERSIONMODE_ROMAN),
+            "closing clears native mode and preserves unrelated conversion bits");
+    value.lVal = 1;
+    check(open->SetValue(client, &value), "host restores Chinese input");
     HWND status = popupWithText(L"中  半  。，  皮");
     require(status && GetWindow(status, GW_OWNER) == host, "status shows four initial modes");
     ComPtr<ITfThreadFocusSink> threadFocus;
@@ -720,6 +839,8 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 // Exercise both schemes in COM-less hosts as well as normal desktop hosts.
                 exercise(profile, getFactory, thread.Get(), client, argc == 3 ? TF_TMAE_COMLESS : 0);
+                exercise(profile, getFactory, thread.Get(), client,
+                         TF_TMAE_UIELEMENTENABLEDONLY | TF_TMF_IMMERSIVEMODE);
             }
         }
         check(thread->Deactivate(), "deactivate TSF thread");

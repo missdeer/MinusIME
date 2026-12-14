@@ -1,6 +1,7 @@
 #include "server.h"
 #include "settings.h"
 #include "skin.h"
+#include "tsf_ui.h"
 
 #include <initguid.h>
 #include <inputscope.h>
@@ -326,6 +327,8 @@ bool disabled(ITfContext* context)
 }
 
 class Service final : public ITfTextInputProcessorEx,
+                      public ITfCompartmentEventSink,
+                      public ITfDisplayAttributeProvider,
                       public ITfKeyEventSink,
                       public ITfThreadMgrEventSink,
                       public ITfThreadFocusSink,
@@ -346,6 +349,14 @@ class Service final : public ITfTextInputProcessorEx,
         if (iid == IID_IUnknown || iid == __uuidof(ITfTextInputProcessor) || iid == __uuidof(ITfTextInputProcessorEx))
         {
             *result = static_cast<ITfTextInputProcessorEx*>(this);
+        }
+        else if (iid == __uuidof(ITfCompartmentEventSink))
+        {
+            *result = static_cast<ITfCompartmentEventSink*>(this);
+        }
+        else if (iid == __uuidof(ITfDisplayAttributeProvider))
+        {
+            *result = static_cast<ITfDisplayAttributeProvider*>(this);
         }
         else if (iid == __uuidof(ITfKeyEventSink))
         {
@@ -396,14 +407,25 @@ class Service final : public ITfTextInputProcessorEx,
         {
             return E_INVALIDARG;
         }
-        if (flags & (TF_TMAE_SECUREMODE | TF_TMAE_UIELEMENTENABLEDONLY))
+        ComPtr<ITfThreadMgrEx> extended;
+        DWORD activeFlags{};
+        if (SUCCEEDED(manager->QueryInterface(IID_PPV_ARGS(&extended))) &&
+            SUCCEEDED(extended->GetActiveFlags(&activeFlags)))
+        {
+            flags |= activeFlags;
+        }
+        if (flags & TF_TMAE_SECUREMODE)
         {
             return E_NOTIMPL;
         }
+        uiOnly_ = (flags & TF_TMAE_UIELEMENTENABLEDONLY) != 0;
+        immersive_ = (flags & TF_TMF_IMMERSIVEMODE) != 0;
         try
         {
             dataDirectory_ = modulePath().parent_path() / L"data";
-            const auto local = userDirectory();
+            mergedDictionary_.clear();
+            skinDirectory_.clear();
+            const auto local = immersive_ ? std::filesystem::path{} : userDirectory();
             if (!local.empty())
             {
                 mergedDictionary_ = local / L"dictionaries" / baseNames[static_cast<size_t>(profile_.scheme)][0];
@@ -419,13 +441,45 @@ class Service final : public ITfTextInputProcessorEx,
                 learning = local / L"assoc" / (profile_.scheme == Scheme::Pinyin ? L"pinyin.sqlite3" : L"wubi.sqlite3");
                 skinDirectory_ = local / L"skins";
             }
-            retryLearning();
+            if (!immersive_)
+            {
+                retryLearning();
+            }
             settings_ = loadSettings(profile_.scheme);
             learning_.emplace_back(dataDirectory_ / L"association.txt", std::move(learning), settings_.dictionarySize);
             applySettings();
             skin_.load(skinDirectory_);
             manager_ = manager;
+            manager_.As(&ui_);
+            if (SUCCEEDED(manager_.As(&languageBar_)))
+            {
+                modeButton_ = Make<ModeButton>(profile_);
+                if (modeButton_)
+                {
+                    modeButton_->update(chinese_);
+                    modeButton_->toggle = [this]
+                    {
+                        statusClick(this, StatusButton::Language, nullptr);
+                    };
+                    if (FAILED(languageBar_->AddItem(modeButton_.Get())))
+                    {
+                        modeButton_.Reset();
+                    }
+                }
+            }
             client_ = client;
+            ComPtr<ITfCompartmentMgr> compartments;
+            if (SUCCEEDED(manager_.As(&compartments)))
+            {
+                open_.connect(compartments.Get(), GUID_COMPARTMENT_KEYBOARD_OPENCLOSE, this);
+                conversion_.connect(compartments.Get(), GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, this);
+            }
+            ComPtr<ITfCategoryMgr> categories;
+            if (SUCCEEDED(
+                    CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&categories))))
+            {
+                categories->RegisterGUID(preeditAttribute, &attributeAtom_);
+            }
             BOOL focused = FALSE;
             if (SUCCEEDED(manager_->IsThreadFocus(&focused)))
             {
@@ -468,8 +522,20 @@ class Service final : public ITfTextInputProcessorEx,
     {
         const HRESULT cancelled = boundary();
         foreground_ = false;
+        if (modeButton_)
+        {
+            modeButton_->toggle = {};
+            languageBar_->RemoveItem(modeButton_.Get());
+            modeButton_.Reset();
+        }
+        languageBar_.Reset();
+        open_.disconnect();
+        conversion_.disconnect();
+        attributeAtom_ = TF_INVALID_GUIDATOM;
         threadFocused_ = false;
-        skin_.hideStatus();
+        hideStatus();
+        hideCandidates();
+        ui_.Reset();
         if (keysAdvised_)
         {
             keys_->UnadviseKeyEventSink(client_);
@@ -506,6 +572,57 @@ class Service final : public ITfTextInputProcessorEx,
         dictionary_.reset();
         eatenKeys_.fill(false);
         return result;
+    }
+
+    HRESULT STDMETHODCALLTYPE OnChange(REFGUID id) override
+    {
+        if (!foreground_ || publishing_)
+        {
+            return S_OK;
+        }
+        const bool previous = chinese_;
+        if (id == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)
+        {
+            chinese_ = open_.read(chinese_) != 0;
+        }
+        else if (id == GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION)
+        {
+            const LONG mode = conversion_.read(modeBits());
+            chinese_ = (mode & TF_CONVERSIONMODE_NATIVE) != 0;
+            fullWidth_ = (mode & TF_CONVERSIONMODE_FULLSHAPE) != 0;
+            chinesePunctuation_ = (mode & TF_CONVERSIONMODE_SYMBOL) != 0;
+        }
+        if (chinese_ != previous)
+        {
+            boundary();
+        }
+        updateStatus();
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo** result) override
+    {
+        if (!result)
+        {
+            return E_POINTER;
+        }
+        *result = Microsoft::WRL::Make<AttributeEnum>().Detach();
+        return *result ? S_OK : E_OUTOFMEMORY;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetDisplayAttributeInfo(REFGUID id, ITfDisplayAttributeInfo** result) override
+    {
+        if (!result)
+        {
+            return E_POINTER;
+        }
+        *result = nullptr;
+        if (id != preeditAttribute)
+        {
+            return E_INVALIDARG;
+        }
+        *result = Microsoft::WRL::Make<PreeditInfo>().Detach();
+        return *result ? S_OK : E_OUTOFMEMORY;
     }
 
     HRESULT STDMETHODCALLTYPE OnSetFocus(BOOL foreground) override
@@ -619,7 +736,7 @@ class Service final : public ITfTextInputProcessorEx,
         if (disabled(context))
         {
             boundary();
-            skin_.hideStatus();
+            hideStatus();
             return S_OK;
         }
         const bool active = !code_.empty();
@@ -980,7 +1097,7 @@ class Service final : public ITfTextInputProcessorEx,
         pendingModifier_ = 0;
         auxReady_ = false;
         singleOnly_ = false;
-        skin_.hideCandidates();
+        hideCandidates();
     }
 
     struct PendingCancellation
@@ -1059,7 +1176,7 @@ class Service final : public ITfTextInputProcessorEx,
             catch (...)
             {
                 cancelEraseText_ = clearText;
-                skin_.hideCandidates();
+                hideCandidates();
                 return E_OUTOFMEMORY;
             }
             clearComposition();
@@ -1115,6 +1232,14 @@ class Service final : public ITfTextInputProcessorEx,
         {
             return E_UNEXPECTED;
         }
+        ComPtr<ITfProperty> property;
+        if (attributeAtom_ != TF_INVALID_GUIDATOM && SUCCEEDED(context->GetProperty(GUID_PROP_ATTRIBUTE, &property)))
+        {
+            VARIANT value{};
+            value.vt = VT_I4;
+            value.lVal = static_cast<LONG>(attributeAtom_);
+            property->SetValue(cookie, range.Get(), &value);
+        }
         setCaret(context, range.Get(), cookie, preeditCaret_);
         return S_OK;
     }
@@ -1153,6 +1278,11 @@ class Service final : public ITfTextInputProcessorEx,
         {
             return hr;
         }
+        ComPtr<ITfProperty> property;
+        if (attributeAtom_ != TF_INVALID_GUIDATOM && SUCCEEDED(context->GetProperty(GUID_PROP_ATTRIBUTE, &property)))
+        {
+            property->Clear(cookie, range.Get());
+        }
         if (updateCaret)
         {
             setCaret(context.Get(), range.Get(), cookie, lastCaret_);
@@ -1188,9 +1318,14 @@ class Service final : public ITfTextInputProcessorEx,
 
     std::array<const Candidate*, pageSize + 3> pageRows() const
     {
+        return pageRows(page_);
+    }
+
+    std::array<const Candidate*, pageSize + 3> pageRows(size_t page) const
+    {
         std::array<const Candidate*, pageSize + 3> rows{};
-        const auto capacity = page_ == 0 ? candidatesPerPage() : subsequentCapacity();
-        const size_t first = page_ == 0 ? 0 : candidatesPerPage() + (page_ - 1) * capacity;
+        const auto capacity = page == 0 ? candidatesPerPage() : subsequentCapacity();
+        const size_t first = page == 0 ? 0 : candidatesPerPage() + (page - 1) * capacity;
         for (size_t i = first; i < std::min(first + capacity, normal_.size()); ++i)
         {
             if (!normal_[i].text.empty())
@@ -1198,7 +1333,7 @@ class Service final : public ITfTextInputProcessorEx,
                 rows[i - first] = &normal_[i];
             }
         }
-        if (page_ == 0 && !settings_.noDigitSelection)
+        if (page == 0 && !settings_.noDigitSelection)
         {
             size_t index = capacity;
             const size_t end = std::min(rows.size(), capacity + 3);
@@ -1551,6 +1686,10 @@ class Service final : public ITfTextInputProcessorEx,
         code_ = std::move(code);
         normal_ = std::move(candidates);
         predicted_ = std::move(predictions);
+        if (candidateElement_)
+        {
+            candidateElement_->sourcePages.clear();
+        }
         page_ = selected_ = 0;
         if (normal_.empty() && !predicted_.empty())
         {
@@ -1578,7 +1717,7 @@ class Service final : public ITfTextInputProcessorEx,
                 finish(cookie, L"", false);
             }
             resetHistory();
-            skin_.hideStatus();
+            hideStatus();
             return S_FALSE;
         }
         if (composition_ && preeditCaret_ && !sameCaret(caret.Get(), preeditCaret_.Get(), cookie))
@@ -1849,11 +1988,29 @@ class Service final : public ITfTextInputProcessorEx,
         return character ? hr : S_FALSE;
     }
 
+    LONG modeBits() const
+    {
+        return (chinese_ ? TF_CONVERSIONMODE_NATIVE : 0) | (fullWidth_ ? TF_CONVERSIONMODE_FULLSHAPE : 0) |
+               (chinesePunctuation_ ? TF_CONVERSIONMODE_SYMBOL : 0);
+    }
+
     void updateStatus(ITfDocumentMgr* document = nullptr) noexcept
     {
+        if (foreground_ && !publishing_)
+        {
+            publishing_ = true;
+            constexpr LONG mask = TF_CONVERSIONMODE_NATIVE | TF_CONVERSIONMODE_FULLSHAPE | TF_CONVERSIONMODE_SYMBOL;
+            conversion_.write(client_, (conversion_.read(0) & ~mask) | modeBits());
+            open_.write(client_, chinese_);
+            if (modeButton_)
+            {
+                modeButton_->update(chinese_);
+            }
+            publishing_ = false;
+        }
         try
         {
-            if (foreground_ && threadFocused_ && manager_)
+            if (foreground_ && threadFocused_ && manager_ && !immersive_ && !uiOnly_)
             {
                 ComPtr<ITfDocumentMgr> focused;
                 if (!document && SUCCEEDED(manager_->GetFocus(&focused)))
@@ -1875,6 +2032,36 @@ class Service final : public ITfTextInputProcessorEx,
                     }
                     if (owner)
                     {
+                        if (ui_ && !statusElement_)
+                        {
+                            statusElement_ = Make<StatusElement>(profile_.id, profile_.chinese);
+                            if (!statusElement_)
+                            {
+                                return;
+                            }
+                            statusElement_->visibility = [this](bool show)
+                            {
+                                if (show)
+                                {
+                                    updateStatus();
+                                }
+                                else
+                                {
+                                    skin_.hideStatus();
+                                }
+                            };
+                            auto element = statusElement_;
+                            auto manager = ui_;
+                            element->update(manager.Get(), false);
+                            if (statusElement_.Get() != element.Get() || !element->allowed)
+                            {
+                                return;
+                            }
+                        }
+                        else if (statusElement_ && !statusElement_->allowed)
+                        {
+                            return;
+                        }
                         skin_.load(skinDirectory_);
                         skin_.showStatus(owner, profile_.chinese, chinese_, fullWidth_, chinesePunctuation_,
                                          horizontal_, statusClick, this,
@@ -1887,7 +2074,26 @@ class Service final : public ITfTextInputProcessorEx,
         catch (...)
         {
         }
+        hideStatus();
+    }
+
+    void hideStatus()
+    {
         skin_.hideStatus();
+        if (auto element = std::move(statusElement_))
+        {
+            element->end(ui_.Get());
+        }
+    }
+
+    void hideCandidates()
+    {
+        skin_.hideCandidates();
+        if (auto element = std::move(candidateElement_))
+        {
+            element->end(ui_.Get());
+            element->document.Reset();
+        }
     }
 
     static BaseDictionaryMenu dictionaryMenu(void* context) noexcept
@@ -2014,6 +2220,68 @@ class Service final : public ITfTextInputProcessorEx,
         }
     }
 
+    bool publishCandidates(ITfContext* context)
+    {
+        if (!ui_)
+        {
+            return !uiOnly_;
+        }
+        if (!candidateElement_)
+        {
+            candidateElement_ = Make<CandidateElement>();
+            if (!candidateElement_)
+            {
+                return false;
+            }
+            context->GetDocumentMgr(&candidateElement_->document);
+            candidateElement_->visibility = [this](bool visible)
+            {
+                if (!visible)
+                {
+                    skin_.hideCandidates();
+                }
+                else if (context_)
+                {
+                    auto current = context_;
+                    edit(client_, current.Get(), TF_ES_SYNC,
+                         [&](TfEditCookie cookie)
+                         {
+                             drawCandidates(current.Get(), cookie);
+                             return S_OK;
+                         });
+                }
+            };
+        }
+        auto element = candidateElement_;
+        // Keep host pagination across selection changes, including predictions on the first page.
+        if (element->sourcePages.empty())
+        {
+            element->items.clear();
+            for (size_t page = 0; page < pageCount(); ++page)
+            {
+                element->sourcePages.push_back(static_cast<UINT>(element->items.size()));
+                for (const auto* row : pageRows(page))
+                {
+                    if (row)
+                    {
+                        element->items.push_back(row->text);
+                    }
+                }
+            }
+            element->pages = element->sourcePages;
+        }
+        const auto rows = pageRows();
+        element->selection =
+            element->sourcePages.at(page_) + static_cast<UINT>(std::count_if(rows.begin(), rows.begin() + selected_,
+                                                                             [](const auto* row)
+                                                                             {
+                                                                                 return row != nullptr;
+                                                                             }));
+        auto manager = ui_;
+        element->update(manager.Get(), uiOnly_);
+        return element->allowed && candidateElement_.Get() == element.Get();
+    }
+
     void show(ITfContext* context, TfEditCookie cookie) noexcept
     try
     {
@@ -2024,9 +2292,26 @@ class Service final : public ITfTextInputProcessorEx,
                                     return !candidate;
                                 }))
         {
-            skin_.hideCandidates();
+            hideCandidates();
             return;
         }
+        if (publishCandidates(context))
+        {
+            drawCandidates(context, cookie);
+        }
+        else
+        {
+            skin_.hideCandidates();
+        }
+    }
+    catch (...)
+    {
+        hideCandidates();
+    }
+
+    void drawCandidates(ITfContext* context, TfEditCookie cookie)
+    {
+        const auto rows = pageRows();
         if (!preeditCaret_)
         {
             return;
@@ -2087,11 +2372,8 @@ class Service final : public ITfTextInputProcessorEx,
                              : std::format(L"{} {}. {}", marker, i + 1, candidate->text);
             lines.push_back({std::move(label), role});
         }
-        skin_.showCandidates(owner, caret, lines, horizontal_, settings_.followCaret, settings_.topmost);
-    }
-    catch (...)
-    {
-        skin_.hideCandidates();
+        skin_.showCandidates(owner, caret, lines, horizontal_, immersive_ || settings_.followCaret,
+                             !immersive_ && settings_.topmost);
     }
 
     ModuleReference moduleReference_;
@@ -2100,6 +2382,17 @@ class Service final : public ITfTextInputProcessorEx,
     ComPtr<ITfThreadMgr> manager_;
     ComPtr<ITfSource> source_;
     ComPtr<ITfKeystrokeMgr> keys_;
+    ComPtr<ITfUIElementMgr> ui_;
+    ComPtr<ITfLangBarItemMgr> languageBar_;
+    ComPtr<ModeButton> modeButton_;
+    ComPtr<CandidateElement> candidateElement_;
+    ComPtr<StatusElement> statusElement_;
+    bool uiOnly_{};
+    bool immersive_{};
+    ModeCompartment open_;
+    ModeCompartment conversion_;
+    bool publishing_{};
+    TfGuidAtom attributeAtom_{TF_INVALID_GUIDATOM};
     ComPtr<ITfComposition> composition_;
     ComPtr<ITfContext> context_;
     std::list<std::shared_ptr<PendingCancellation>> pendingCancellations_;
