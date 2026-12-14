@@ -443,6 +443,10 @@ INT_PTR CALLBACK wubiEvents(HWND dialog, UINT message, WPARAM key, LPARAM data)
 InputSettings loadSettings(Scheme scheme)
 {
     InputSettings settings;
+    if (scheme == Scheme::Wubi)
+    {
+        settings.switchKey = 0;
+    }
     if (scheme == Scheme::Pinyin && loadPinyin(settings))
     {
         return settings;

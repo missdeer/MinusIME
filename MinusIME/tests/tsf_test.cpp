@@ -735,6 +735,30 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     key('A');
     require(popupWithText(L"7. 回家") && popupWithText(L"8. 学习"), "recall successors of a committed phrase");
     key(VK_ESCAPE);
+    const auto tapShift = [&](WPARAM side)
+    {
+        key(side);
+        check(keys->OnKeyUp(context.Get(), side, 0, &eaten), "release Shift");
+        require(eaten, "Shift release is consumed");
+    };
+    if (wubi)
+    {
+        tapShift(VK_LSHIFT);
+        require(popupWithText(L"英  半  .,  皮") == status, "Wubi defaults to Shift for English");
+        tapShift(VK_RSHIFT);
+        require(popupWithText(L"中  半  .,  皮") == status, "right Shift restores Chinese");
+        for (const auto side : {VK_LSHIFT, VK_RSHIFT})
+        {
+            const auto start = store.text.size();
+            key('A');
+            wchar_t rows[1024]{};
+            require(GetWindowTextW(popupWithText(L"3. "), rows, ARRAYSIZE(rows)), "read Wubi candidates");
+            tapShift(side);
+            const auto label = (side == VK_LSHIFT ? L"2. " : L"3. ") + store.text.substr(start);
+            require(std::wstring_view(rows).contains(label + L"\r\n") && popupWithText(L"中  半  .,  皮") == status,
+                    "Wubi Shift selects the second or third candidate without switching language");
+        }
+    }
     changeSettings(host, wubi, true, wubi);
     restoreFocus();
     const auto beforeNumbers = store.text;
@@ -753,10 +777,10 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     }
     else
     {
-        check(keys->OnTestKeyDown(context.Get(), VK_LSHIFT, 0, &eaten), "disabled Shift selection");
-        require(!eaten, "Shift is available to the host when Shift selection is disabled");
-        key(VK_RETURN);
-        require(store.text == beforeNumbers + L"123", "Enter commits Arabic digits");
+        tapShift(VK_LSHIFT);
+        require(store.text == beforeNumbers + L"123" && popupWithText(L"英  半  .,  皮") == status,
+                "disabling Wubi Shift selection keeps language switching and commits the raw code");
+        tapShift(VK_RSHIFT);
     }
     key('A');
     require(popupWithText(wubi ? L"1/" : L"5. ") && !popupWithText(L"6. "), "configured candidate page size");
