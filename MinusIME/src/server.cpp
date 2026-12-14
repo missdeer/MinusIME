@@ -181,6 +181,8 @@ struct RegistryValue
 
 struct Registration
 {
+    static constexpr std::array requiredCategories{&GUID_TFCAT_TIP_KEYBOARD, &GUID_TFCAT_TIPCAP_COMLESS};
+
     ComPtr<ITfInputProcessorProfileMgr> manager;
     ComPtr<ITfCategoryMgr> categories;
 
@@ -199,7 +201,7 @@ struct Registration
     {
         std::array<RegistryValue, 3> values;
         bool newProfile{};
-        bool newCategory{};
+        std::array<bool, requiredCategories.size()> newCategories{};
     };
 
     HRESULT add(const Profile& profile, const std::wstring& dll, Install& changes)
@@ -230,15 +232,22 @@ struct Registration
         {
             return hr;
         }
+        std::array<bool, requiredCategories.size()> registeredCategories{};
         GUID category{};
-        while ((hr = items->Next(1, &category, nullptr)) == S_OK && category != GUID_TFCAT_TIP_KEYBOARD)
+        while ((hr = items->Next(1, &category, nullptr)) == S_OK)
         {
+            for (size_t i = 0; i < requiredCategories.size(); ++i)
+            {
+                if (category == *requiredCategories[i])
+                {
+                    registeredCategories[i] = true;
+                }
+            }
         }
         if (FAILED(hr))
         {
             return hr;
         }
-        const bool hasCategory = hr == S_OK;
         const auto key = classKey(profile);
         const auto server = key + L"\\InprocServer32";
         hr = changes.values[0].write(key, nullptr, profile.english);
@@ -260,19 +269,25 @@ struct Registration
                                           static_cast<ULONG>(dll.size()), static_cast<ULONG>(profile.scheme), nullptr,
                                           0, enabled, 0);
         }
-        if (SUCCEEDED(hr) && !hasCategory)
+        for (size_t i = 0; SUCCEEDED(hr) && i < requiredCategories.size(); ++i)
         {
-            changes.newCategory = true;
-            hr = categories->RegisterCategory(profile.clsid, GUID_TFCAT_TIP_KEYBOARD, profile.clsid);
+            if (!registeredCategories[i])
+            {
+                hr = categories->RegisterCategory(profile.clsid, *requiredCategories[i], profile.clsid);
+                changes.newCategories[i] = SUCCEEDED(hr);
+            }
         }
         return hr;
     }
 
     void rollback(const Profile& profile, Install& changes) noexcept
     {
-        if (changes.newCategory)
+        for (size_t i = 0; i < requiredCategories.size(); ++i)
         {
-            categories->UnregisterCategory(profile.clsid, GUID_TFCAT_TIP_KEYBOARD, profile.clsid);
+            if (changes.newCategories[i])
+            {
+                categories->UnregisterCategory(profile.clsid, *requiredCategories[i], profile.clsid);
+            }
         }
         if (changes.newProfile)
         {
@@ -291,10 +306,13 @@ struct Registration
         {
             hr = S_OK;
         }
-        const HRESULT category = categories->UnregisterCategory(profile.clsid, GUID_TFCAT_TIP_KEYBOARD, profile.clsid);
-        if (SUCCEEDED(hr) && category != E_INVALIDARG)
+        for (const GUID* category : requiredCategories)
         {
-            hr = category;
+            const HRESULT removed = categories->UnregisterCategory(profile.clsid, *category, profile.clsid);
+            if (SUCCEEDED(hr) && removed != E_INVALIDARG)
+            {
+                hr = removed;
+            }
         }
         const auto status = RegDeleteTreeW(HKEY_LOCAL_MACHINE, classKey(profile).c_str());
         if (SUCCEEDED(hr) && status != ERROR_FILE_NOT_FOUND && status != ERROR_PATH_NOT_FOUND)

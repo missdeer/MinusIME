@@ -380,7 +380,7 @@ void changeSettings(HWND host, bool wubi, bool apply, bool disableDigits = false
             "settings opens with the defaults and constrains candidate count when digits are disabled");
 }
 
-void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* thread, TfClientId client)
+void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* thread, TfClientId client, DWORD flags)
 {
     const HWND host = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
     require(host != nullptr, "create text store window");
@@ -406,7 +406,7 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     ComPtr<ITfTextInputProcessorEx> tip;
     check(factory->CreateInstance(nullptr, IID_PPV_ARGS(&tip)), "CreateInstance");
     TestThread testThread(thread);
-    check(tip->ActivateEx(&testThread, client, 0), "activate TIP");
+    check(tip->ActivateEx(&testThread, client, flags), "activate TIP");
     struct Activation {
         ITfTextInputProcessorEx* tip;
         ~Activation() { tip->Deactivate(); }
@@ -718,7 +718,8 @@ int wmain(int argc, wchar_t** argv) {
                             "extract the profile icon by its TSF index");
                     DestroyIcon(icon);
                 }
-                exercise(profile, getFactory, thread.Get(), client);
+                // Exercise both schemes in COM-less hosts as well as normal desktop hosts.
+                exercise(profile, getFactory, thread.Get(), client, argc == 3 ? TF_TMAE_COMLESS : 0);
             }
         }
         check(thread->Deactivate(), "deactivate TSF thread");
