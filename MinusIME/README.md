@@ -64,6 +64,8 @@ cmake --build build-msvc-x64 --target installers
 | 删除最后一码或取消组合 | Backspace 或 Esc |
 | 原样上屏编码 | Enter |
 | 直接输入大写字母 | Shift 或 Caps Lock |
+| 切换中英文标点 | Ctrl+. |
+| 切换全角和半角字符 | Shift+Space |
 
 五笔输入满四码后继续输入字母时，先确认当前首个完整码候选，再开始下一组。
 

@@ -615,6 +615,21 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         check(keys->OnKeyDown(context.Get(), vk, 0, &eaten), "OnKeyDown");
         require(eaten, "TIP should consume the key");
     };
+    const auto shortcut = [&](int modifier, WPARAM vk)
+    {
+        BYTE state[256]{};
+        state[modifier] = 0x80;
+        require(SetKeyboardState(state), "hold shortcut modifier");
+        check(keys->OnKeyDown(context.Get(), modifier, 0, &eaten), "press shortcut modifier");
+        key(vk);
+        check(keys->OnKeyDown(context.Get(), vk, 1L << 30, &eaten), "repeat shortcut");
+        require(eaten, "shortcut repeat is consumed");
+        check(keys->OnKeyUp(context.Get(), vk, 0, &eaten), "release shortcut key");
+        require(eaten, "shortcut key release is consumed");
+        state[modifier] = 0;
+        require(SetKeyboardState(state), "reset shortcut modifier");
+        check(keys->OnKeyUp(context.Get(), modifier, 0, &eaten), "release shortcut modifier");
+    };
     if (profile.scheme == ime::Scheme::Pinyin) {
         key('W');
         require(store.text == L"w", "pinyin preedit");
@@ -635,6 +650,12 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     require(popupWithText(L"中  半  。，  皮") == status && popupWithText(L"7. 想") == candidates &&
                 !popupWithText(L"\r\n联想\r\n"),
             "vertical layout preserves the candidates and omits the heading");
+    shortcut(VK_SHIFT, VK_SPACE);
+    require(popupWithText(L"中  全  。，  皮") == status && store.text == L"我a" &&
+                popupWithText(L"7. 想") == candidates,
+            "Shift+Space toggles width once without selecting a candidate");
+    shortcut(VK_SHIFT, VK_SPACE);
+    require(popupWithText(L"中  半  。，  皮") == status, "Shift+Space restores half width");
     key(VK_ESCAPE);
     require(store.text == L"我", "cancel removes only the preedit");
     const char* overlap = profile.scheme == ime::Scheme::Pinyin ? "XIANG" : "SHN";
@@ -693,6 +714,11 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     click(ime::StatusButton::Punctuation);
     check(keys->OnTestKeyDown(context.Get(), LOBYTE(period), 0, &eaten), "English punctuation OnTestKeyDown");
     require(!eaten && popupWithText(L"英  半  .,  皮") == status, "English punctuation passes the period to the host");
+    shortcut(VK_CONTROL, VK_OEM_PERIOD);
+    require(popupWithText(L"英  半  。，  皮") == status && store.text == L"我。２ａ　",
+            "Ctrl+period toggles punctuation once without inserting text in English mode");
+    shortcut(VK_CONTROL, VK_OEM_PERIOD);
+    require(popupWithText(L"英  半  .,  皮") == status, "Ctrl+period restores English punctuation");
 
     const bool wubi = profile.scheme == ime::Scheme::Wubi;
     click(ime::StatusButton::Language);
@@ -751,6 +777,8 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     require(!store.text.ends_with(L"a") && !store.text.ends_with(L";"), "semicolon selects a composition candidate");
     if (!wubi)
     {
+        shortcut(VK_CONTROL, VK_OEM_PERIOD);
+        require(popupWithText(L"中  半  .,  皮") == status, "Ctrl+period suppresses the Ctrl language switch");
         key(VK_LCONTROL);
         check(keys->OnKeyUp(context.Get(), VK_LCONTROL, 0, &eaten), "release Ctrl");
         check(keys->OnTestKeyDown(context.Get(), 'A', 0, &eaten), "test English after Ctrl");

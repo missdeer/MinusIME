@@ -16,6 +16,7 @@
 #include <sstream>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <utility>
 
 using Microsoft::WRL::ComPtr;
@@ -740,10 +741,9 @@ class Service final : public ITfTextInputProcessorEx,
             return S_OK;
         }
         const bool active = !code_.empty();
-        const bool handleModifier = side && (selects(side) || switches(side)) && !(GetKeyState(VK_MENU) & 0x8000) &&
-                                    !(GetKeyState(VK_LWIN) & 0x8000) && !(GetKeyState(VK_RWIN) & 0x8000) &&
+        const bool handleModifier = side && (selects(side) || switches(side)) && !altOrWinDown() &&
                                     !(GetKeyState(isCtrl(side) ? VK_SHIFT : VK_CONTROL) & 0x8000);
-        *eaten = handleModifier || (key < eatenKeys_.size() && side && eatenKeys_[key]) ||
+        *eaten = modeShortcut(key) || handleModifier || (key < eatenKeys_.size() && side && eatenKeys_[key]) ||
                  (chinese_ &&
                   (letter(key) || (active && !modifier(key)) ||
                    (settings_.chineseNumbers && digitKey(key) && !shortcuts() && !(GetKeyState(VK_SHIFT) & 0x8000)))) ||
@@ -830,7 +830,15 @@ class Service final : public ITfTextInputProcessorEx,
         *eaten = FALSE;
         try
         {
-            if (const auto side = modifierSide(key, flags))
+            if (const auto button = modeShortcut(key))
+            {
+                if (!(flags & (1L << 30)))
+                {
+                    statusClick(this, *button, nullptr);
+                }
+                *eaten = TRUE;
+            }
+            else if (const auto side = modifierSide(key, flags))
             {
                 if (!(flags & (1L << 30)) && !(key < eatenKeys_.size() && eatenKeys_[key]))
                 {
@@ -967,10 +975,28 @@ class Service final : public ITfTextInputProcessorEx,
                key == VK_RWIN || key == VK_CAPITAL;
     }
 
+    static bool altOrWinDown()
+    {
+        return (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000);
+    }
+
     static bool shortcuts()
     {
-        return (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
-               (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000);
+        return (GetKeyState(VK_CONTROL) & 0x8000) || altOrWinDown();
+    }
+
+    static std::optional<StatusButton> modeShortcut(WPARAM key)
+    {
+        if (key == VK_SPACE && (GetKeyState(VK_SHIFT) & 0x8000) && !shortcuts())
+        {
+            return StatusButton::Width;
+        }
+        if (key == VK_OEM_PERIOD && (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
+            !altOrWinDown())
+        {
+            return StatusButton::Punctuation;
+        }
+        return std::nullopt;
     }
 
     static bool letter(WPARAM key)
