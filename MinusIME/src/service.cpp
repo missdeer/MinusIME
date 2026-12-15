@@ -584,12 +584,12 @@ class Service final : public ITfTextInputProcessorEx,
         const bool previous = chinese_;
         if (id == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)
         {
-            chinese_ = open_.read(chinese_) != 0;
+            setLanguage(open_.read(chinese_) != 0);
         }
         else if (id == GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION)
         {
             const LONG mode = conversion_.read(modeBits());
-            chinese_ = (mode & TF_CONVERSIONMODE_NATIVE) != 0;
+            setLanguage((mode & TF_CONVERSIONMODE_NATIVE) != 0);
             fullWidth_ = (mode & TF_CONVERSIONMODE_FULLSHAPE) != 0;
             chinesePunctuation_ = (mode & TF_CONVERSIONMODE_SYMBOL) != 0;
         }
@@ -805,7 +805,7 @@ class Service final : public ITfTextInputProcessorEx,
                                          return hr;
                                      }
                                  }
-                                 chinese_ = !chinese_;
+                                 setLanguage(!chinese_, !isCtrl(side));
                                  resetHistory();
                                  updateStatus();
                              }
@@ -888,6 +888,7 @@ class Service final : public ITfTextInputProcessorEx,
             chinese_ = !settings_.initialEnglish;
             fullWidth_ = settings_.fullWidth;
             chinesePunctuation_ = settings_.chinesePunctuation;
+            punctuationBeforeShift_.reset();
             horizontal_ = settings_.horizontal;
             auxiliary_.clear();
         }
@@ -957,6 +958,25 @@ class Service final : public ITfTextInputProcessorEx,
     bool switches(WPARAM key) const
     {
         return settings_.switchKey == (isCtrl(key) ? 1 : 0);
+    }
+
+    void setLanguage(bool chinese, bool viaShift = false)
+    {
+        if (chinese_ == chinese)
+        {
+            return;
+        }
+        if (punctuationBeforeShift_)
+        {
+            chinesePunctuation_ = *punctuationBeforeShift_;
+            punctuationBeforeShift_.reset();
+        }
+        else if (viaShift)
+        {
+            punctuationBeforeShift_ = chinesePunctuation_;
+            chinesePunctuation_ = chinese;
+        }
+        chinese_ = chinese;
     }
 
     static char digitKey(WPARAM key)
@@ -2152,7 +2172,7 @@ class Service final : public ITfTextInputProcessorEx,
             switch (button)
             {
             case StatusButton::Language:
-                service.chinese_ = !service.chinese_;
+                service.setLanguage(!service.chinese_);
                 service.boundary();
                 break;
             case StatusButton::Width:
@@ -2436,6 +2456,7 @@ class Service final : public ITfTextInputProcessorEx,
     bool chinese_{true};
     bool fullWidth_{};
     bool chinesePunctuation_{true};
+    std::optional<bool> punctuationBeforeShift_;
     bool doubleQuoteOpen_{};
     bool singleQuoteOpen_{};
     bool horizontal_{};

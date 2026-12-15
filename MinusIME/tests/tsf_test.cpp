@@ -747,6 +747,25 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         require(popupWithText(L"英  半  .,  皮") == status, "Wubi defaults to Shift for English");
         tapShift(VK_RSHIFT);
         require(popupWithText(L"中  半  .,  皮") == status, "right Shift restores Chinese");
+        click(ime::StatusButton::Punctuation);
+        tapShift(VK_RSHIFT);
+        check(keys->OnTestKeyDown(context.Get(), LOBYTE(period), 0, &eaten), "test period in temporary English");
+        check(conversion->GetValue(&value), "read temporary English mode");
+        require(!eaten && !(value.lVal & TF_CONVERSIONMODE_SYMBOL) && popupWithText(L"英  半  .,  皮") == status,
+                "Shift temporarily switches Chinese punctuation to English");
+        tapShift(VK_LSHIFT);
+        check(conversion->GetValue(&value), "read restored Chinese mode");
+        require((value.lVal & TF_CONVERSIONMODE_SYMBOL) && popupWithText(L"中  半  。，  皮") == status,
+                "Shift restores the original Chinese punctuation");
+        key(LOBYTE(period));
+        require(store.text.ends_with(L"。"), "restored Chinese punctuation commits an ideographic period");
+        click(ime::StatusButton::Punctuation);
+        click(ime::StatusButton::Language);
+        tapShift(VK_LSHIFT);
+        require(popupWithText(L"中  半  。，  皮") == status, "Shift from English uses Chinese punctuation");
+        tapShift(VK_RSHIFT);
+        require(popupWithText(L"英  半  .,  皮") == status, "Shift restores the original English punctuation");
+        click(ime::StatusButton::Language);
         for (const auto side : {VK_LSHIFT, VK_RSHIFT})
         {
             const auto start = store.text.size();
