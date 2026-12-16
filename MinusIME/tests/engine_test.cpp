@@ -69,7 +69,9 @@ void testExtractedDictionary(const std::filesystem::path& scratch)
                              "绿A\tlü A\t700\tword\n"
                              "驴A\tlü A\t200\tword\n"
                              "吕A\tlü A\t\tword\n"
-                             "绿1\tlü 1\t100\tword\n";
+                             "绿1\tlü 1\t100\tword\n"
+                             "策略\tce lüe\t300\n虐待\tnue dai\t400\n"
+                             "卤鹅\tlu e\t500\n女儿\tnv er\t600\n";
     require(Dictionary::compile(source, output, Scheme::Pinyin, Dictionary::SourceFormat::PriorityTsv),
             "compile an extracted TSV without a YAML header");
     const auto dictionary = Dictionary::load(output, Scheme::Pinyin);
@@ -78,6 +80,76 @@ void testExtractedDictionary(const std::filesystem::path& scratch)
     require(candidates.size() == 3 && candidates[0].text == L"驴A" && candidates[1].text == L"绿A" &&
                 candidates[2].text == L"吕A" && dictionary->decode("lv1").empty(),
             "normalize pinyin, prefer smaller priority scores, and skip digit codes");
+
+    ime::InputSettings exact;
+    exact.compose = exact.incomplete = false;
+    const auto lookup = [&](const char* code)
+    {
+        return dictionary->decode(code, exact.charset, exact);
+    };
+    const auto original = lookup("celve");
+    const auto alternate = lookup("celue");
+    require(original.size() == 1 && alternate.size() == 1 && alternate.front().text == L"策略" &&
+                alternate.front().score == original.front().score && contains(lookup("nvedai"), L"虐待"),
+            "accept both spellings with unchanged scores");
+    require(contains(lookup("lu'e"), L"卤鹅") && lookup("lve").empty() && contains(lookup("nv'er"), L"女儿") &&
+                lookup("nuer").empty(),
+            "keep separate syllables distinct");
+
+    const auto merged = scratch / L"spellings.v1.dict";
+    require(Dictionary::merge(output, merged, Scheme::Pinyin, {{"lue lve", L"略略"}}), "merge alternate spellings");
+    const auto imported = Dictionary::load(merged, Scheme::Pinyin);
+    for (const char* code : {"luelue", "luelve", "lvelue", "lvelve"})
+    {
+        require(imported && contains(imported->decode(code, exact.charset, exact), L"略略"), code);
+    }
+}
+
+void testBaiduPinyin(const std::filesystem::path& data)
+{
+    const auto dictionary = ime::Dictionary::load(data / L"baidu_pinyin.v1.dict", ime::Scheme::Pinyin);
+    require(dictionary != nullptr, "load Baidu Pinyin dictionary");
+    const auto first = [&](const char* code, std::wstring_view expected)
+    {
+        const auto candidates = dictionary->decode(code);
+        require(!candidates.empty() && candidates.front().text == expected, code);
+    };
+    first("wo", L"我");
+    first("shi", L"是");
+    first("hang", L"行");
+    first("xing", L"行");
+    first("nv", L"女");
+    first("nihao", L"你好");
+}
+
+void testWubiDictionaries(const std::filesystem::path& data)
+{
+    for (std::wstring_view file : {L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict"})
+    {
+        const auto dictionary = ime::Dictionary::load(data / file, ime::Scheme::Wubi);
+        require(dictionary != nullptr, "load vendor Wubi dictionary");
+        ime::InputSettings options;
+        options.incomplete = false;
+        const auto first = [&](const char* code, std::wstring_view expected)
+        {
+            const auto candidates = dictionary->decode(code, options.charset, options);
+            require(!candidates.empty() && candidates.front().text == expected, code);
+        };
+        first("a", L"工");
+        first("q", L"我");
+        first("aa", L"式");
+        first("wqiy", L"你");
+        first("wqvb", L"你好");
+        first("kkkk", L"口");
+        if (file == L"baidu_wubi.v1.dict")
+        {
+            first("ko", L"噗");
+        }
+        if (file == L"sogou_wubi86.v1.dict")
+        {
+            first("zex", L"(俄文字母小写)x");
+        }
+    }
 }
 
 void testDictionaryFormats(const std::filesystem::path& scratch, const std::filesystem::path& converter)
@@ -401,6 +473,8 @@ int wmain(int argc, wchar_t** argv) {
         const auto wubi = ime::Dictionary::load(data / L"wubi.v1.dict", ime::Scheme::Wubi);
         require(pinyin && wubi, "licensed dictionaries load");
         testPinyinOptions(*pinyin);
+        testBaiduPinyin(data);
+        testWubiDictionaries(data);
         require(contains(pinyin->decode("nihao"), L"你好"), "pinyin word");
         require(contains(pinyin->decode("jintian"), L"今天"), "pinyin context");
         for (const char* code : {"pinyins", "pinyinsh"}) {

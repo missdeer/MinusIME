@@ -197,10 +197,17 @@ std::wstring columnText(sqlite3_stmt* statement, int index)
     return data && length <= 16 ? std::wstring(data, length) : std::wstring{};
 }
 
-std::pair<std::string, uint64_t> encodePinyin(std::string_view code)
+struct PinyinCode
 {
-    uint64_t requiredLetters = 0;
     std::string joined;
+    uint64_t requiredLetters{};
+    uint64_t alternateVowels{};
+};
+
+PinyinCode encodePinyin(std::string_view code)
+{
+    PinyinCode result;
+    auto& [joined, requiredLetters, alternateVowels] = result;
     for (const auto syllable : code | std::views::split(' '))
     {
         const std::string_view part(syllable);
@@ -210,17 +217,48 @@ std::pair<std::string, uint64_t> encodePinyin(std::string_view code)
         }
         if (joined.size() + part.size() > 64)
         {
-            joined.clear();
-            break;
+            return {};
         }
         requiredLetters |= uint64_t{1} << joined.size();
         if (part.starts_with("zh") || part.starts_with("ch") || part.starts_with("sh"))
         {
             requiredLetters |= uint64_t{1} << (joined.size() + 1);
         }
+        if (part == "lue" || part == "lve" || part == "nue" || part == "nve")
+        {
+            alternateVowels |= uint64_t{1} << (joined.size() + 1);
+        }
         joined.append(part);
     }
-    return {std::move(joined), requiredLetters};
+    return result;
+}
+
+// Bound the extra entries across the entire input, since each interchangeable vowel doubles the spellings.
+constexpr size_t maxAlternateSpellings = 1'000'000;
+
+bool appendPinyin(std::vector<SourceEntry>& entries, PinyinCode code, std::wstring word, double score,
+                  size_t& remaining)
+{
+    const auto extra = (size_t{1} << std::popcount(code.alternateVowels)) - 1;
+    if (extra > remaining)
+    {
+        return false;
+    }
+    remaining -= extra;
+    const auto first = entries.size();
+    entries.push_back({std::move(code.joined), std::move(word), score, code.requiredLetters});
+    for (auto bits = code.alternateVowels; bits; bits &= bits - 1)
+    {
+        const auto pos = std::countr_zero(bits);
+        const auto end = entries.size();
+        for (auto i = first; i < end; ++i)
+        {
+            entries.push_back(entries[i]);
+            auto& vowel = entries.back().code[pos];
+            vowel = vowel == 'u' ? 'v' : 'u';
+        }
+    }
+    return true;
 }
 
 std::string encodeWubi(std::wstring_view word, const std::unordered_map<std::wstring_view, std::string_view>& codes)
@@ -387,6 +425,7 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
                          SourceFormat format)
 {
     std::vector<SourceEntry> entries;
+    size_t remaining = maxAlternateSpellings;
     std::ifstream input(source);
     std::string line;
     bool started = format != SourceFormat::Rime;
@@ -408,30 +447,19 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
         }
         const auto second = line.find('\t', first + 1);
         auto code = line.substr(first + 1, second - (first + 1));
-        uint64_t requiredLetters = 0;
-        if (scheme == Scheme::Pinyin)
+        if (scheme == Scheme::Pinyin && format != SourceFormat::Rime)
         {
-            if (format != SourceFormat::Rime)
+            for (size_t pos = code.find("ü"); pos != std::string::npos; pos = code.find("ü", pos + 1))
             {
-                for (size_t pos = code.find("ü"); pos != std::string::npos; pos = code.find("ü", pos + 1))
+                code.replace(pos, sizeof("ü") - 1, "v");
+            }
+            for (char& ch : code)
+            {
+                if (ch >= 'A' && ch <= 'Z')
                 {
-                    code.replace(pos, sizeof("ü") - 1, "v");
-                }
-                for (char& ch : code)
-                {
-                    if (ch >= 'A' && ch <= 'Z')
-                    {
-                        ch = static_cast<char>(ch + ('a' - 'A'));
-                    }
+                    ch = static_cast<char>(ch + ('a' - 'A'));
                 }
             }
-            auto [joined, letters] = encodePinyin(code);
-            code = std::move(joined);
-            requiredLetters = letters;
-        }
-        if (!validCode(code))
-        {
-            continue;
         }
         auto word = utf16(std::string_view(line).substr(0, first));
         if (word.empty() || word.size() > 64 ||
@@ -457,7 +485,7 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
                 }
                 if (format == SourceFormat::PriorityTsv)
                 {
-                    constexpr unsigned priorityLevels = 1u << 11;
+                    const unsigned priorityLevels = scheme == Scheme::Wubi ? 4096 : 2048;
                     if (weight >= priorityLevels)
                     {
                         continue;
@@ -466,7 +494,20 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
                 }
             }
         }
-        entries.push_back({std::move(code), std::move(word), 1.0 + std::log1p(weight), requiredLetters});
+        const double score = 1.0 + std::log1p(weight);
+        if (scheme == Scheme::Pinyin)
+        {
+            auto spelling = encodePinyin(code);
+            if (validCode(spelling.joined) &&
+                !appendPinyin(entries, std::move(spelling), std::move(word), score, remaining))
+            {
+                return false;
+            }
+        }
+        else if (validCode(code))
+        {
+            entries.push_back({std::move(code), std::move(word), score, 0});
+        }
     }
     return !input.bad() && writeDictionary(entries, destination, scheme);
 }
@@ -496,6 +537,7 @@ bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem:
             }
         }
     }
+    size_t remaining = maxAlternateSpellings;
     for (const auto& [pinyin, word] : additions)
     {
         if (scheme == Scheme::Wubi)
@@ -510,12 +552,12 @@ bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem:
             }
             continue;
         }
-        auto [code, letters] = encodePinyin(pinyin);
-        if (!validCode(code) || word.empty() || word.size() > 64)
+        auto spelling = encodePinyin(pinyin);
+        if (!validCode(spelling.joined) || word.empty() || word.size() > 64 ||
+            !appendPinyin(entries, std::move(spelling), word, 1.0, remaining))
         {
             return false;
         }
-        entries.push_back({std::move(code), word, 1.0, letters});
     }
     std::ranges::sort(entries,
                       [](const SourceEntry& left, const SourceEntry& right)

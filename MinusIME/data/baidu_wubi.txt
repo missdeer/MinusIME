@@ -1,6 +1,8 @@
 # Baidu Wubi wbdict decoded: word<TAB>wubi-code<TAB>frequency
-# source: tmp/extract/baidu_wubi_12067/dict/wbdict.dat.tmp
-# 102893 entries
+# source: input-method-skins/BaiduWubiSetup_1.2.0.67/dict/wbdict.dat.tmp
+# 103534 entries
+工	a	721
+式	aa	415
 劳斯莱斯	aaaa	62
 工	aaaa	721
 恭恭敬敬	aaaa	20
@@ -221,6 +223,7 @@
 花落谁家	aayp	16
 工薪族	aayt	14
 斯斯文文	aayy	30
+节	ab	383
 节节	abab	32
 萨斯	abad	56
 若隐若现	abag	36
@@ -313,6 +316,7 @@
 节哀	abye	100
 萨摩	abys	85
 荫庇	abyx	17
+芭	ac	121
 芭蕾	acaf	77
 茎	acaf	78
 鞍马劳顿	acag	1
@@ -362,6 +366,7 @@
 茅房	acyn	38
 芆	acyu	1
 茅庐	acyy	24
+基	ad	260
 藏匿	adaa	21
 苦苦	adad	81
 菲菲	adad	208
@@ -730,6 +735,7 @@
 基座	adyw	57
 斯文	adyy	118
 藏文	adyy	30
+菜	ae	819
 散工	aeaa	23
 菜式	aeaa	36
 散落	aeai	46
@@ -870,6 +876,7 @@
 菜谱	aeyu	102
 散座	aeyw	12
 散文	aeyy	88
+革	af	154
 落地式	afaa	36
 劳动节	afab	44
 鞯	afab	1
@@ -1208,6 +1215,7 @@
 鞋底	afyq	117
 或者说	afyu	78
 著文	afyy	1
+七	ag	615
 花开花落	agaa	39
 芋艿	agae	25
 莱芜	agaf	112
@@ -1414,6 +1422,7 @@
 荆州	agyt	161
 区政府	agyw	74
 巧言	agyy	15
+牙	ah	337
 卧式	ahaa	63
 卧虎藏龙	ahad	40
 蔖	ahag	1
@@ -1600,6 +1609,7 @@
 邪说	ahyu	14
 雅座	ahyw	32
 雅言	ahyy	11
+东	ai	763
 范式	aiaa	43
 菠菜	aiae	119
 茳	aiaf	11
@@ -1902,6 +1912,7 @@
 落座	aiyw	22
 东方	aiyy	381
 范文	aiyy	89
+划	aj	195
 萌芽	ajaa	55
 草茎	ajac	1
 草莽	ajad	13
@@ -2179,6 +2190,7 @@
 幕府	ajyw	33
 草率	ajyx	63
 莫言	ajyy	117
+或	ak	933
 勤工	akaa	32
 莴苣	akaa	31
 勤苦	akad	22
@@ -2306,6 +2318,7 @@
 或许	akyt	309
 鄞州	akyt	83
 或说	akyu	43
+功	al	293
 苏式	alaa	22
 苏菲	alad	93
 莲藕	alad	78
@@ -2483,6 +2496,7 @@
 苗族	alyt	83
 莲座	alyw	1
 功率	alyx	196
+贡	am	122
 英式	amaa	39
 黄菡	amab	15
 蕽	amae	1
@@ -2708,6 +2722,7 @@
 英朗	amyv	89
 巩	amyy	87
 英文	amyy	461
+世	an	386
 苠	anab	8
 蔬菜	anae	242
 巨著	anaf	15
@@ -2894,6 +2909,7 @@
 荩	anyu	9
 苡	anyw	40
 恐怖主义	anyy	14
+蒌	ao	13
 工业区	aoaq	175
 薠	aodm	1
 蘱	aodm	1
@@ -2924,6 +2940,7 @@
 薮	aovt	1
 工业化	aowx	41
 藕断丝连	aoxl	48
+芝	ap	207
 劳工	apaa	44
 劳苦	apad	30
 荤菜	apae	55
@@ -3130,6 +3147,7 @@
 蒙族	apyt	29
 荣膺	apyw	15
 劳方	apyy	1
+区	aq	1261
 欧式	aqaa	226
 警戒	aqaa	94
 芪	aqab	36
@@ -3435,6 +3453,7 @@
 巨蟹座	aqyw	62
 欧文	aqyy	272
 警方	aqyy	72
+匠	ar	70
 菲拉斯	arad	11
 芹菜	arae	128
 茱萸	arav	22
@@ -3516,6 +3535,7 @@
 苏打绿	arxv	56
 薂	aryt	1
 茅盾文学奖	aryu	7
+苛	as	27
 艺术节	asab	47
 苯基	asad	15
 茜草	asaj	25
@@ -3598,6 +3618,7 @@
 苛刻	asyn	73
 蒁	asyp	1
 东西方	asyy	20
+攻	at	318
 劳务工	ataa	37
 斯特劳斯	ataa	1
 范德萨	atab	74
@@ -3819,6 +3840,7 @@
 萎靡	atys	41
 萎谢	atyt	8
 医方	atyy	11
+燕	au	470
 菩萨	auab	103
 莫兹戈夫	auaf	15
 燕莎	auai	34
@@ -3974,6 +3996,7 @@
 巩新亮	auyp	15
 东北话	auyt	41
 共产主义	auyy	45
+切	av	1035
 勤杂工	avaa	18
 蒂娜菲	avad	10
 切菜	avae	75
@@ -4082,6 +4105,7 @@
 切变	avyo	1
 荨麻	avys	14
 芄	avyu	1
+共	aw	538
 花式	awaa	102
 花茎	awac	9
 花期	awad	35
@@ -4509,6 +4533,7 @@
 茶座	awyw	27
 孽畜	awyx	38
 共议	awyy	1
+药	ax	764
 蕴藏	axad	25
 荭	axaf	27
 葒	axaf	1
@@ -4620,6 +4645,7 @@
 药膏	axyp	89
 虊	axys	1
 药方	axyy	41
+芳	ay	466
 芳菲	ayad	33
 荠菜	ayae	37
 芦苇	ayaf	61
@@ -4804,6 +4830,8 @@
 东方证券	ayyu	20
 荒唐	ayyv	51
 蒋文文	ayyy	9
+了	b	10572
+陈	ba	1161
 孤臣孽子	baab	1
 孙芸芸	baaf	9
 孙东东	baai	9
@@ -4909,6 +4937,7 @@
 陈腐	bayw	13
 陈文	bayy	46
 陈言	bayy	14
+子	bb	1169
 子项	bbad	36
 子	bbbb	1169
 子子孙孙	bbbb	15
@@ -4988,6 +5017,7 @@
 子房	bbyn	29
 耶诞	bbyt	1
 子夜	bbyw	68
+取	bc	543
 取其	bcad	14
 聚散	bcae	22
 取巧	bcag	6
@@ -5106,6 +5136,7 @@
 取词	bcyn	10
 聚变	bcyo	19
 取义	bcyq	18
+承	bd	201
 隓	bdaa	1
 隋	bdae	105
 墮	bdaf	1
@@ -5251,6 +5282,7 @@
 隋唐	bdyv	94
 承认	bdyw	355
 随访	bdyy	83
+阴	be	424
 阴茎	beac	115
 阴功	beal	49
 陈爱莲	beal	15
@@ -5338,6 +5370,7 @@
 阴谋	beya	82
 阴户	beyn	23
 阴文	beyy	15
+际	bf	131
 陵墓	bfaj	39
 隫	bfam	1
 孔夫子	bfbb	46
@@ -5420,6 +5453,7 @@
 陆永	bfyn	8
 陡变	bfyo	1
 阿坝州	bfyt	35
+卫	bg	344
 陚	bgah	1
 卫东	bgai	60
 隔世	bgan	20
@@ -5562,6 +5596,7 @@
 卫康	bgyv	34
 隔夜	bgyw	70
 耳廓	bgyy	16
+耻	bh	48
 隵	bhaa	1
 芔	bhbh	1
 陆战队	bhbw	67
@@ -5592,6 +5627,7 @@
 耻笑	bhtt	27
 子目录	bhvi	28
 承上启下	bhyg	26
+孙	bi	609
 出水芙蓉	biaa	24
 阿波菲斯	biaa	34
 孙勤	biak	10
@@ -5701,6 +5737,7 @@
 陈水扁	biyn	17
 聚少离多	biyq	19
 孙文	biyy	35
+阳	bj	500
 阿里斯顿	bjag	25
 阳世	bjan	1
 阳萎	bjat	8
@@ -5763,6 +5800,7 @@
 子曰诗云	bjyf	1
 陈明亮	bjyp	15
 阳文	bjyy	14
+职	bk	179
 职工	bkaa	279
 陨落	bkai	53
 随叫随到	bkbg	66
@@ -5816,6 +5854,7 @@
 降贵纡尊	bkxu	1
 耳听为虚	bkyh	16
 职高	bkym	103
+阵	bl	316
 阵式	blaa	1
 阵营	blap	149
 孟茜	blas	14
@@ -5869,6 +5908,7 @@
 孙国强	blxk	14
 阵亡	blyn	69
 孟州	blyt	44
+出	bm	2088
 出工	bmaa	25
 出项	bmad	48
 聘期	bmad	23
@@ -6070,6 +6110,7 @@
 出庭	bmyt	40
 出诊	bmyw	45
 出访	bmyy	43
+也	bn	4084
 阿司匹林	bnas	60
 防屏蔽	bnau	9
 孔子	bnbb	108
@@ -6203,6 +6244,7 @@
 也许	bnyt	459
 孔府	bnyw	21
 也该	bnyy	83
+耿	bo	180
 耿耿	bobo	34
 阿米巴	bocn	37
 耿达	bodp	9
@@ -6217,6 +6259,7 @@
 耿	boy	180
 阦	boy	1
 褧	boye	1
+辽	bp	186
 院落	bpai	44
 院子	bpbb	140
 辽阳	bpbj	114
@@ -6288,6 +6331,7 @@
 陀	bpxn	66
 耽误	bpyk	319
 院方	bpyy	39
+隐	bq	170
 隐匿	bqaa	33
 阿尔斯通	bqac	18
 隐藏	bqad	262
@@ -6413,6 +6457,7 @@
 隐衷	bqyk	1
 除夕夜	bqyw	13
 陶文	bqyy	17
+孤	br	140
 孤苦	brad	26
 阿拉蕾	braf	38
 阿拉斯加	bral	68
@@ -6469,6 +6514,7 @@
 阿拉伯数字	brwp	21
 阿拉伯	brwr	77
 孤高	brym	18
+阿	bs	1099
 阿斯	bsad	68
 阿甘	bsaf	69
 阿莲	bsal	37
@@ -6547,6 +6593,7 @@
 阿启	bsyn	9
 阿谀	bsyv	41
 随机应变	bsyy	41
+降	bt	300
 陞	btaf	1
 阩	btah	1
 降	btah	300
@@ -6674,6 +6721,7 @@
 降魔	btys	118
 降旗	btyt	10
 随行就市	btyy	16
+联	bu	345
 陪葬	buag	46
 聠	buah	1
 職	buaj	1
@@ -6804,6 +6852,7 @@
 联谊	buyp	84
 承前启后	buyr	12
 陪床	buys	26
+限	bv	286
 限期	bvad	68
 隉	bvag	1
 阿姆斯特丹	bvam	32
@@ -6840,6 +6889,7 @@
 限价	bvww	67
 限令	bvwy	8
 限度	bvya	92
+队	bw	815
 险工	bwaa	8
 坠落	bwai	84
 除草	bwaj	63
@@ -7002,6 +7052,7 @@
 队旗	bwyt	25
 附庸	bwyv	18
 附言	bwyy	30
+陛	bx	14
 隐约其辞	bxat	1
 阿弥陀佛	bxbw	151
 孟母三迁	bxdt	14
@@ -7019,6 +7070,7 @@
 聮	bxxo	1
 階	bxxr	1
 防弹衣	bxye	79
+防	by	438
 防范	byai	124
 防恐	byam	16
 防区	byaq	52
@@ -7120,6 +7172,8 @@
 陈亮亮	byyp	13
 防腐	byyw	116
 阴谋诡计	byyy	15
+以	c	1022
+戏	ca	370
 能工巧匠	caaa	12
 颈项	caad	14
 驱散	caae	91
@@ -7236,6 +7290,7 @@
 劲旅	cayt	15
 戏说	cayu	23
 戏言	cayy	21
+邓	cb	444
 双职工	cbaa	17
 预期	cbad	165
 邓蓉	cbap	15
@@ -7387,6 +7442,7 @@
 预订	cbys	136
 双子座	cbyw	68
 预言	cbyy	83
+双	cc	888
 双工	ccaa	24
 桑葚	ccaa	27
 双节	ccab	40
@@ -7663,6 +7719,7 @@
 又说	ccyu	186
 双座	ccyw	14
 双方	ccyy	367
+参	cd	167
 参茸	cdab	30
 骑警	cdaq	11
 骑了	cdbn	42
@@ -7772,6 +7829,7 @@
 参详	cdyu	14
 参议	cdyy	10
 駄	cdyy	1
+能	ce	3155
 通式	ceaa	13
 通勤	ceak	49
 勇芳	ceay	16
@@ -7993,6 +8051,7 @@
 通论	ceyw	14
 能率	ceyx	26
 馺	ceyy	1
+对	cf	2441
 对戒	cfaa	135
 对其	cfad	113
 驖	cfag	1
@@ -8200,6 +8259,7 @@
 对话	cfyt	232
 对谁	cfyw	75
 对方	cfyy	444
+骊	cg	31
 马到功成	cgad	14
 驑	cgal	1
 駵	cgan	1
@@ -8271,6 +8331,7 @@
 又觉得	citj	45
 双学位	ciwu	44
 台湾人	ciww	45
+骒	cj	1
 驆	cjaf	1
 駻	cjfh	1
 馹	cjg	1
@@ -8295,6 +8356,7 @@
 又是个	cjwh	54
 騉	cjxx	1
 通电话	cjyt	56
+台	ck	873
 台式	ckaa	203
 怠工	ckaa	23
 台基	ckad	13
@@ -8401,6 +8463,7 @@
 台词	ckyn	141
 台州	ckyt	206
 驯良	ckyv	16
+劝	cl	197
 劝募	claj	1
 骡子	clbb	88
 劝阻	clbe	43
@@ -8444,6 +8507,7 @@
 劝谏	clyg	9
 劝诱	clyt	1
 劝说	clyu	54
+观	cm	230
 观其	cmad	10
 骗财骗色	cmcq	15
 又岂在朝朝暮暮	cmda	18
@@ -8500,6 +8564,7 @@
 巴山夜雨	cmyf	12
 观望	cmyn	146
 观摩	cmys	88
+马	cn	868
 巴萨	cnab	97
 马鞍	cnaf	88
 马鞭	cnaf	38
@@ -8660,6 +8725,7 @@
 驜	cogw	1
 驎	coqh	1
 叉烧包	coqn	40
+驼	cp	69
 驼子	cpbb	58
 观礼台	cpck	11
 双宿双飞	cpcn	24
@@ -8694,6 +8760,7 @@
 駝	cpxn	1
 驼	cpxn	69
 驼鹿	cpyn	14
+允	cq	102
 马尔萨斯	cqaa	1
 马铃薯	cqal	76
 马尔蒂尼	cqan	11
@@ -8814,6 +8881,7 @@
 允许	cqyt	282
 双鱼座	cqyw	64
 馰	cqyy	1
+牟	cr	122
 马泉营	crap	14
 欢欣若狂	craq	1
 牟取	crbc	13
@@ -8851,6 +8919,7 @@
 能掐会算	crwt	13
 对牛弹琴	crxg	38
 马拉维	crxw	14
+骠	cs	17
 马丁靴	csaf	39
 台柱子	csbb	11
 巴西队	csbw	11
@@ -8871,6 +8940,7 @@
 能歌善舞	csur	22
 騕	csvg	1
 騋	csww	1
+矣	ct	52
 鸡毛蒜皮	ctah	37
 馲	ctan	1
 难辞其咎	ctat	9
@@ -8932,6 +9002,7 @@
 对我说	ctyu	64
 巴黎夜	ctyw	8
 难乎为继	ctyx	1
+骈	cu	15
 预产期	cuad	84
 駢	cuah	1
 骈	cuah	15
@@ -8966,6 +9037,7 @@
 难道说	cuyu	40
 马前卒	cuyw	9
 骈文	cuyy	9
+艰	cv	26
 艰苦	cvad	91
 艰巨	cvan	75
 预录取	cvbc	34
@@ -8988,6 +9060,7 @@
 艰辛	cvuy	84
 双刃剑	cvwg	39
 戏如人生	cvwt	16
+难	cw	839
 难了	cwbn	74
 难除	cwbw	1
 难能	cwce	28
@@ -9146,6 +9219,7 @@
 通缉令	cxwy	45
 双绞线	cxxg	33
 对比度	cxya	39
+驻	cy	100
 圣诞节	cyab	76
 驻区	cyaq	37
 叉子	cybb	88
@@ -9249,6 +9323,8 @@
 台州市	cyym	81
 圣诞夜	cyyw	20
 骗谁	cyyw	71
+在	d	5570
+左	da	503
 克莱斯勒	daaa	36
 古巨基	daad	67
 泰勒斯	daad	9
@@ -9399,6 +9475,7 @@
 左旋	dayt	45
 成功率	dayx	109
 百花齐放	dayy	25
+顾	db	401
 胡卫东	dbai	12
 太阳花	dbaw	70
 大孩子	dbbb	48
@@ -9468,6 +9545,7 @@
 原子弹	dbxu	72
 顾主	dbyg	16
 历险记	dbyn	65
+友	dc	623
 万圣节	dcab	60
 硁	dcag	1
 雄黄	dcam	43
@@ -9571,6 +9649,7 @@
 雄鹰	dcyw	69
 码率	dcyx	30
 雄文	dcyy	8
+大	dd	2612
 郁郁葱葱	ddaa	23
 大节	ddab	13
 大项	ddad	33
@@ -10127,6 +10206,7 @@
 大论	ddyw	24
 大大方方	ddyy	36
 大方	ddyy	218
+胡	de	683
 有节	deab	22
 有期	dead	29
 有苦	dead	33
@@ -10446,6 +10526,7 @@
 砐	deyy	1
 硺	deyy	1
 胡言	deyy	46
+夺	df	139
 硅藻	dfai	25
 奔	dfaj	277
 逩	dfap	1
@@ -10728,6 +10809,7 @@
 奔放	dfyt	131
 夸说	dfyu	9
 奎文	dfyy	37
+三	dg	1293
 石工	dgaa	31
 非正式	dgaa	30
 三节	dgab	50
@@ -11242,6 +11324,7 @@
 古文	dgyy	64
 感言	dgyy	65
 砡	dgyy	1
+丰	dh	356
 破戒	dhaa	29
 在其	dhad	27
 破鞋	dhaf	60
@@ -11565,6 +11648,7 @@
 在说	dhyu	140
 在座	dhyw	52
 契文	dhyy	1
+砂	di	163
 耯	diac	1
 硝基	diad	27
 耗散	diae	18
@@ -11737,6 +11821,7 @@
 非常主播	diyr	10
 破涕为笑	diyt	19
 成活率	diyx	41
+百	dj	539
 悲苦	djad	24
 韭菜	djae	153
 春暖花开	djag	65
@@ -11973,6 +12058,7 @@
 厚谊	djyp	1
 非说	djyu	59
 非议	djyy	32
+右	dk	426
 三叶草	dkaj	95
 百口莫辩	dkau	14
 右耳	dkbg	42
@@ -12067,6 +12153,7 @@
 右肩	dkyn	28
 右旋	dkyt	24
 右方	dkyy	21
+历	dl	148
 感恩节	dlab	27
 大国医	dlat	11
 夯	dlb	55
@@ -12157,6 +12244,7 @@
 磥	dlxi	1
 大连市	dlym	95
 三国恋	dlyo	23
+面	dm	904
 而其	dmad	15
 布鞋	dmaf	116
 布草	dmaj	56
@@ -12447,6 +12535,7 @@
 矾	dmyy	27
 而言	dmyy	151
 面议	dmyy	121
+成	dn	1203
 成荫	dnab	14
 威尼斯	dnad	101
 尤其	dnad	294
@@ -12727,6 +12816,7 @@
 盛唐	dnyv	45
 万方	dnyy	83
 成文	dnyy	38
+灰	do	349
 灰黄	doam	20
 灰熊	doce	32
 百炼成钢	dodq	13
@@ -12770,6 +12860,7 @@
 磷化	dowx	41
 灰丝	doxx	12
 灰度	doya	62
+达	dp	554
 达斯	dpad	44
 达子	dpbb	35
 牵出	dpbm	13
@@ -12895,6 +12986,7 @@
 大家庭	dpyt	89
 达州	dpyt	134
 有神论	dpyw	1
+克	dq	799
 克莱	dqag	26
 碈	dqaj	1
 磔	dqas	1
@@ -13069,6 +13161,7 @@
 确诊	dqyw	133
 达尔文	dqyy	48
 镹	dqyy	1
+原	dr	496
 达拉斯	drad	27
 大白菜	drae	115
 原著	draf	72
@@ -13259,6 +13352,7 @@
 胡搅蛮缠	dryx	35
 原文	dryy	107
 原谅	dryy	322
+厅	ds	353
 奇巧	dsag	17
 奇牙	dsah	13
 奇功	dsal	9
@@ -13389,6 +13483,7 @@
 奇迹	dsyo	246
 奇诡	dsyq	10
 奇文	dsyy	9
+帮	dt	1835
 帮工	dtaa	28
 万向节	dtab	31
 大禹节水	dtai	18
@@ -13572,6 +13667,7 @@
 帮主	dtyg	287
 非我族类	dtyo	8
 寿诞	dtyt	10
+磁	du	101
 有效期	duad	163
 碰巧	duag	71
 硑	duah	1
@@ -13740,6 +13836,7 @@
 厦门市	duym	89
 石头记	duyn	30
 在商言商	duyu	8
+肆	dv	269
 大妹子	dvbb	79
 大舅子	dvbb	42
 太好了	dvbn	205
@@ -13788,6 +13885,7 @@
 在那个	dvwh	51
 大好人	dvww	60
 成群结队	dvxb	22
+春	dw	577
 三段式	dwaa	20
 泰式	dwaa	46
 奉节	dwab	61
@@ -14069,6 +14167,7 @@
 百分率	dwyx	22
 奏议	dwyy	27
 泰文	dwyy	28
+龙	dx	1181
 龙牙	dxah	69
 三缄其口	dxak	8
 龙芯	dxan	89
@@ -14214,6 +14313,7 @@
 龙鹰	dxyw	40
 龙文	dxyy	39
 龙方	dxyy	10
+太	dy	1808
 矿工	dyaa	97
 太苦	dyad	41
 矿藏	dyad	15
@@ -14458,6 +14558,8 @@
 太郎	dyyv	84
 大庭广众	dyyw	37
 太广	dyyy	26
+有	e	5509
+肛	ea	97
 爱斯基摩	eaay	9
 腻了	eabn	84
 爱莫能助	eace	52
@@ -14499,6 +14601,7 @@
 腊八	eawt	27
 腻人	eaww	14
 膵	eayf	1
+服	eb	753
 服式	ebaa	1
 孕期	ebad	83
 乳牙	ebah	28
@@ -14584,6 +14687,7 @@
 乳膏	ebyp	56
 乳糜	ebys	1
 服膺	ebyw	1
+肥	ec	450
 胫	ecag	19
 肥东	ecai	64
 腬	ecbs	1
@@ -14661,6 +14765,7 @@
 胎衣	ecye	1
 胎记	ecyn	59
 肞	ecyy	1
+须	ed	186
 腌菜	edae	35
 爱奇艺	edan	490
 膸	edap	1
@@ -14726,6 +14831,7 @@
 朋友说	edyu	50
 肽	edyy	54
 胆大妄为	edyy	32
+朋	ee	293
 月工	eeaa	8
 貘	eead	9
 月牙	eeah	75
@@ -14897,6 +15003,7 @@
 月亮	eeyp	245
 月底	eeyq	474
 月夜	eeyw	57
+肝	ef	160
 脑震荡	efai	33
 肝功	efal	42
 膹	efam	1
@@ -15016,6 +15123,7 @@
 助动词	efyn	21
 脚迹	efyo	1
 脚底	efyq	65
+且	eg	403
 助工	egaa	58
 豜	egah	1
 爱丽莎	egai	30
@@ -15169,6 +15277,7 @@
 助词	egyn	20
 且说	egyu	10
 县政府	egyw	87
+胩	eh	13
 臄	ehae	1
 臚	ehal	1
 脸皮厚	ehdj	67
@@ -15185,6 +15294,7 @@
 肚皮舞	ehrl	62
 辵	ehu	1
 頿	ehxm	1
+膛	ei	21
 膜法世家	eiap	30
 肠清茶	eiaw	13
 脑满肠肥	eiee	1
@@ -15209,6 +15319,7 @@
 膌	eiwe	1
 膛线	eixg	15
 月光族	eiyt	48
+胆	ej	196
 胆子	ejbb	215
 胆大	ejdd	89
 腥臊	ejek	1
@@ -15250,6 +15361,7 @@
 爱是你我	ejwt	34
 胆识	ejyk	36
 胆颤	ejyl	10
+肿	ek	180
 孕中期	ekad	14
 爱唯欧	ekaq	34
 肿了	ekbn	89
@@ -15287,6 +15399,7 @@
 爱唯伊	ekwv	11
 胑	ekwy	1
 爱别离苦	ekya	1
+肋	el	69
 爱因斯坦	elaf	53
 膕	elag	1
 腮帮	eldt	15
@@ -15324,6 +15437,7 @@
 县团级	elxe	1
 爵迹	elyo	45
 爱国主义	elyy	32
+肌	em	80
 悬崖勒马	emac	21
 膿	emae	1
 股东	emai	257
@@ -15389,6 +15503,7 @@
 悬崖绝壁	emxn	1
 股评	emyg	26
 股市	emym	350
+甩	en	374
 肠子	enbb	78
 甩出	enbm	21
 爱情有点蓝	enda	8
@@ -15437,6 +15552,7 @@
 用心良苦	enya	35
 肠衣	enye	26
 臎	enyf	1
+膦	eo	13
 朥	eool	1
 腅	eooy	1
 膦	eoqh	13
@@ -15445,6 +15561,7 @@
 肠粉机	eosm	10
 悬灯结彩	eoxe	1
 脒	eoy	10
+爱	ep	1471
 受戒	epaa	13
 受苦	epad	81
 逐项	epad	43
@@ -15649,6 +15766,7 @@
 爱说	epyu	60
 爱郎	epyv	14
 受访	epyy	23
+胸	eq	374
 脆薄	eqai	1
 胸花	eqaw	43
 胝	eqay	1
@@ -15731,6 +15849,7 @@
 助桀为虐	eqyh	1
 肑	eqyy	1
 胸廓	eqyy	22
+遥	er	106
 股指期货	eraw	81
 鹞子	erbb	11
 爱的阶梯	erbs	8
@@ -15785,6 +15904,7 @@
 胅	erwy	1
 遥望	eryn	39
 鹞鹰	eryw	9
+采	es	205
 采莲	esal	37
 采区	esaq	42
 采花	esaw	50
@@ -15910,6 +16030,7 @@
 彩市	esym	14
 彩旗	esyt	60
 采访	esyy	167
+用	et	2461
 用工	etaa	92
 用项	etad	1
 胮	etah	1
@@ -16113,6 +16234,7 @@
 胜诉	etyr	42
 爫	etyt	1
 胜率	etyx	313
+胶	eu	318
 脱节	euab	67
 脚痛医脚	euae	1
 胶鞋	euaf	30
@@ -16290,6 +16412,7 @@
 腾讯	euyn	486
 滕州	euyt	109
 胶州	euyt	102
+妥	ev	126
 腱鞘	evaf	15
 腿勤	evak	13
 腿子	evbb	55
@@ -16329,6 +16452,7 @@
 妥为	evyl	1
 肒	evyy	1
 肕	evyy	1
+脸	ew	708
 脸子	ewbb	26
 脸孔	ewbn	15
 腶	ewdc	1
@@ -16394,6 +16518,7 @@
 膲	ewyo	1
 助人为乐	ewyq	47
 脸谱	ewyu	52
+脂	ex	85
 奚落	exai	28
 脱颖而出	exdb	37
 胆结石	exdg	46
@@ -16424,6 +16549,7 @@
 县级市	exym	37
 脂膏	exyp	1
 朋比为奸	exyv	1
+及	ey	1207
 及其	eyad	196
 脑子	eybb	469
 脑际	eybf	16
@@ -16530,6 +16656,8 @@
 助记词	eyyn	1
 脏话	eyyt	135
 受让方	eyyy	26
+地	f	917
+载	fa	299
 塔式	faaa	33
 堪萨斯	faad	14
 戴菲菲	faad	20
@@ -16741,6 +16869,7 @@
 霸州	fayt	75
 塔座	fayw	7
 载文	fayy	1
+地	fb	917
 教职工	fbaa	68
 土耳其	fbad	109
 地基	fbad	110
@@ -16889,6 +17018,7 @@
 地州	fbyt	39
 地府	fbyw	171
 地方	fbyy	1107
+支	fc	565
 动工	fcaa	70
 劫匪	fcad	119
 云散	fcae	20
@@ -17221,6 +17351,7 @@
 支座	fcyw	84
 老马识途	fcyw	14
 动议	fcyy	17
+城	fd	647
 雷克萨斯	fdaa	78
 霍布斯	fdad	9
 堶	fdae	1
@@ -17406,6 +17537,7 @@
 城府	fdyw	56
 土石方	fdyy	77
 需方	fdyy	85
+圾	fe	72
 示爱节	feab	11
 无用功	feal	41
 赤脚医生	feat	11
@@ -17448,6 +17580,7 @@
 霡	feyi	1
 雭	feyu	1
 圾	feyy	72
+寺	ff	138
 土工	ffaa	47
 朝朝暮暮	ffaa	25
 款式	ffaa	440
@@ -17779,6 +17912,7 @@
 土方	ffyy	172
 填方	ffyy	46
 老地方	ffyy	124
+二	fg	1201
 干式	fgaa	38
 封妻荫子	fgab	1
 二期	fgad	284
@@ -18168,6 +18302,7 @@
 雨夜	fgyw	65
 博文	fgyy	90
 无政府主义	fgyy	9
+直	fh	387
 赶工	fhaa	48
 超期	fhad	97
 壉	fhae	1
@@ -18716,6 +18851,7 @@
 直言	fhyy	53
 走廊	fhyy	152
 走访	fhyy	160
+示	fi	182
 求其	fiad	38
 过渡期	fiad	43
 声誉鹊起	fiaf	1
@@ -18974,6 +19110,7 @@
 救	fiyt	440
 未详	fiyu	42
 求诊	fiyw	9
+进	fj	1488
 韩式	fjaa	130
 教师节	fjab	54
 埋藏	fjad	32
@@ -19267,6 +19404,7 @@
 塌方	fjyy	74
 进言	fjyy	12
 韩文	fjyy	110
+吉	fk	365
 嘉茂	fkad	21
 鼓荡	fkai	1
 喜鹊	fkaj	48
@@ -19496,6 +19634,7 @@
 嘉许	fkyt	17
 彭州	fkyt	76
 吉言	fkyy	60
+协	fl	116
 填鸭式	flaa	18
 雷英	flam	13
 雷区	flaq	32
@@ -19605,6 +19744,7 @@
 塄	flyn	36
 雷州	flyt	61
 协议	flyy	504
+南	fm	634
 击节	fmab	1
 未删节	fmab	16
 坝基	fmad	27
@@ -19825,6 +19965,7 @@
 南唐	fmyv	22
 南康	fmyv	70
 南方	fmyy	266
+志	fn	541
 专工	fnaa	38
 块茎	fnac	15
 魗	fnac	1
@@ -20163,6 +20304,7 @@
 卖座	fnyw	18
 专访	fnyy	63
 卖方	fnyy	92
+赤	fo	156
 魂断蓝桥	foas	14
 赤子	fobb	32
 赧	fobc	12
@@ -20244,6 +20386,7 @@
 专业课	foyj	74
 赯	foyk	1
 专业户	foyn	62
+过	fp	2273
 元宵节	fpab	40
 过节	fpab	100
 趋之若鹜	fpac	17
@@ -20506,6 +20649,7 @@
 老实说	fpyu	58
 过谦	fpyu	15
 过夜	fpyw	123
+无	fq	1357
 无期	fqad	62
 远期	fqad	48
 声名鹊起	fqaf	8
@@ -20870,6 +21014,7 @@
 圴	fqyy	1
 无言	fqyy	129
 远方	fqyy	134
+垢	fr	41
 直捣黄龙	frad	19
 朝气蓬勃	fraf	24
 老掉牙	frah	26
@@ -20963,6 +21108,7 @@
 无的放矢	fryt	10
 十年磨剑	fryw	1
 坼	fryy	27
+霜	fs	232
 霜期	fsad	1
 赤橙黄绿青蓝紫	fsah	14
 鼓楼区	fsaq	74
@@ -21045,6 +21191,7 @@
 吉林市	fsym	90
 老板说	fsyu	65
 霸权主义	fsyy	11
+才	ft	2134
 教工	ftaa	34
 老式	ftaa	79
 考期	ftad	18
@@ -21551,6 +21698,7 @@
 圦	ftyy	1
 教科文	ftyy	17
 都该	ftyy	31
+增	fu	268
 封闭式	fuaa	51
 培养基	fuad	50
 幸甚	fuad	1
@@ -21765,6 +21913,7 @@
 场效应管	fuyt	16
 赱	fuyu	1
 南北方	fuyy	19
+雪	fv	591
 雪藏	fvad	22
 雪菜	fvae	48
 雪鞋	fvaf	1
@@ -21855,6 +22004,7 @@
 喜怒哀乐	fvyq	38
 雪夜	fvyw	31
 封建主义	fvyy	9
+夫	fw	272
 零工	fwaa	59
 零散	fwae	78
 规范	fwai	337
@@ -22081,6 +22231,7 @@
 吉他谱	fwyu	83
 进化论	fwyw	31
 靃	fwyy	1
+坳	fx	56
 戴维斯	fxad	57
 真维斯	fxad	46
 超级医生	fxat	8
@@ -22123,6 +22274,7 @@
 霛	fxxx	1
 地级市	fxym	53
 壪	fxyx	1
+坟	fy	96
 坟墓	fyaj	86
 墌	fyao	1
 坟茔	fyap	18
@@ -22250,6 +22402,8 @@
 培训费	fyxj	99
 坟	fyy	96
 南京市	fyym	123
+一	g	2525
+开	ga	2514
 开工	gaaa	214
 开幕式	gaaa	72
 形式	gaaa	371
@@ -22650,6 +22804,7 @@
 与其说	gayu	23
 开朗	gayv	171
 开方	gayy	26
+屯	gb	206
 屯落	gbai	1
 一阵子	gbbb	86
 屯聚	gbbc	1
@@ -22719,6 +22874,7 @@
 五子登科	gbwt	12
 顿住	gbwy	11
 两限房	gbyn	13
+到	gc	3296
 到期	gcad	366
 玛雅	gcah	210
 玛莎	gcai	61
@@ -22864,6 +23020,7 @@
 到庭	gcyt	24
 致谢	gcyt	55
 到访	gcyy	77
+天	gd	1934
 天工	gdaa	76
 表达式	gdaa	60
 青春期	gdad	98
@@ -23212,6 +23369,7 @@
 武大郎	gdyv	54
 天府	gdyw	89
 天文	gdyy	68
+表	ge	966
 青工	geaa	23
 青苔	geac	42
 青藏	gead	49
@@ -23459,6 +23617,7 @@
 静夜	geyw	25
 表率	geyx	49
 琢	geyy	43
+于	gf	765
 球茎	gfac	8
 球鞋	gfaf	73
 球菌	gfal	21
@@ -23697,6 +23856,7 @@
 不堪设想	gfys	27
 于谦	gfyu	41
 迂腐	gfyw	28
+五	gg	846
 一式	ggaa	91
 五一节	ggab	16
 环节	ggab	223
@@ -24306,6 +24466,7 @@
 一方	ggyy	156
 整整齐齐	ggyy	27
 珏	ggyy	46
+下	gh	3212
 政工	ghaa	45
 正式	ghaa	377
 下期	ghad	106
@@ -24681,6 +24842,7 @@
 下方	ghyy	153
 正文	ghyy	120
 正方	ghyy	63
+不	gi	6802
 不甚	giad	30
 不菲	giad	35
 下酒菜	giae	28
@@ -25170,6 +25332,7 @@
 不论	giyw	118
 否认	giyw	103
 不该	giyy	298
+理	gj	688
 理工	gjaa	236
 下星期	gjad	126
 更甚	gjad	19
@@ -25400,6 +25563,7 @@
 更广	gjyy	25
 理该	gjyy	20
 琝	gjyy	1
+事	gk	1516
 豆芽	gkaa	121
 事项	gkad	300
 豆荚	gkag	29
@@ -25799,6 +25963,7 @@
 豆腐	gkyw	241
 速率	gkyx	80
 不足为训	gkyy	1
+画	gl	590
 画工	glaa	26
 珈蓝	glaj	40
 画苑	glaq	1
@@ -25917,6 +26082,7 @@
 不羁夜	glyw	11
 画论	glyw	1
 画廊	glyy	48
+现	gm	612
 两节	gmab	64
 两项	gmad	103
 丽雅	gmah	31
@@ -26334,6 +26500,7 @@
 两方	gmyy	39
 丽	gmyy	627
 再议	gmyy	64
+与	gn	1357
 瓦工	gnaa	82
 瓦萨	gnab	58
 与其	gnad	101
@@ -26462,6 +26629,7 @@
 不以为然	gnyq	31
 不以为意	gnyu	16
 殖民主义	gnyy	1
+来	go	4402
 亚东	goai	58
 灭菌	goal	71
 来世	goan	48
@@ -26701,6 +26869,7 @@
 来说	goyu	375
 来文	goyy	34
 来访	goyy	127
+琮	gp	30
 不定期	gpad	90
 一家子	gpbb	75
 刺客联盟	gpbj	18
@@ -26795,6 +26964,7 @@
 束之高阁	gpyu	11
 平安夜	gpyw	38
 现实主义	gpyy	17
+列	gq	362
 殘	gqaa	1
 殉节	gqab	1
 死期	gqad	45
@@ -27138,6 +27308,7 @@
 玓	gqyy	1
 玖	gqyy	249
 赘言	gqyy	1
+珠	gr	276
 青年节	grab	18
 更年期	grad	100
 碧蓝	graj	30
@@ -27252,6 +27423,7 @@
 不失为	gryl	20
 束手就擒	gryr	20
 璬	gryt	1
+末	gs	242
 末节	gsab	18
 末期	gsad	39
 一柱擎天	gsag	26
@@ -27364,6 +27536,7 @@
 不想说	gsyu	143
 不可言传	gsyw	22
 理想主义	gsyy	16
+玫	gt	112
 麦芽	gtaa	67
 敖德萨	gtab	39
 麦茬	gtad	8
@@ -27577,6 +27750,7 @@
 一番话	gtyt	18
 玩笑话	gtyt	43
 天秤座	gtyw	56
+平	gu	816
 一站式	guaa	72
 夹菜	guae	38
 不辨菽麦	guag	1
@@ -27814,6 +27988,7 @@
 平庸	guyv	50
 下半夜	guyw	50
 平方	guyy	356
+妻	gv	203
 天女散花	gvaa	17
 不好惹	gvad	39
 巠	gvaf	1
@@ -27888,6 +28063,7 @@
 现如今	gvwy	45
 王建斌	gvyg	15
 不忍卒读	gvyy	1
+珍	gw	364
 珍藏	gwad	91
 一个萝卜一个坑	gwaf	10
 不信邪	gwah	30
@@ -28066,6 +28242,7 @@
 与人为善	gwyu	21
 亚健康	gwyv	50
 现代主义	gwyy	10
+互	gx	180
 素菜	gxae	77
 毒牙	gxah	120
 素雅	gxah	49
@@ -28228,6 +28405,7 @@
 互认	gxyw	13
 互访	gxyy	33
 互谅	gxyy	8
+玉	gy	656
 开放式	gyaa	60
 玉茎	gyac	9
 班期	gyad	25
@@ -28463,6 +28641,8 @@
 死亡率	gyyx	37
 不应该	gyyy	257
 天方夜谭	gyyy	29
+上	h	3397
+虎	ha	466
 虐	haag	530
 虎牙	haah	181
 虚荣	haap	67
@@ -28644,6 +28824,7 @@
 眲	hbg	1
 瞎了眼	hbhv	43
 皮耶罗	hblq	10
+皮	hc	491
 卡巴斯基	hcaa	29
 皮革	hcaf	166
 皮靴	hcaf	32
@@ -28727,6 +28908,7 @@
 颇让	hcyh	1
 颇为	hcyl	43
 颇高	hcym	18
+睚	hd	9
 卡耐基	hdad	25
 虚有其表	hdag	10
 矋	hday	1
@@ -28762,6 +28944,7 @@
 眬	hdxn	1
 瞭望	hdyn	34
 占有率	hdyx	52
+肯	he	390
 虎胆龙威	hedd	24
 紫彩乃	heet	13
 肯	hef	390
@@ -28782,6 +28965,7 @@
 瞬即	hevc	25
 睜	hevh	1
 占用率	heyx	19
+睦	hf	43
 眼都花了	hfab	16
 睵	hfak	1
 歧出	hfbm	1
@@ -28833,6 +29017,7 @@
 歧义	hfyq	51
 点击率	hfyx	74
 虚无主义	hfyy	1
+睛	hg	86
 上下其手	hgar	13
 眼珠子	hgbb	49
 凸出	hgbm	45
@@ -28908,6 +29093,7 @@
 目不识丁	hgys	11
 上班族	hgyt	98
 上下文	hgyy	36
+止	hh	223
 卡式	hhaa	31
 上期	hhad	124
 卡其	hhad	122
@@ -29217,6 +29403,7 @@
 上文	hhyy	38
 上方	hhyy	182
 上访	hhyy	83
+步	hi	403
 督工	hiaa	1
 卡洛斯	hiad	28
 上海莱士	hiaf	16
@@ -29321,6 +29508,7 @@
 频谱	hiyu	37
 督府	hiyw	1
 频率	hiyx	174
+旧	hj	327
 旧式	hjaa	15
 卓著	hjaf	13
 旧臣	hjah	1
@@ -29418,6 +29606,7 @@
 桌底	hjyq	13
 旧话	hjyt	1
 旧文	hjyy	12
+占	hk	428
 点菜	hkae	81
 战靴	hkaf	41
 战幕	hkaj	8
@@ -29621,6 +29810,7 @@
 战旗	hkyt	247
 占座	hkyw	28
 战鹰	hkyw	31
+卤	hl	83
 卤菜	hlae	52
 盀	hlf	1
 卤煮	hlft	29
@@ -29650,6 +29840,7 @@
 睏	hlsy	1
 紫罗兰	hluf	82
 卤化	hlwx	1
+贞	hm	148
 贞节	hmab	13
 欳	hmaw	1
 睓	hmaw	1
@@ -29674,6 +29865,7 @@
 上岗证	hmyg	58
 占山为王	hmyg	12
 眼见为实	hmyp	34
+卢	hn	342
 鼎革	hnaf	1
 眠	hnan	83
 虚怀若谷	hnaw	18
@@ -29723,6 +29915,7 @@
 步履维艰	hnxc	9
 眤	hnxn	1
 卢比	hnxx	33
+眯	ho	84
 齢	hobc	1
 歯	hobj	1
 眯起	hofh	18
@@ -29738,6 +29931,7 @@
 䁖	hovg	0
 眯缝	hoxt	9
 眯	hoy	84
+瞎	hp	574
 瞎蒙	hpap	47
 瞎子	hpbb	796
 瞎了	hpbn	154
@@ -29795,6 +29989,7 @@
 瞎诌	hpyq	8
 瞎话	hpyt	64
 瞎说	hpyu	210
+餐	hq	278
 皮尔斯	hqad	38
 睧	hqaj	1
 眂	hqan	1
@@ -29864,6 +30059,7 @@
 餐费	hqxj	312
 卡尔维诺	hqxy	11
 瞻望	hqyn	10
+睥	hr	11
 紫气东来	hrag	34
 眅	hrcy	1
 卡拉奇	hrds	29
@@ -29883,6 +30079,7 @@
 睥	hrtf	11
 眼看着	hrud	45
 眣	hrwy	1
+盯	hs	159
 卡西欧	hsaq	95
 瞟了	hsbn	21
 盯防	hsby	14
@@ -29904,6 +30101,7 @@
 睞	hsww	1
 叔本华	hswx	14
 盯住	hswy	44
+睡	ht	1231
 肯德基	htad	173
 睡卧	htah	34
 睡莲	htal	45
@@ -29977,6 +30175,7 @@
 睡房	htyn	15
 睫毛膏	htyp	77
 睡魔	htys	17
+瞳	hu	109
 上善若水	huai	41
 止痛药	huax	37
 瞳孔	hubn	65
@@ -30017,6 +30216,7 @@
 虞美人	huww	47
 上部结构	huxs	16
 睇	huxt	238
+眼	hv	1089
 眼花	hvaw	114
 眼药	hvax	31
 眼子	hvbb	53
@@ -30088,6 +30288,7 @@
 眼熟	hvyb	144
 眼高	hvym	26
 眼底	hvyq	47
+具	hw	248
 龄	hwbc	129
 龈	hwbe	24
 龌	hwbf	14
@@ -30205,6 +30406,7 @@
 瞧	hwyo	169
 瞧这	hwyp	10
 具文	hwyy	1
+此	hx	484
 此项	hxad	111
 紫菜	hxae	102
 紫藤	hxae	52
@@ -30347,6 +30549,7 @@
 紫夜	hxyw	47
 此文	hxyy	32
 此言	hxyy	24
+眩	hy	24
 眩惑	hyak	11
 矌	hyaw	1
 瞝	hybc	1
@@ -30376,6 +30579,8 @@
 眩	hyxy	24
 盿	hyy	1
 上座率	hyyx	22
+不	i	6802
+江	ia	558
 沾花惹草	iaaa	37
 港式	iaaa	66
 鸿基	iaad	42
@@ -30722,6 +30927,7 @@
 汇率	iayx	143
 汇文	iayy	30
 鸿文	iayy	13
+池	ib	250
 光阴荏苒	ibaa	10
 洗耳恭听	ibak	41
 涵蕴	ibax	1
@@ -30790,6 +30996,7 @@
 涵义	ibyq	29
 池州	ibyt	91
 滁州	ibyt	128
+汉	ic	404
 汗马功劳	icaa	11
 汉斯	icad	46
 泾	icag	62
@@ -30933,6 +31140,7 @@
 汉族	icyt	192
 汉唐	icyv	45
 汊	icyy	18
+尖	id	168
 洛克菲勒	idaa	26
 常春藤	idae	31
 湖东	idai	38
@@ -31112,6 +31320,7 @@
 湖州	idyt	163
 汰	idyy	31
 湖广	idyy	14
+肖	ie	442
 淫邪	ieah	13
 浮萍	ieai	39
 淫荡	ieai	151
@@ -31258,6 +31467,7 @@
 肖鹰	ieyw	9
 汲	ieyy	31
 涿	ieyy	19
+法	if	807
 法式	ifaa	76
 潜藏	ifad	20
 灞	ifae	17
@@ -31558,6 +31768,7 @@
 潮州	ifyt	134
 法郎	ifyv	23
 法文	ifyy	28
+汪	ig	373
 清蒸	igab	83
 清苦	igad	40
 汧	igah	1
@@ -31864,6 +32075,7 @@
 清夜	igyw	11
 省政府	igyw	64
 浅议	igyy	24
+小	ih	2226
 小工	ihaa	80
 小节	ihab	42
 波斯	ihad	170
@@ -32276,6 +32488,7 @@
 小卒	ihyw	28
 小议	ihyy	17
 氺	ihyy	1
+水	ii	1138
 浩浩荡荡	iiaa	38
 清洁工	iiaa	55
 泼水节	iiab	39
@@ -32711,6 +32924,7 @@
 小小说	iiyu	18
 消夜	iiyw	1
 水文	iiyy	61
+浊	ij	39
 清明节	ijab	47
 滭	ijaf	1
 渱	ijag	1
@@ -32924,6 +33138,7 @@
 温良	ijyv	18
 渂	ijyy	1
 温文	ijyy	15
+澡	ik	254
 溃散	ikae	13
 渝中区	ikaq	61
 尖嘴薄舌	ikat	1
@@ -33004,6 +33219,7 @@
 涡旋	ikyt	18
 没听说	ikyu	92
 小品文	ikyy	8
+渐	il	57
 漍	ilag	1
 法轮功	ilal	58
 举国若狂	ilaq	1
@@ -33110,6 +33326,7 @@
 省辖市	ilym	12
 渐变	ilyo	103
 流连忘返	ilyr	31
+没	im	5078
 濺	imaa	1
 灔	imac	1
 油藏	imad	23
@@ -33497,6 +33714,7 @@
 没谁	imyw	153
 洞府	imyw	34
 汎	imyy	1
+沁	in	116
 泥工	inaa	64
 澱	inac	1
 汛期	inad	65
@@ -33675,6 +33893,7 @@
 浕	inyu	1
 泤	inyw	1
 沢	inyy	1
+淡	io	225
 常数项	ioad	11
 淡雅	ioah	68
 淡薄	ioai	47
@@ -33743,6 +33962,7 @@
 淡市	ioym	1
 淡忘	ioyn	82
 兴业证券	ioyu	19
+学	ip	1144
 学工	ipaa	24
 浓荫	ipab	12
 学期	ipad	189
@@ -34232,6 +34452,7 @@
 学文	ipyy	40
 常言	ipyy	15
 深广	ipyy	11
+光	iq	848
 逃匿	iqaa	12
 沉鱼落雁	iqad	30
 泡菜	iqae	87
@@ -34527,6 +34748,7 @@
 兤	iqyw	1
 汋	iqyy	1
 汣	iqyy	1
+泊	ir	111
 派工	iraa	62
 小白菜	irae	86
 激荡	irai	30
@@ -34695,6 +34917,7 @@
 没的说	iryu	58
 小年夜	iryw	10
 泝	iryy	1
+洒	is	120
 漆工	isaa	30
 光棍节	isab	35
 法西斯	isad	41
@@ -34917,6 +35140,7 @@
 河床	isys	34
 酒旗	isyt	1
 沭	isyy	31
+少	it	1382
 学徒工	itaa	26
 洛萨	itab	24
 海苔	itac	81
@@ -35386,6 +35610,7 @@
 省府	ityw	21
 活该	ityy	352
 浩方	ityy	98
+洋	iu	351
 洋式	iuaa	1
 省立医院	iuab	31
 洋芋	iuag	66
@@ -35632,6 +35857,7 @@
 水立方	iuyy	63
 洋文	iuyy	33
 潣	iuyy	1
+当	iv	1093
 小娘惹	ivad	14
 当期	ivad	61
 潯	ivaf	1
@@ -35813,6 +36039,7 @@
 汝州	ivyt	61
 当夜	ivyw	19
 汍	ivyy	1
+兴	iw	510
 沃华医药	iwaa	16
 举荐	iwad	42
 涂鸦	iwah	105
@@ -36046,6 +36273,7 @@
 兴许	iwyt	65
 沧州	iwyt	185
 沈从文	iwyy	22
+涨	ix	605
 涨落	ixai	10
 渳	ixbg	1
 涨了	ixbn	169
@@ -36106,6 +36334,7 @@
 涨高	ixym	15
 灤	ixys	1
 灣	ixyx	1
+注	iy	311
 流式	iyaa	26
 浒苔	iyac	28
 渡	iyac	118
@@ -36459,6 +36688,8 @@
 游说	iyyu	37
 常言说得好	iyyv	1
 流言	iyyy	38
+是	j	7674
+虹	ja	203
 暑期工	jaaa	66
 暴牙	jaah	22
 暱	jaak	1
@@ -36615,6 +36846,7 @@
 蝶恋	jayo	55
 晓谕	jayw	9
 暴率	jayx	18
+最	jb	1159
 最苦	jbad	27
 最能	jbce	55
 最	jbcu	1159
@@ -36722,6 +36954,7 @@
 最亮	jbyp	54
 最底	jbyq	33
 临阵磨枪	jbys	11
+紧	jc	388
 贤臣	jcah	10
 昪	jcaj	1
 竖子	jcbb	12
@@ -36831,6 +37064,7 @@
 螞	jcy	1
 紧裹	jcyj	1
 贤良	jcyv	22
+晨	jd	359
 是非功过	jdaf	1
 景泰蓝	jdaj	40
 曞	jday	1
@@ -36918,6 +37152,7 @@
 晨读	jdyf	52
 星辰诀	jdyn	8
 星辰变	jdyo	30
+明	je	827
 明基	jead	49
 明子	jebb	33
 蜉	jebg	1
@@ -37069,6 +37304,7 @@
 明朗	jeyv	68
 昅	jeyy	1
 明文	jeyy	44
+时	jf	1107
 时节	jfab	53
 时期	jfad	202
 暑期	jfad	218
@@ -37281,6 +37517,7 @@
 里说	jfyu	35
 蛇夫座	jfyw	13
 时文	jfyy	11
+量	jg	663
 蚈	jgah	1
 师范	jgai	283
 旦暮	jgaj	1
@@ -37536,6 +37773,7 @@
 是谁	jgyw	506
 贤妻良母	jgyx	60
 是该	jgyy	59
+早	jh	1444
 早期	jhad	120
 虫牙	jhah	25
 虫草	jhaj	67
@@ -37703,6 +37941,7 @@
 申论	jhyw	58
 早该	jhyy	66
 畅言	jhyy	16
+晃	ji	157
 时光荏苒	jiaa	25
 晃荡	jiai	49
 蟝	jias	1
@@ -37749,6 +37988,7 @@
 明治维新	jixu	15
 曳光弹	jixu	8
 临沂市	jiym	84
+昌	jj	343
 临时工	jjaa	101
 日式	jjaa	89
 明日黄花	jjaa	9
@@ -37922,6 +38162,7 @@
 日文	jjyy	109
 日日夜夜	jjyy	38
 时时刻刻	jjyy	79
+蝇	jk	42
 虹口区	jkaq	51
 蜎	jkeg	1
 曼哈顿	jkgb	55
@@ -37956,6 +38197,7 @@
 暴跳如雷	jkvf	15
 是哪个	jkwh	260
 晨鸣纸业	jkxo	15
+曙	jl	51
 蟈	jlag	1
 蛊惑	jlak	64
 旱鸭子	jlbb	54
@@ -38017,6 +38259,7 @@
 是因为	jlyl	190
 日思夜想	jlys	21
 螺旋	jlyt	112
+遇	jm	216
 蛐	jmag	16
 愚蒙	jmap	1
 晪	jmaw	1
@@ -38120,6 +38363,7 @@
 蚒	jmyg	1
 昆山市	jmym	68
 电风扇	jmyn	157
+电	jn	815
 电工	jnaa	188
 明尼苏达	jnad	11
 电芯	jnan	63
@@ -38280,6 +38524,7 @@
 日心说	jnyu	8
 电文	jnyy	29
 蚇	jnyy	1
+显	jo	237
 显著	joaf	113
 显荣	joap	1
 显出	jobm	97
@@ -38338,6 +38583,7 @@
 显灵	jovo	27
 显像	jowq	17
 炚	joy	1
+晕	jp	983
 晕菜	jpae	41
 晕了	jpbn	185
 电视台	jpck	167
@@ -38418,6 +38664,7 @@
 蛇	jpxn	340
 蛇纹	jpxy	35
 蛇魔	jpys	28
+晚	jq	839
 歇工	jqaa	1
 晚节	jqab	14
 晚期	jqad	92
@@ -38590,6 +38837,7 @@
 题外话	jqyt	28
 旳	jqyy	1
 虳	jqyy	1
+蝗	jr	17
 最后通牒	jrct	8
 昄	jrcy	1
 蛌	jrcy	1
@@ -38638,6 +38886,7 @@
 歇后语	jryg	46
 曒	jryt	1
 蚸	jryy	1
+果	js	369
 果菜	jsae	23
 果蔬	jsan	85
 果子	jsbb	210
@@ -38723,6 +38972,7 @@
 晒衣	jsye	19
 日本语	jsyg	24
 临机应变	jsyy	1
+昨	jt	161
 临工	jtaa	42
 监工	jtaa	48
 星期	jtad	673
@@ -38980,6 +39230,7 @@
 星夜	jtyw	31
 星座	jtyw	207
 昨夜	jtyw	76
+暗	ju	293
 暗藏	juad	62
 蛢	juah	1
 蟙	juaj	1
@@ -39122,6 +39373,7 @@
 蜕变	juyo	70
 暗夜	juyw	160
 暗访	juyy	60
+归	jv	290
 归期	jvad	22
 昭著	jvaf	8
 蟳	jvaf	1
@@ -39277,6 +39529,7 @@
 照应	jvyi	66
 照亮	jvyp	58
 照说	jvyu	32
+蛤	jw	124
 暑假工	jwaa	144
 愚人节	jwab	40
 蟘	jwam	1
@@ -39338,6 +39591,7 @@
 蟭	jwyo	1
 暹	jwyp	10
 蜕化变质	jwyr	1
+昆	jx	162
 蛛丝马迹	jxcy	29
 里约大冒险	jxdb	20
 昆布	jxdm	21
@@ -39382,6 +39636,7 @@
 蟣	jxxt	1
 歞	jxxw	1
 曵	jxyi	1
+景	jy	358
 旷工	jyaa	105
 蛀牙	jyah	113
 螺旋藻	jyai	42
@@ -39538,6 +39793,8 @@
 电话亭	jyyp	28
 蚁族	jyyt	19
 易语言	jyyy	99
+中	k	2469
+呀	ka	2553
 咬牙切齿	kaah	32
 吴莹莹	kaap	17
 中医药	kaax	114
@@ -39644,6 +39901,7 @@
 呓语	kayg	23
 嚆	kayk	1
 中英文	kayy	83
+啊	kb	8466
 囁	kbbb	1
 吼了	kbbn	46
 嗫	kbcc	16
@@ -39699,6 +39957,7 @@
 贵阳市	kbym	106
 叩谢	kbyt	19
 叩诊	kbyw	19
+吧	kc	5280
 哈马斯	kcad	9
 邑	kcb	67
 嗓子	kcbb	192
@@ -39752,6 +40011,7 @@
 吧主	kcyg	95
 叹词	kcyn	1
 只能说	kcyu	124
+顺	kd	444
 咗	kdag	1
 中成药	kdax	65
 别克英朗	kday	12
@@ -39910,6 +40170,7 @@
 喊话	kdyt	104
 叶大鹰	kdyw	8
 呔	kdyy	32
+吸	ke	312
 哺乳期	kead	61
 遗腹子	kebb	17
 吸取	kebc	125
@@ -39972,6 +40233,7 @@
 唱脸谱	keyu	10
 吸	keyy	312
 啄	keyy	37
+叶	kf	503
 叶芽	kfaa	8
 叶茂	kfad	20
 味蕾	kfaf	38
@@ -40182,6 +40444,7 @@
 口无遮拦	kfyr	29
 喷施	kfyt	25
 哪地方	kfyy	15
+呈	kg	160
 哈理工	kgaa	22
 咞	kgah	1
 哢	kgah	1
@@ -40410,6 +40673,7 @@
 顺天应人	kgyw	1
 呈文	kgyy	13
 唔该	kgyy	32
+中	kh	2469
 中式	khaa	148
 嚱	khaa	1
 踐	khaa	1
@@ -41160,6 +41424,7 @@
 忠言	khyy	44
 贵方	khyy	77
 遗言	khyy	85
+吵	ki	498
 啤酒节	kiab	73
 啤酒花	kiaw	29
 嗨药	kiax	10
@@ -41236,6 +41501,7 @@
 吵人	kiww	19
 嘻游记	kiyn	24
 吟游诗人	kiyw	18
+虽	kj	137
 嗶	kjaf	1
 嚗	kjai	1
 喝蓝	kjaj	8
@@ -41338,6 +41604,7 @@
 喝高	kjym	31
 唱词	kjyn	22
 虽说	kjyu	123
+吕	kk	353
 品节	kkab	1
 品项	kkad	61
 咬咬牙	kkah	36
@@ -41637,6 +41904,7 @@
 口谕	kkyw	10
 骂谁	kkyw	113
 唯唯诺诺	kkyy	22
+另	kl	360
 中国式	klaa	33
 中国工程院	klab	1
 中国菜	klae	15
@@ -41848,6 +42116,7 @@
 别说	klyu	313
 别论	klyw	19
 另议	klyy	28
+员	km	538
 员工	kmaa	631
 噥	kmae	1
 嗣	kmak	43
@@ -41963,6 +42232,7 @@
 吊床	kmys	52
 吊旗	kmyt	74
 叶贝文	kmyy	12
+叫	kn	2177
 叫苦	knad	22
 叫菜	knae	1
 呡	knan	1
@@ -42068,6 +42338,7 @@
 叫谁	knyw	68
 呎	knyy	1
 唯心主义	knyy	17
+噗	ko	548
 咪芯	koan	10
 噗通	koce	28
 中粮地产	kofu	42
@@ -42088,6 +42359,7 @@
 中粮集团	kowl	14
 吙	koy	1
 咪	koy	230
+喧	kp	39
 史密斯	kpad	73
 嗐	kpdk	1
 喧宾夺主	kpdy	18
@@ -42138,6 +42410,7 @@
 噾	kpwj	1
 听之任之	kpwp	14
 咜	kpxn	1
+史	kq	288
 吃错药了	kqab	29
 吹散	kqae	18
 吹落	kqai	13
@@ -42289,6 +42562,7 @@
 鸣谢	kqyt	30
 史论	kqyw	13
 中外文	kqyy	8
+听	kr	1229
 喷气式	kraa	15
 唣	kran	1
 听取	krbc	96
@@ -42393,6 +42667,7 @@
 听说	kryu	513
 听诊	kryw	33
 听谁	kryw	56
+呆	ks	457
 叶梓萱	ksap	14
 中西医	ksat	66
 中西医结合	ksaw	24
@@ -42453,6 +42728,7 @@
 唻	ksww	1
 呆住	kswy	30
 中西方	ksyy	18
+呼	kt	212
 吃得苦中苦	ktaa	22
 中秋节	ktab	83
 吃苦	ktad	124
@@ -42710,6 +42986,7 @@
 咋说	ktyu	172
 叺	ktyy	1
 唯物主义	ktyy	23
+啼	ku	30
 咬牙	kuah	59
 哪门子	kubb	45
 嗍	kube	8
@@ -42800,6 +43077,7 @@
 串亲访友	kuyd	1
 口头语	kuyg	52
 品头论足	kuyk	9
+哪	kv	1838
 哪项	kvad	43
 噚	kvaf	1
 叧	kvb	1
@@ -42895,6 +43173,7 @@
 叨念	kvwy	10
 哪张	kvxt	96
 史努比	kvxx	49
+只	kw	1398
 哈斯	kwad	75
 唯其	kwad	1
 唯恐	kwam	35
@@ -43110,6 +43389,7 @@
 别人说	kwyu	66
 只说	kwyu	99
 只认	kwyw	42
+哟	kx	917
 喙	kxey	14
 嚩	kxgf	1
 叱责	kxgm	1
@@ -43147,6 +43427,7 @@
 喈	kxxr	25
 嘰	kxxt	1
 吆	kxy	63
+嘛	ky	2033
 喥	kyac	1
 贵州茅台	kyac	21
 嗻	kyao	1
@@ -43242,6 +43523,8 @@
 另请高明	kyyj	14
 唱高调	kyym	9
 听说读写	kyyp	22
+国	l	781
+轼	la	26
 軾	laag	1
 轼	laag	26
 黑茫茫	laai	1
@@ -43294,6 +43577,7 @@
 黑芝麻	lays	62
 羁旅	layt	11
 加藤鹰	layw	31
+囝	lb	19
 男孩子	lbbb	176
 轰隆隆	lbbt	32
 輙	lbcy	1
@@ -43321,6 +43605,7 @@
 国际化	lbwx	69
 因陋就简	lbyt	1
 国际主义	lbyy	1
+轻	lc	305
 轻工	lcaa	73
 轻	lcag	305
 轻巧	lcag	65
@@ -43433,6 +43718,7 @@
 轻放	lcyt	26
 轻率	lcyx	18
 轻言	lcyy	36
+因	ld	579
 因式	ldaa	20
 因其	ldad	31
 畴昔	ldaj	1
@@ -43585,6 +43871,7 @@
 恩施	ldyt	147
 罪有应得	ldyt	18
 軚	ldyy	1
+胃	le	227
 回肠荡气	lear	1
 胃药	leax	49
 鸭脖子	lebb	44
@@ -43619,6 +43906,7 @@
 轁	levg	1
 回肠九转	levl	1
 圆月弯刀	leyv	20
+轩	lf	315
 罢工	lfaa	94
 黑工	lfaa	18
 黑基	lfad	10
@@ -44043,6 +44331,7 @@
 默认	lfyw	342
 转文	lfyy	11
 黑方	lfyy	32
+车	lg	1256
 车工	lgaa	71
 车匪	lgad	1
 国葬	lgag	9
@@ -44342,6 +44631,7 @@
 国旗	lgyt	106
 车座	lgyw	38
 国文	lgyy	28
+四	lh	924
 四节	lhab	57
 四期	lhad	98
 四项	lhad	73
@@ -44550,6 +44840,7 @@
 轻举妄动	liyf	21
 四海为家	liyp	26
 恩深义重	liyt	1
+辊	lj	72
 罗曼蒂克	ljad	26
 罼	ljaf	1
 车易通	ljce	14
@@ -44575,6 +44866,7 @@
 輥	ljxx	1
 辊	ljxx	72
 加盟店	ljyh	69
+加	lk	2205
 加工	lkaa	412
 架式	lkaa	12
 加菲	lkad	55
@@ -44916,6 +45208,7 @@
 回廊	lkyy	30
 回文	lkyy	21
 回访	lkyy	314
+男	ll	1273
 男工	llaa	27
 男式	llaa	69
 男鞋	llaf	158
@@ -45063,6 +45356,7 @@
 圐	llyv	1
 男方	llyy	125
 驾轻就熟	llyy	16
+轴	lm	316
 轴承	lmbd	250
 繋	lmci	1
 撃	lmcr	1
@@ -45106,6 +45400,7 @@
 圆周率	lmyx	37
 甲骨文	lmyy	51
 軓	lmyy	1
+思	ln	440
 罠	lnab	1
 輾	lnae	1
 辗	lnae	17
@@ -45177,6 +45472,7 @@
 思变	lnyo	8
 思恋	lnyo	61
 思议	lnyy	70
+辚	lo	1
 轛	logf	1
 黑糖玛奇朵	logm	19
 轐	logy	1
@@ -45189,6 +45485,7 @@
 输精管	lotp	18
 黑糖群侠传	lovw	15
 恩断义绝	loyx	28
+边	lp	811
 罗密欧与朱丽叶	lpak	14
 罗密欧	lpaq	52
 辖区	lpaq	137
@@ -45354,6 +45651,7 @@
 连州	lpyt	49
 边说	lpyu	39
 连夜	lpyw	50
+罗	lq	648
 软工	lqaa	22
 罗斯	lqad	71
 罗勒	lqaf	19
@@ -45506,6 +45804,7 @@
 软座	lqyw	19
 畂	lqyy	1
 软文	lqyy	113
+斩	lr	187
 车把式	lraa	1
 贺拉斯	lrad	24
 斩获	lraq	22
@@ -45583,6 +45882,7 @@
 连接线	lrxg	75
 暂离	lryb	90
 回报率	lryx	43
+困	ls	486
 困苦	lsad	29
 恩格斯	lsad	24
 困惑	lsak	85
@@ -45627,6 +45927,7 @@
 困人	lsww	24
 困住	lswy	53
 因材施教	lsyf	31
+力	lt	659
 图式	ltaa	14
 力荐	ltad	22
 图区	ltaq	31
@@ -45801,6 +46102,7 @@
 图谱	ltyu	82
 略论	ltyw	1
 图文	ltyy	143
+较	lu	269
 軿	luah	1
 罗普斯金	luaq	11
 圈子	lubb	173
@@ -45897,6 +46199,7 @@
 较高	luym	152
 回头率	luyx	50
 较广	luyy	23
+轨	lv	102
 软刀子	lvbb	8
 囡	lvd	55
 男女老少	lvfi	24
@@ -45926,6 +46229,7 @@
 轨迹	lvyo	124
 軔	lvyy	1
 轫	lvyy	1
+办	lw	1045
 轮式	lwaa	23
 恩华药业	lwao	8
 办公区	lwaq	87
@@ -46102,6 +46406,7 @@
 界说	lwyu	1
 圀	lwyv	1
 轮廓	lwyy	92
+累	lx	907
 累世	lxan	10
 国统区	lxaq	1
 累了	lxbn	239
@@ -46159,6 +46464,7 @@
 羉	lxyi	1
 圞	lxys	1
 圝	lxyx	1
+罚	ly	198
 国庆节	lyab	84
 四方阵	lybl	9
 轍	lyct	1
@@ -46214,6 +46520,8 @@
 田文华	lywx	8
 轻言细语	lyxy	7
 置诸高阁	lyyu	1
+同	m	704
+曲	ma	338
 同甘共苦	maaa	38
 典藏	maad	50
 典雅	maah	69
@@ -46336,6 +46644,7 @@
 贼亮	mayp	10
 曲谱	mayu	50
 曲率	mayx	24
+邮	mb	244
 邮码	mbdc	8
 周防雪子	mbfb	10
 邮址	mbfh	1
@@ -46383,6 +46692,7 @@
 邮编	mbxy	228
 邮市	mbym	12
 邮亭	mbyp	16
+凤	mc	433
 岜	mcb	17
 凤阳	mcbj	67
 嵾	mcce	1
@@ -46422,6 +46732,7 @@
 凤仪	mcwy	31
 贻误	mcyk	15
 财通证券	mcyu	9
+央	md	112
 帆布鞋	mdaf	72
 贝克莱	mdag	7
 巁	mday	1
@@ -46527,6 +46838,7 @@
 賎	mdxy	1
 央请	mdyg	1
 财达证券	mdyu	13
+骨	me	337
 髒	meaa	1
 骨节	meab	39
 崩落	meai	1
@@ -46635,6 +46947,7 @@
 岌	meyu	1
 骸	meyw	30
 岋	meyy	1
+财	mf	255
 周期	mfad	246
 贝塔斯曼	mfaj	8
 賳	mfak	1
@@ -46850,6 +47163,7 @@
 周详	mfyu	16
 风云变幻	mfyx	12
 雕文	mfyy	88
+同	mg	704
 同期	mgad	128
 崋	mgaf	1
 岍	mgah	1
@@ -47051,6 +47365,7 @@
 贴现率	mgyx	10
 同文	mgyy	13
 同方	mgyy	72
+由	mh	721
 巇	mhaa	1
 帴	mhaa	1
 巘	mhad	1
@@ -47238,6 +47553,7 @@
 由衷	mhyk	41
 帐户	mhyn	77
 由谁	mhyw	19
+峭	mi	16
 同济大学	midi	50
 巌	midt	1
 峭	mieg	16
@@ -47289,6 +47605,7 @@
 夙兴夜寐	miyp	1
 周学文	miyy	8
 风光旖旎	miyy	7
+则	mj	411
 曲日东	mjai	9
 风景区	mjaq	78
 周星驰	mjcb	165
@@ -47336,6 +47653,7 @@
 赐给	mjxw	31
 崐	mjxx	1
 崑	mjxx	1
+迥	mk	13
 风吹草动	mkaf	29
 嶯	mkbt	1
 冋	mkd	1
@@ -47370,6 +47688,7 @@
 嶉	mkwy	1
 帧中继	mkxo	9
 周口店	mkyh	18
+崭	ml	20
 飚车世界	mlal	9
 屴	mlb	1
 崽子	mlbb	158
@@ -47397,6 +47716,7 @@
 贝因美	mlug	35
 崭新	mlus	63
 内罗毕	mlxx	16
+册	mm	256
 删节	mmab	15
 巾帼英雄	mmad	14
 嶩	mmae	1
@@ -47595,6 +47915,7 @@
 岗亭	mmyp	61
 山鹰	mmyw	60
 曲曲弯弯	mmyy	1
+岂	mn	50
 丹尼斯	mnad	62
 岷	mnan	50
 凯莉	mnat	33
@@ -47673,6 +47994,7 @@
 凯旋	mnyt	106
 赆	mnyu	1
 凯文	mnyy	67
+赕	mo	1
 同类项	moad	19
 风烛残年	mogr	11
 嶪	mogw	1
@@ -47689,6 +48011,7 @@
 帕米尔	moqi	16
 内燃机	mosm	27
 嵝	movg	1
+迪	mp	293
 财神节	mpab	9
 贮藏	mpad	31
 崇敬	mpaq	31
@@ -47753,6 +48076,7 @@
 迪安诊断	mpyo	12
 崇州	mpyt	70
 崇文	mpyy	39
+风	mq	720
 见工	mqaa	17
 见其	mqad	8
 刚巧	mqag	19
@@ -48112,6 +48436,7 @@
 网文	mqyy	29
 见多识广	mqyy	32
 见谅	mqyy	161
+贩	mr	42
 贩子	mrbb	83
 岅	mrcy	1
 販	mrcy	1
@@ -48141,6 +48466,7 @@
 崥	mrtf	1
 周振华	mrwx	15
 嶊	mrwy	1
+朵	ms	279
 嶘	msaa	1
 朵颐	msah	1
 剁了	msbn	70
@@ -48179,6 +48505,7 @@
 崍	msww	1
 嵀	msyg	1
 山西证券	msyu	17
+几	mt	1171
 嵌入式	mtaa	84
 几节	mtab	49
 几项	mtad	71
@@ -48449,6 +48776,7 @@
 几座	mtyw	48
 几率	mtyx	310
 见利忘义	mtyy	18
+赠	mu	208
 賆	muah	1
 赚取	mubc	80
 赔了	mubn	136
@@ -48552,6 +48880,7 @@
 见好就收	mvyn	62
 岃	mvyu	1
 屻	mvyy	1
+内	mw	951
 肉芽	mwaa	31
 内臣	mwah	1
 内幕	mwaj	106
@@ -48805,6 +49134,7 @@
 内详	mwyu	12
 肉畜	mwyx	11
 内文	mwyy	49
+嶷	mx	9
 曲终奏雅	mxda	1
 冈比亚	mxgo	9
 由弱到强	mxgx	1
@@ -48824,6 +49154,7 @@
 风继续吹	mxxk	18
 财经郎眼	mxyh	37
 见缝就钻	mxyq	1
+凡	my	297
 雘	myac	1
 丹东	myai	132
 凡世	myan	9
@@ -48917,6 +49248,8 @@
 同义词	myyn	48
 凡庸	myyv	1
 风度翩翩	myyy	21
+民	n	472
+民	na	472
 民工	naaa	78
 展期	naad	47
 民革	naaf	22
@@ -49161,6 +49494,7 @@
 民族	nayt	249
 异说	nayu	1
 异议	nayy	145
+敢	nb	910
 屈节	nbab	1
 孱	nbbb	1
 憨子	nbbb	48
@@ -49225,6 +49559,7 @@
 敢为	nbyl	43
 敢说	nbyu	126
 敢言	nbyy	10
+怪	nc	939
 忬	ncbh	1
 憰	ncbk	1
 惨了	ncbn	152
@@ -49311,6 +49646,7 @@
 惨变	ncyo	1
 怪诞	ncyt	18
 怪论	ncyw	15
+居	nd	239
 惰	ndae	23
 墯	ndaf	1
 以大欺小	ndai	26
@@ -49473,6 +49809,7 @@
 异彩纷呈	nexk	1
 惯用语	neyg	11
 忣	neyy	1
+导	nf	266
 慰藉	nfad	40
 懴	nfag	1
 愤	nfam	61
@@ -49687,6 +50024,7 @@
 导论	nfyw	41
 悖论	nfyw	25
 导言	nfyy	16
+怀	ng	274
 情节	ngab	132
 恒基	ngad	73
 懒散	ngae	62
@@ -49943,6 +50281,7 @@
 情话	ngyt	93
 情郎	ngyv	36
 以不变应万变	ngyy	11
+收	nh	1586
 收工	nhaa	108
 收藏	nhad	393
 懅	nhae	1
@@ -50213,6 +50552,7 @@
 疏朗	nhyv	20
 悼文	nhyy	1
 收文	nhyy	48
+悄	ni	51
 恍若	niad	18
 怡海花园	nial	16
 惊涛骇浪	nici	20
@@ -50287,6 +50627,7 @@
 惨淡经营	nixa	1
 尿床	niys	61
 情深义重	niyt	1
+慢	nj	892
 悍匪	njad	47
 懪	njai	1
 慢了	njbn	166
@@ -50366,6 +50707,7 @@
 憬	njyi	25
 悭吝	njyk	10
 心里话	njyt	102
+避	nk	89
 辟邪	nkah	87
 避邪	nkah	19
 避世	nkan	13
@@ -50488,6 +50830,7 @@
 避让	nkyh	42
 避谈	nkyo	1
 发号施令	nkyw	16
+惭	nl	13
 慖	nlag	1
 翼	nlaw	186
 乪	nld	1
@@ -50534,6 +50877,7 @@
 异国他乡	nlwx	17
 愣住	nlwy	33
 愣	nlyn	122
+届	nm	202
 届期	nmad	1
 憹	nmae	1
 刷鞋	nmaf	28
@@ -50622,6 +50966,7 @@
 收购价	nmww	23
 慛	nmwy	1
 忛	nmyy	1
+忆	nn	163
 懒懒散散	nnaa	15
 居心叵测	nnai	19
 惽	nnaj	1
@@ -50952,6 +51297,7 @@
 以己度人	nnyw	8
 乙方	nnyy	516
 己方	nnyy	36
+屡	no	23
 屡获	noaq	11
 发烧友	nodc	33
 屡有	node	1
@@ -50975,6 +51321,7 @@
 屡经	noxc	1
 导火线	noxg	40
 屡试	noya	1
+忱	np	35
 发牢骚	npcc	40
 慎之又慎	npcn	11
 收之桑榆	npcs	1
@@ -51027,6 +51374,7 @@
 已完结	npxf	31
 避实就虚	npyh	7
 收视率	npyx	63
+懈	nq	30
 以多欺少	nqai	38
 惛	nqaj	1
 忯	nqan	1
@@ -51104,6 +51452,7 @@
 懰	nqyj	1
 性解放	nqyt	1
 刷留言	nqyy	26
+怕	nr	1386
 怕苦	nrad	18
 惶惑	nrak	1
 惶恐	nram	45
@@ -51167,6 +51516,7 @@
 忻州	nryt	98
 憿	nryt	1
 怕谁	nryw	51
+怵	ns	18
 尽可能	nsce	115
 性本能	nsce	8
 慓	nsfi	1
@@ -51199,6 +51549,7 @@
 尸横遍野	nsyj	15
 以权谋私	nsyt	22
 怵	nsyy	18
+必	nt	284
 发芽	ntaa	76
 改期	ntad	84
 发散	ntae	41
@@ -51602,6 +51953,7 @@
 发廊	ntyy	64
 发文	ntyy	106
 发言	ntyy	211
+习	nu	241
 买菜	nuae	239
 飞散	nuae	15
 买鞋	nuaf	80
@@ -51852,6 +52204,7 @@
 买方	nuyy	83
 悯	nuyy	22
 憫	nuyy	1
+恨	nv	328
 憳	nvaf	1
 恰如其分	nvaw	15
 恍如隔世	nvba	12
@@ -51896,6 +52249,7 @@
 恨你	nvwq	124
 尽如人意	nvwu	15
 以退为进	nvyf	16
+愉	nw	50
 情人节	nwab	120
 惟其	nwad	1
 恰巧	nwag	42
@@ -52018,6 +52372,7 @@
 鸐	nwyo	1
 以人为镜	nwyq	1
 以人为本	nwys	53
+尼	nx	347
 惯匪	nxad	1
 尼莫	nxaj	41
 屁孩	nxby	57
@@ -52081,6 +52436,7 @@
 屁话	nxyt	134
 尼康	nxyv	95
 惤	nxyx	1
+心	ny	1232
 以其	nyad	32
 心甘	nyaf	24
 以东	nyai	44
@@ -52434,6 +52790,8 @@
 昼夜	nyyw	54
 心率	nyyx	57
 民族主义	nyyy	12
+为	o	1662
+煤	oa	187
 烧菜	oaae	61
 烒	oaag	1
 炼药	oaax	86
@@ -52596,6 +52954,7 @@
 烧结	oaxf	63
 烧纸	oaxq	96
 烟幕弹	oaxu	10
+籽	ob	112
 精卫填海	obfi	30
 籽	obg	112
 邩	obh	1
@@ -52604,6 +52963,7 @@
 籽粒	obou	16
 断了的弦	obrx	12
 断子绝孙	obxb	45
+烃	oc	23
 烃	ocag	23
 燏	ocbk	1
 煣	ocbs	1
@@ -52619,6 +52979,7 @@
 糔	ocyj	1
 粗通文墨	ocyl	1
 烟台市	ocym	78
+类	od	628
 烦劳	odap	22
 爄	oday	1
 糲	oday	1
@@ -52695,6 +53056,7 @@
 烦请	odyg	215
 类库	odyl	26
 粏	odyy	1
+粗	oe	331
 粗工	oeaa	9
 烰	oebg	1
 粗陋	oebg	12
@@ -52752,6 +53114,7 @@
 粗话	oeyt	67
 粗率	oeyx	11
 粗言	oeyy	1
+灶	of	115
 燌	ofam	1
 焼	ofaq	1
 迷魂药	ofax	34
@@ -52816,6 +53179,7 @@
 籿	ofy	1
 烤熟	ofyb	44
 灶房	ofyn	14
+业	og	453
 精工	ogaa	222
 精武英雄	ogad	17
 炖菜	ogae	30
@@ -52972,6 +53336,7 @@
 业主	ogyg	410
 精义	ogyq	1
 精良	ogyv	104
+粘	oh	244
 爐	ohal	1
 爈	ohan	1
 粘附	ohbw	19
@@ -53003,6 +53368,7 @@
 断点续传	ohxw	8
 粘度	ohya	65
 粘剂	ohyj	1
+炒	oi	365
 炒菜	oiae	175
 炒面	oidm	88
 炊沙成饭	oidq	1
@@ -53041,6 +53407,7 @@
 炒熟	oiyb	24
 炒高	oiym	12
 炒房	oiyn	30
+烛	oj	45
 焊工	ojaa	91
 熚	ojaf	1
 爗	ojaf	1
@@ -53118,6 +53485,7 @@
 焊剂	ojyj	25
 爆率	ojyx	165
 火星文	ojyy	35
+炽	ok	53
 火中取栗	okbs	13
 炽盛	okdn	1
 粗中有细	okdx	11
@@ -53135,6 +53503,7 @@
 炽热	okrv	82
 燥热	okrv	49
 炽	okwy	53
+烟	ol	509
 烟幕	olaj	17
 烟草	olaj	122
 烟蒂	olau	23
@@ -53213,6 +53582,7 @@
 烟纸	olxq	11
 烟丝	olxx	36
 精力充沛	olyi	27
+灿	om	177
 燶	omae	1
 粬	omag	1
 炈	omcy	1
@@ -53248,6 +53618,7 @@
 精雕细刻	omxy	9
 烿	omye	1
 数典忘祖	omyp	10
+断	on	401
 断牙	onah	11
 灯心草	onaj	9
 迷情药	onax	10
@@ -53346,6 +53717,7 @@
 烬	onyu	24
 断言	onyy	24
 粎	onyy	1
+炎	oo	291
 火葬	ooag	29
 火苗	ooal	79
 炎黄	ooam	76
@@ -53523,6 +53895,7 @@
 火亮	ooyp	1
 火魔	ooys	47
 炎魔	ooys	212
+迷	op	262
 迷藏	opad	27
 迷茫	opai	170
 迷惑	opak	76
@@ -53601,6 +53974,7 @@
 迷离	opyb	79
 迷恋	opyo	101
 精神文明建设	opyy	15
+炮	oq	578
 粼	oqab	17
 鄰	oqab	1
 粦	oqah	1
@@ -53684,6 +54058,7 @@
 熘	oqyl	13
 燃放	oqyt	30
 灼	oqyy	54
+煌	or	111
 烂摊子	orbb	41
 炍	orcy	1
 粄	orcy	1
@@ -53711,6 +54086,7 @@
 精兵强将	orxu	10
 数据库	oryl	259
 燩	oryt	1
+灯	os	638
 灯节	osab	12
 灯草	osaj	24
 灯芯	osan	41
@@ -53764,6 +54140,7 @@
 灯亮	osyp	31
 灯座	osyw	43
 炢	osyy	1
+烽	ot	71
 灹	otan	1
 籷	otan	1
 炸药	otax	72
@@ -53846,6 +54223,7 @@
 炇	oty	1
 秌	oty	1
 炸房	otyn	95
+料	ou	385
 熾	ouaj	1
 料子	oubb	144
 粒子	oubb	89
@@ -53930,6 +54308,7 @@
 粒度	ouya	47
 烂熟	ouyb	19
 燘	ouyy	1
+娄	ov	116
 燬	ovac	1
 燖	ovaf	1
 数落	ovai	47
@@ -54009,6 +54388,7 @@
 数说	ovyu	9
 数论	ovyw	15
 籾	ovyy	1
+粉	ow	509
 粉蓝	owaj	36
 米袋子	owbb	9
 炝	owbn	29
@@ -54080,6 +54460,7 @@
 焾	owyn	0
 燋	owyo	1
 粉底	owyq	78
+糨	ox	1
 粌	oxhh	1
 纇	oxim	1
 颣	oxim	1
@@ -54096,6 +54477,7 @@
 粉红丝带	oxxg	14
 粃	oxxn	1
 煯	oxxr	1
+米	oy	1115
 糖苷	oyaa	9
 米勒	oyaf	43
 米莱	oyag	26
@@ -54245,6 +54627,8 @@
 粮库	oyyl	47
 米高	oyym	46
 灬	oyyy	332
+这	p	3595
+宽	pa	443
 空荡荡	paai	45
 密匝匝	paam	1
 宽限	pabv	34
@@ -54315,6 +54699,7 @@
 宽衣	paye	16
 宽肩	payn	22
 宽广	payy	54
+字	pb	973
 字节	pbab	104
 字幕	pbaj	187
 初出茅庐	pbay	24
@@ -54382,6 +54767,7 @@
 宻	pcum	1
 宝马女	pcvv	9
 神通广大	pcyd	27
+害	pd	399
 宏基	pdad	94
 宏碁	pdad	36
 福克斯	pdad	116
@@ -54541,6 +54927,7 @@
 豁朗	pdyv	1
 宏论	pdyw	1
 寡言	pdyy	30
+家	pe	2182
 农工	peaa	31
 家臣	peah	22
 农艺	pean	18
@@ -54702,6 +55089,7 @@
 家畜	peyx	39
 家访	peyy	82
 神采奕奕	peyy	23
+守	pf	654
 完工	pfaa	191
 守节	pfab	1
 宗萨	pfab	10
@@ -54927,6 +55315,7 @@
 富士康	pfyv	126
 守夜	pfyw	39
 寒夜	pfyw	45
+定	pg	874
 定式	pgaa	20
 定期	pgad	245
 宝藏	pgad	128
@@ -55216,6 +55605,7 @@
 宝座	pgyw	47
 宇文	pgyy	59
 宣言	pgyy	73
+寂	ph	70
 安眠药	phax	69
 寂静	phge	112
 寂灭	phgo	51
@@ -55232,6 +55622,7 @@
 安卡拉	phru	14
 初战告捷	phtr	1
 视频头	phud	29
+宵	pi	82
 家常菜	piae	69
 穿小鞋	piaf	14
 农学院	pibp	34
@@ -55267,6 +55658,7 @@
 窦漪房	piyn	12
 家常话	piyt	1
 宵夜	piyw	185
+审	pj	242
 穷日子	pjbb	12
 审验	pjcw	33
 幂	pjdh	82
@@ -55352,6 +55744,7 @@
 冥府	pjyw	23
 审议	pjyy	86
 寓言	pjyy	52
+宫	pk	275
 宫苑	pkaq	8
 富贵荣华	pkaw	10
 宫颈	pkca	98
@@ -55404,6 +55797,7 @@
 宫庙	pkym	1
 宫扇	pkyn	14
 空口说白话	pkyy	1
+军	pl	599
 军工	plaa	178
 窝边草	plaj	32
 军功	plal	32
@@ -55528,6 +55922,7 @@
 军旗	plyt	77
 军国主义	plyy	14
 军方	plyy	31
+宙	pm	60
 宙斯	pmad	151
 剜肉医疮	pmau	1
 冗	pmb	18
@@ -55563,6 +55958,7 @@
 鴧	pmwo	1
 冗余	pmwt	44
 神雕侠侣	pmww	90
+官	pn	298
 农民工	pnaa	82
 实习期	pnad	75
 突尼斯	pnad	25
@@ -55714,6 +56110,7 @@
 官府	pnyw	72
 官方	pnyy	361
 密文	pnyy	25
+灾	po	101
 灾区	poaq	39
 灾荒	poay	14
 穿凿附会	pobw	1
@@ -55739,6 +56136,7 @@
 军火商	poum	15
 军火库	poyl	41
 灾变	poyo	41
+之	pp	939
 密密匝匝	ppaa	1
 之苦	ppad	31
 安之若素	ppag	22
@@ -55907,6 +56305,7 @@
 之论	ppyw	18
 家家户户	ppyy	35
 密密麻麻	ppyy	72
+宛	pq	74
 宋钟基	pqad	17
 宛若	pqad	29
 宽银幕	pqaj	8
@@ -55976,6 +56375,7 @@
 福尔摩斯	pqya	66
 寄希望于	pqyg	8
 寄希望	pqyn	20
+宾	pr	188
 神鬼莫测	prai	1
 官卑职小	prbi	1
 宾阳	prbj	56
@@ -56042,6 +56442,7 @@
 牢底	pryq	21
 塞拉摩	prys	12
 宾州	pryt	17
+宁	ps	420
 宁阳	psbj	56
 宋勇	psce	19
 宁夏	psdh	219
@@ -56104,6 +56505,7 @@
 宁为	psyl	14
 宋词	psyn	37
 官样文章	psyu	17
+客	pt	364
 宅	ptab	232
 宅基	ptad	38
 案牍劳形	ptag	1
@@ -56228,6 +56630,7 @@
 客座	ptyw	20
 容积率	ptyx	58
 军委主席	ptyy	12
+实	pu	305
 裓	puaa	1
 襼	puac	1
 初期	puad	145
@@ -56781,6 +57184,7 @@
 初诊	puyw	54
 被谁	puyw	82
 袨	puyx	1
+安	pv	881
 视如草芥	pvaa	1
 鞌	pvaf	1
 安葬	pvag	45
@@ -56927,6 +57331,7 @@
 安放	pvyt	45
 安详	pvyu	59
 安康	pvyv	171
+空	pw	808
 窝工	pwaa	36
 穷苦	pwad	38
 窝藏	pwad	16
@@ -57330,6 +57735,7 @@
 空话	pwyt	45
 空座	pwyw	18
 社会主义	pwyy	100
+它	px	705
 它	pxb	705
 宆	pxb	1
 宖	pxcu	1
@@ -57354,6 +57760,7 @@
 神经兮兮	pxww	31
 补给线	pxxg	24
 它就	pxyi	35
+社	py	299
 祴	pyaa	1
 礼节	pyab	49
 安诺其	pyad	12
@@ -57763,6 +58170,8 @@
 社论	pyyw	13
 写论文	pyyy	35
 祷文	pyyy	13
+我	q	12692
+氏	qa	202
 钳工	qaaa	67
 兔斯基	qaad	37
 鉽	qaag	1
@@ -57934,6 +58343,7 @@
 错话	qayt	23
 昏庸	qayv	16
 错认	qayw	53
+凶	qb	353
 危险期	qbad	29
 鑷	qbbb	1
 镊子	qbbb	60
@@ -58061,6 +58471,7 @@
 怨望	qbyn	1
 狮子座	qbyw	94
 怨言	qbyy	56
+色	qc	817
 色戒	qcaa	106
 狂欢节	qcab	28
 色散	qcae	18
@@ -58169,6 +58580,7 @@
 色谱	qcyu	47
 釵	qcyy	1
 钗	qcyy	52
+然	qd	581
 铸工	qdaa	17
 乐在其中	qdak	31
 迎春花	qdaw	22
@@ -58329,6 +58741,7 @@
 乐而忘返	qdyr	1
 鈦	qdyy	1
 钛	qdyy	81
+角	qe	382
 解散	qeae	231
 解颐	qeah	1
 角落	qeai	157
@@ -58535,6 +58948,7 @@
 触诊	qeyw	19
 鈒	qeyy	1
 钑	qeyy	1
+针	qf	320
 针式	qfaa	42
 鐵	qfag	1
 镇邪	qfah	18
@@ -58662,6 +59076,7 @@
 镇纸	qfxq	15
 针剂	qfyj	45
 象声词	qfyn	12
+钱	qg	2151
 外来工	qgaa	13
 鳠	qgac	1
 鲁莽	qgad	61
@@ -59079,6 +59494,7 @@
 金玉良言	qgyy	23
 鈺	qgyy	1
 钰	qgyy	186
+外	qh	625
 钻戒	qhaa	102
 钀	qhad	1
 鐻	qhae	1
@@ -59305,6 +59721,7 @@
 外族	qhyt	20
 外文	qhyy	50
 外方	qhyy	30
+乐	qi	647
 金沙萨	qiab	10
 金汉斯	qiad	17
 尔雅	qiah	47
@@ -59478,6 +59895,7 @@
 镗床	qiys	21
 乐谱	qiyu	55
 乐府	qiyw	24
+旬	qj	68
 鏎	qjaf	1
 象牙	qjah	85
 鑤	qjai	1
@@ -59574,6 +59992,7 @@
 鉵	qjy	1
 鐛	qjyi	1
 杀虫剂	qjyj	69
+名	qk	787
 句式	qkaa	39
 名节	qkab	15
 名菜	qkae	24
@@ -59840,6 +60259,7 @@
 名族	qkyt	94
 名言	qkyy	98
 钟文	qkyy	21
+甸	ql	65
 链式	qlaa	41
 链子	qlbb	200
 镯子	qlbb	98
@@ -59904,6 +60324,7 @@
 鑼	qlxy	1
 外国语	qlyg	111
 急转弯	qlyo	39
+负	qm	277
 负荆	qmag	43
 钢牙	qmah	34
 铜芯	qman	52
@@ -60072,6 +60493,7 @@
 负义	qmyq	24
 釩	qmyy	1
 钒	qmyy	32
+包	qn	1121
 包工	qnaa	72
 包茎	qnac	50
 包藏	qnad	9
@@ -60392,6 +60814,7 @@
 鉯	qnyw	1
 包庇	qnyx	53
 鈬	qnyy	1
+炙	qo	33
 鱯	qoac	1
 魽	qoaf	1
 鰹	qoaf	1
@@ -60698,6 +61121,7 @@
 鯍	qoyq	1
 鮌	qoyx	1
 魰	qoyy	1
+锭	qp	99
 詹宁斯	qpad	13
 鑧	qpay	1
 钻空子	qpbb	22
@@ -60755,6 +61179,7 @@
 金赛纶	qpxw	16
 夤缘	qpxx	1
 鎺	qpyg	1
+多	qq	2862
 金工	qqaa	50
 多项	qqad	66
 金茂	qqad	59
@@ -61182,6 +61607,7 @@
 釣	qqyy	1
 钓	qqyy	237
 铭文	qqyy	42
+铁	qr	490
 铁工	qraa	21
 名扬花鼓	qraf	10
 铁幕	qraj	12
@@ -61370,6 +61796,7 @@
 锦州	qryt	147
 锦旗	qryt	70
 金牛座	qryw	82
+钉	qs	152
 弑	qsaa	58
 杀戒	qsaa	36
 钉鞋	qsaf	18
@@ -61486,6 +61913,7 @@
 铁杵磨成针	qsyq	15
 杀谁	qsyw	71
 鉥	qsyy	1
+儿	qt	862
 包身工	qtaa	22
 犯戒	qtaa	23
 鱼香茄子	qtab	30
@@ -62110,6 +62538,7 @@
 獷	qtyw	1
 狂言	qtyy	18
 釞	qtyy	1
+匀	qu	65
 儿童节	quab	84
 鸟兽散	quae	1
 鉼	quah	1
@@ -62267,6 +62696,7 @@
 解决方案	quyp	59
 猫头鹰	quyw	93
 名门望族	quyy	9
+争	qv	201
 詹姆斯	qvad	113
 鐞	qvaf	1
 银幕	qvaj	26
@@ -62495,6 +62925,7 @@
 争议	qvyy	126
 釰	qvyy	1
 釼	qvyy	1
+欠	qw	503
 猪八戒	qwaa	151
 猪八戒网	qwam	17
 欠薪	qwau	19
@@ -62643,6 +63074,7 @@
 杀人放火	qwyo	26
 鐎	qwyo	1
 鏶	qwys	1
+镪	qx	15
 煞费苦心	qxan	19
 鱼贯而入	qxdt	9
 久经考验	qxfc	9
@@ -62699,6 +63131,7 @@
 鍇	qxxr	1
 锴	qxxr	48
 鐖	qxxt	1
+久	qy	768
 金鹰节	qyab	12
 勉为其难	qyac	50
 鍍	qyac	1
@@ -62975,6 +63408,8 @@
 留恋	qyyo	106
 留底	qyyq	85
 留言	qyyy	505
+的	r	11250
+找	ra	2262
 拈花惹草	raaa	19
 找茬	raad	114
 拭	raag	26
@@ -63226,6 +63661,7 @@
 措施	rayt	333
 搭话	rayt	38
 找谁	rayw	175
+报	rb	827
 拙著	rbaf	1
 拙荆	rbag	1
 报幕	rbaj	24
@@ -63372,6 +63808,7 @@
 报废	rbyn	191
 报亭	rbyp	40
 报文	rbyy	73
+反	rc	610
 把式	rcaa	21
 返工	rcaa	156
 托马斯	rcad	98
@@ -63659,6 +64096,7 @@
 反方	rcyy	30
 扠	rcyy	1
 瓝	rcyy	1
+拓	rd	132
 拔节	rdab	10
 排期	rdad	120
 掩藏	rdad	22
@@ -63940,6 +64378,7 @@
 排放	rdyt	123
 扙	rdyy	1
 拜访	rdyy	284
+扔	re	522
 援藏	read	23
 扔鞋	reaf	12
 摇荡	reai	14
@@ -64065,6 +64504,7 @@
 授旗	reyt	15
 指腹为婚	reyv	13
 扱	reyy	1
+持	rf	175
 技工	rfaa	103
 掠地攻城	rfaf	1
 技巧	rfag	264
@@ -64357,6 +64797,7 @@
 质谱	rfyu	26
 持论	rfyw	1
 鬼地方	rfyy	39
+后	rg	1649
 兵工	rgaa	20
 后期	rgad	709
 兵戈	rgag	7
@@ -64707,6 +65148,7 @@
 后文	rgyy	25
 后方	rgyy	83
 朱亚文	rgyy	26
+年	rh	1887
 年节	rhab	16
 披萨	rhab	131
 年期	rhad	53
@@ -65092,6 +65534,7 @@
 看谁	rhyw	128
 年率	rhyx	9
 看文	rhyy	23
+朱	ri	593
 㧟	rian	0
 挑花	riaw	24
 朱子	ribb	17
@@ -65270,6 +65713,7 @@
 抄底	riyq	172
 泉州	riyt	258
 朱文	riyy	25
+提	rj	692
 揭幕	rjaj	23
 白晓燕	rjau	8
 提花	rjaw	88
@@ -65440,6 +65884,7 @@
 揭底	rjyq	15
 打电话	rjyt	828
 提议	rjyy	109
+扣	rk	693
 扣划	rkaj	21
 操劳	rkap	72
 扣子	rkbb	165
@@ -65594,6 +66039,7 @@
 揖让	rkyh	23
 拐弯	rkyo	80
 扣率	rkyx	31
+押	rl	195
 舞鞋	rlaf	38
 摑	rlag	1
 摆荡	rlai	1
@@ -65738,6 +66184,7 @@
 摆设	rlym	121
 摆放	rlyt	178
 摆谱	rlyu	22
+抽	rm	634
 制式	rmaa	43
 缺项	rmad	32
 擃	rmae	1
@@ -65993,6 +66440,7 @@
 制订	rmys	61
 揣摩	rmys	42
 投放	rmyt	165
+所	rn	635
 白发苍苍	rnaa	19
 气节	rnab	36
 氨基	rnad	43
@@ -66351,6 +66799,7 @@
 択	rnyy	1
 拟议	rnyy	9
 撰文	rnyy	18
+搂	ro	103
 捉迷藏	road	80
 搂在	rodh	23
 热火朝天	rofg	36
@@ -66376,6 +66825,7 @@
 搂住	rowy	31
 挑灯夜战	royh	11
 失业率	royx	26
+近	rp	562
 失之东隅	rpab	8
 按期	rpad	81
 挖苦	rpad	63
@@ -66643,6 +67093,7 @@
 按说	rpyu	77
 反客为主	rpyy	14
 探访	rpyy	42
+换	rq	1894
 换工	rqaa	8
 鬼节	rqab	37
 托尔斯泰	rqad	22
@@ -66951,6 +67402,7 @@
 扚	rqyy	1
 换句话说	rqyy	32
 的	rqyy	11250
+折	rr	506
 手提式	rraa	30
 白茅	rrac	8
 托拉斯	rrad	8
@@ -67378,6 +67830,7 @@
 换手率	rryx	55
 拆	rryy	616
 誓言	rryy	122
+打	rs	4280
 打工	rsaa	409
 打散	rsae	43
 打靶	rsaf	44
@@ -67609,6 +68062,7 @@
 打谱	rsyu	24
 手机座	rsyw	19
 拉丁文	rsyy	18
+手	rt	1044
 手工	rtaa	283
 播种期	rtad	1
 拖鞋	rtaf	251
@@ -68009,6 +68463,7 @@
 兵行诡道	rtyu	1
 插座	rtyw	232
 插言	rtyy	23
+拉	ru	1201
 拉萨	ruab	149
 拉斯	ruad	37
 接茬	ruad	28
@@ -68362,6 +68817,7 @@
 拉康	ruyv	11
 白羊座	ruyw	65
 接访	ruyy	40
+扫	rv	420
 招工	rvaa	109
 招式	rvaa	75
 招惹	rvad	95
@@ -68658,6 +69114,7 @@
 执	rvyy	111
 扨	rvyy	1
 热议	rvyy	53
+失	rw	163
 操作工	rwaa	74
 失节	rwab	1
 擒人节	rwab	11
@@ -68968,6 +69425,7 @@
 歓	rwyw	1
 失言	rwyy	22
 推广	rwyy	510
+批	rx	485
 批萨	rxab	9
 指节	rxab	17
 墍	rxaf	1
@@ -69110,6 +69568,7 @@
 指说	rxyu	1
 指认	rxyw	24
 批文	rxyy	82
+扩	ry	116
 护工	ryaa	46
 瓜熟蒂落	ryaa	11
 扩散	ryae	92
@@ -69403,6 +69862,8 @@
 护旗	ryyt	23
 抗议	ryyy	82
 白话文	ryyy	24
+要	s	4814
+械	sa	79
 柜式	saaa	48
 模式	saaa	599
 杜蕾斯	saad	96
@@ -69632,6 +70093,7 @@
 梅花鹿	sayn	43
 横蛮	sayo	1
 棋谱	sayu	29
+李	sb	1285
 李斯	sbad	30
 椰菜	sbae	19
 李菁	sbag	24
@@ -69768,6 +70230,7 @@
 李永	sbyn	35
 李广	sbyy	44
 李言	sbyy	16
+权	sc	357
 树荫	scab	35
 权臣	scah	24
 树苗	scal	135
@@ -69882,6 +70345,7 @@
 权变	scyo	1
 相对论	scyw	34
 杈	scyy	19
+枯	sd	69
 梅艳芳菲	sdaa	8
 顶芽	sdaa	15
 楕	sdae	1
@@ -70066,6 +70530,7 @@
 概而言之	sdyp	1
 西三旗	sdyt	38
 杖	sdyy	99
+极	se	257
 李胜基	sead	21
 极其	sead	97
 杉菜	seae	12
@@ -70158,6 +70623,7 @@
 贾乃亮	seyp	100
 极	seyy	257
 椓	seyy	1
+村	sf	845
 枝节	sfab	10
 欛	sfae	1
 飘散	sfae	25
@@ -70451,6 +70917,7 @@
 西二旗	sfyt	45
 杜康	sfyv	54
 本协议	sfyy	94
+本	sg	1052
 西式	sgaa	48
 醆	sgaa	1
 本节	sgab	28
@@ -71032,6 +71499,7 @@
 西方	sgyy	114
 配方	sgyy	176
 酷文	sgyy	8
+相	sh	366
 模具工	shaa	13
 相若	shad	1
 樝	shag	1
@@ -71268,6 +71736,7 @@
 相许	shyt	37
 想说	shyu	212
 相认	shyw	33
+档	si	292
 档期	siad	112
 李学东	siai	13
 李小东	siai	17
@@ -71367,6 +71836,7 @@
 李小华	siwx	17
 桃红	sixa	68
 西游记	siyn	229
+查	sj	952
 查勘	sjad	70
 杨晓芸	sjaf	11
 李晓东	sjai	43
@@ -71490,6 +71960,7 @@
 查房	sjyn	108
 查询	sjyq	567
 查访	sjyy	14
+可	sk	1440
 可欺	skad	1
 可巧	skag	1
 枯叶草	skaj	10
@@ -71699,6 +72170,7 @@
 可说	skyu	93
 歌谱	skyu	43
 可言	skyy	65
+楞	sl	55
 机加工	slaa	66
 槶	slag	1
 李国阳	slbj	8
@@ -71751,6 +72223,7 @@
 樏	slxi	1
 欏	slxy	1
 楞	slyn	55
+机	sm	896
 机工	smaa	43
 檂	smae	1
 机巧	smag	26
@@ -71917,6 +72390,7 @@
 机率	smyx	75
 杋	smyy	1
 桐庐	smyy	79
+杨	sn	935
 榐	snae	1
 可以攻玉	snag	1
 林翠萍	snai	20
@@ -72022,6 +72496,7 @@
 杨奕	snyo	17
 林书豪	snyp	48
 可以说	snyu	108
+杰	so	542
 楼花	soaw	8
 粟子	sobb	11
 杰出	sobm	107
@@ -72088,6 +72563,7 @@
 楼房	soyn	122
 楼亭	soyp	11
 楼座	soyw	25
+棕	sp	148
 枕藉	spad	1
 榨菜	spae	84
 朴宝英	spam	23
@@ -72182,6 +72658,7 @@
 柁	spxn	8
 枕席	spya	15
 西安市	spym	130
+构	sq	82
 柳工	sqaa	58
 柳荫	sqab	21
 桝	sqah	1
@@ -72315,6 +72792,7 @@
 攀谈	sqyo	16
 柳州	sqyt	195
 杓	sqyy	13
+析	sr	70
 板式	sraa	90
 槐荫	srab	41
 杜拉斯	srad	11
@@ -72464,6 +72942,7 @@
 覈	sryt	1
 柝	sryy	10
 檄文	sryy	5
+林	ss	855
 木工	ssaa	156
 林荫	ssab	42
 林莽	ssad	1
@@ -72742,6 +73221,7 @@
 麓	ssyx	47
 梵文	ssyy	25
 禁言	ssyy	369
+格	st	423
 格式	staa	470
 桥基	stad	1
 梅菜	stae	52
@@ -72918,6 +73398,7 @@
 桥底	styq	35
 梅州	styt	126
 格言	styy	62
+样	su	1271
 样式	suaa	218
 校勘	suad	9
 栟	suah	1
@@ -73126,6 +73607,7 @@
 校旗	suyt	8
 覆盖率	suyx	55
 校方	suyy	47
+要	sv	4814
 根式	svaa	38
 根茎	svac	36
 檓	svac	1
@@ -73304,6 +73786,7 @@
 概论	svyw	192
 概率	svyx	195
 杒	svyy	1
+检	sw	200
 李俊基	swad	21
 松散	swae	50
 橙黄	swam	28
@@ -73540,6 +74023,7 @@
 相依为命	swyw	38
 机会主义	swyy	1
 醉翁亭记	swyy	17
+楷	sx	95
 机缘巧合	sxaw	26
 柳绿花红	sxax	1
 椽子	sxbb	12
@@ -73593,6 +74077,7 @@
 機	sxxt	1
 李维维	sxxw	15
 梦幻诛仙	sxyw	24
+术	sy	239
 桩基	syad	121
 樜	syao	1
 櫎	syaw	1
@@ -73752,6 +74237,8 @@
 述说	syyu	45
 概率论	syyw	33
 柱廊	syyy	9
+和	t	3442
+长	ta	1132
 长工	taaa	34
 毛茸茸	taab	36
 长期	taad	431
@@ -74052,6 +74539,7 @@
 长夜	tayw	54
 长廊	tayy	54
 长方	tayy	58
+季	tb	334
 季节	tbab	224
 自取其辱	tbad	27
 自取其咎	tbat	1
@@ -74105,6 +74593,7 @@
 辞职信	tbwy	24
 季度	tbya	252
 得陇望蜀	tbyl	10
+么	tc	2815
 私藏	tcad	47
 径	tcag	108
 私募	tcaj	102
@@ -74207,6 +74696,7 @@
 很难说	tcyu	47
 先验论	tcyw	1
 私访	tcyy	13
+知	td	524
 德克萨斯	tdaa	20
 短工	tdaa	24
 辞工	tdaa	91
@@ -74628,6 +75118,7 @@
 短文	tdyy	64
 第三方	tdyy	222
 箴言	tdyy	34
+秀	te	650
 船工	teaa	15
 筋节	teab	1
 艧	teac	1
@@ -74966,6 +75457,7 @@
 舷	teyx	16
 彶	teyy	1
 我爱记歌词	teyy	17
+行	tf	1982
 等式	tfaa	37
 第二节	tfab	77
 先期	tfad	43
@@ -75636,6 +76128,7 @@
 德文	tfyy	38
 行文	tfyy	52
 造访	tfyy	37
+生	tg	999
 惩戒	tgaa	441
 重工	tgaa	140
 熏蒸	tgab	68
@@ -76116,6 +76609,7 @@
 重说	tgyu	28
 臭豆腐	tgyw	80
 征文	tgyy	95
+处	th	696
 版式	thaa	62
 算式	thaa	41
 延期	thad	172
@@ -76566,6 +77060,7 @@
 自认	thyw	66
 息率	thyx	8
 处方	thyy	102
+秒	ti	1220
 复活节	tiab	87
 每学期	tiad	41
 毛泽东	tiai	135
@@ -76701,6 +77196,7 @@
 稍许	tiyt	19
 利润率	tiyx	53
 衍文	tiyy	1
+得	tj	1957
 复工	tjaa	45
 复式	tjaa	90
 馢	tjaa	1
@@ -77018,6 +77514,7 @@
 利率	tjyx	146
 复方	tjyy	134
 复议	tjyy	64
+各	tk	714
 各式	tkaa	47
 程式	tkaa	39
 各项	tkad	266
@@ -77243,6 +77740,7 @@
 和谁	tkyw	196
 和谐	tkyx	263
 各方	tkyy	92
+务	tl	196
 务工	tlaa	98
 第四节	tlab	53
 粤菜	tlae	45
@@ -77450,6 +77948,7 @@
 血迹	tlyo	73
 血魔	tlys	134
 血族	tlyt	119
+向	tm	733
 向其	tmad	31
 奥斯	tmad	48
 躲藏	tmad	33
@@ -77778,6 +78277,7 @@
 颓唐	tmyv	14
 秃鹰	tmyw	40
 自由主义	tmyy	17
+秘	tn	119
 各司其职	tnab	34
 笢	tnab	1
 各尽其能	tnac	1
@@ -77896,6 +78396,7 @@
 得心应手	tnyr	36
 笖	tnyw	1
 秘方	tnyy	97
+秋	to	441
 翻工	toaa	21
 愁苦	toad	20
 番茄	toal	173
@@ -78070,6 +78571,7 @@
 秋夜	toyw	20
 秉烛夜谈	toyy	9
 释文	toyy	10
+管	tp	1049
 管工	tpaa	28
 知之甚少	tpai	14
 管区	tpaq	32
@@ -78197,6 +78699,7 @@
 知之为知之	tpyp	14
 自定义	tpyq	250
 行军床	tpys	14
+称	tq	396
 籛	tqaa	1
 称其	tqad	13
 各负其责	tqag	21
@@ -78396,6 +78899,7 @@
 称说	tqyu	1
 生儿育女	tqyv	18
 彴	tqyy	1
+物	tr	354
 特工	traa	133
 犕	trae	1
 箝	traf	1
@@ -78792,6 +79296,7 @@
 射手座	tryw	66
 牲畜	tryx	42
 我方	tryy	180
+条	ts	821
 箱式	tsaa	29
 奥林匹克	tsad	53
 奥林匹亚	tsag	11
@@ -78905,6 +79410,7 @@
 箱底	tsyq	39
 条文	tsyy	43
 秫	tsyy	1
+笔	tt	426
 生生世世	ttaa	52
 竹节	ttab	50
 得利斯	ttad	29
@@ -79210,6 +79716,7 @@
 毛利率	ttyx	68
 先入为主	ttyy	28
 彻彻底底	ttyy	45
+科	tu	490
 冬节	tuab	1
 冬藏	tuad	1
 剩菜	tuae	47
@@ -79477,6 +79984,7 @@
 冬夜	tuyw	34
 税率	tuyx	90
 乘方	tuyy	24
+委	tv	216
 很苦	tvad	57
 很菜	tvae	81
 很巧	tvag	29
@@ -79676,6 +80184,7 @@
 笂	tvyu	1
 处女座	tvyw	102
 秇	tvyy	1
+答	tw	333
 符节	twab	8
 自食其果	twaj	16
 自食其力	twal	38
@@ -79908,6 +80417,7 @@
 自作主张	twyx	41
 符文	twyy	477
 答言	twyy	1
+第	tx	1073
 每节	txab	30
 每期	txad	82
 每项	txad	58
@@ -80098,6 +80608,7 @@
 系谱	txyu	8
 每夜	txyw	27
 篆文	txyy	1
+入	ty	525
 往期	tyad	37
 和记黄埔	tyaf	15
 和衷共济	tyai	1
@@ -80353,6 +80864,8 @@
 乱说话	tyyt	62
 德高望重	tyyt	24
 入座	tyyw	51
+产	u	306
+并	ua	887
 闭幕式	uaaa	33
 并茂	uaad	27
 并蒂莲	uaal	13
@@ -80507,6 +81020,7 @@
 瓶底	uayq	22
 并州	uayt	26
 新东方	uayy	127
+闻	ub	201
 端阳节	ubab	1
 痞子英雄	ubad	22
 姜子牙	ubah	41
@@ -80605,6 +81119,7 @@
 朔州	ubyt	84
 朔方	ubyy	12
 闻言	ubyy	44
+冯	uc	395
 竣工	ucaa	210
 痉	ucad	17
 痛苦	ucad	276
@@ -80710,6 +81225,7 @@
 兖州	ucyt	91
 普通话	ucyt	176
 总参谋部	ucyu	9
+关	ud	811
 头式	udaa	1
 关节	udab	124
 齹	udab	1
@@ -81263,6 +81779,7 @@
 善良	udyv	225
 准确率	udyx	67
 譱	udyy	1
+前	ue	1097
 前茅	ueac	30
 前期	uead	629
 剖腹藏珠	ueag	1
@@ -81474,6 +81991,7 @@
 前文	ueyy	34
 前方	ueyy	115
 前言	ueyy	75
+半	uf	760
 兰斯	ufad	38
 半期	ufad	27
 装蒜	ufaf	35
@@ -81776,6 +82294,7 @@
 半夜	ufyw	303
 背井离乡	ufyx	28
 斗方	ufyy	16
+闰	ug	42
 美工	ugaa	229
 美式	ugaa	127
 凄苦	ugad	12
@@ -82122,6 +82641,7 @@
 美文	ugyy	62
 美方	ugyy	22
 美言	ugyy	37
+站	uh	896
 瘧	uhag	1
 姜虎东	uhai	13
 疲劳	uhap	242
@@ -82209,6 +82729,7 @@
 羊皮纸	uhxq	20
 疲弱	uhxu	11
 疵	uhxv	19
+冰	ui	606
 冰期	uiad	7
 新学期	uiad	41
 冰鞋	uiaf	22
@@ -82359,6 +82880,7 @@
 交浅言深	uiyi	1
 冰床	uiys	13
 资深望重	uiyt	1
+间	uj	541
 童工	ujaa	52
 章节	ujab	98
 音节	ujab	49
@@ -82724,6 +83246,7 @@
 单方	ujyy	70
 童言	ujyy	13
 韵文	ujyy	9
+部	uk	778
 总工	ukaa	81
 郑中基	ukad	32
 问其	ukad	22
@@ -83026,6 +83549,7 @@
 总说	ukyu	76
 总论	ukyw	25
 总该	ukyy	42
+曾	ul	480
 曾国藩	ulai	36
 曾获	ulaq	27
 兽医	ulat	91
@@ -83141,6 +83665,7 @@
 曾说	ulyu	25
 单车恋人	ulyw	10
 帝国主义	ulyy	25
+商	um	465
 癑	umae	1
 凄风苦雨	umaf	1
 凋落	umai	18
@@ -83335,6 +83860,7 @@
 商旅	umyt	56
 端详	umyu	25
 商议	umyy	103
+决	un	163
 首发式	unaa	9
 癜	unac	10
 卷心菜	unae	43
@@ -83423,6 +83949,7 @@
 痴心妄想	unys	25
 姜异康	unyv	9
 决议	unyy	116
+普	uo	278
 普世	uoan	19
 养精蓄锐	uoaq	44
 普攻	uoat	73
@@ -83486,6 +84013,7 @@
 普高	uoym	56
 普遍	uoyn	157
 半糖主义	uoyy	14
+帝	up	274
 产褥期	upad	15
 旁落	upai	1
 美宝莲	upal	55
@@ -83572,6 +84100,7 @@
 旁证	upyg	9
 帝豪	upyp	104
 覫	upyq	1
+交	uq	963
 交工	uqaa	63
 门多萨	uqab	8
 交期	uqad	201
@@ -83920,6 +84449,7 @@
 效率	uqyx	335
 次方	uqyy	78
 资方	uqyy	33
+瓣	ur	69
 阅兵式	uraa	19
 新手区	uraq	21
 总后勤部	urau	8
@@ -83972,6 +84502,7 @@
 总的说来	uryg	1
 辩护词	uryn	16
 痛失良机	urys	1
+亲	us	3329
 新式	usaa	51
 单枪匹马	usac	34
 奠基	usad	34
@@ -84289,6 +84820,7 @@
 资本论	usyw	20
 亲率	usyx	21
 资本主义	usyy	49
+产	ut	306
 端午节	utab	95
 产期	utad	33
 疾苦	utad	57
@@ -84576,6 +85108,7 @@
 首府	utyw	49
 病入膏肓	utyy	31
 郑秀文	utyy	37
+立	uu	440
 立式	uuaa	90
 辛辛苦苦	uuaa	97
 立项	uuad	145
@@ -84762,6 +85295,7 @@
 立说	uuyu	1
 立论	uuyw	15
 立方	uuyy	159
+妆	uv	144
 兼营	uvap	23
 新婚燕尔	uvaq	12
 新娘子	uvbb	44
@@ -84851,6 +85385,7 @@
 兼课	uvyj	10
 痕迹	uvyo	171
 兼施	uvyt	11
+闪	uw	636
 冷藏	uwad	105
 冷菜	uwae	34
 閥	uwae	1
@@ -85080,6 +85615,7 @@
 准许	uwyt	47
 普华永道	uwyu	17
 背信弃义	uwyy	22
+北	ux	526
 冀东	uxai	38
 北区	uxaq	142
 北欧	uxaq	110
@@ -85317,6 +85853,7 @@
 冀州	uxyt	52
 癵	uxyw	1
 北方	uxyy	223
+六	uy	701
 门萨	uyab	17
 六项	uyad	42
 半衰期	uyad	17
@@ -85600,6 +86137,8 @@
 门诊	uyyw	203
 六畜	uyyx	10
 将计就计	uyyy	30
+发	v	2822
+毁	va	208
 好东东	vaai	26
 嫟	vaak	1
 嬺	vaan	1
@@ -85672,6 +86211,7 @@
 毁约	vaxq	37
 毁弃	vayc	1
 毁谤	vayu	13
+好	vb	5378
 好惹	vbad	44
 好苦	vbad	81
 好菜	vbae	101
@@ -85910,6 +86450,7 @@
 好说	vbyu	203
 好认	vbyw	25
 好文	vbyy	25
+妈	vc	1493
 即期	vcad	23
 即若	vcad	1
 塈	vcaf	1
@@ -86038,6 +86579,7 @@
 即刻	vcyn	73
 怒放	vcyt	70
 妈说	vcyu	64
+姑	vd	236
 媠	vdae	1
 姑苏	vdal	50
 姑子	vdbb	27
@@ -86100,6 +86642,7 @@
 姑母	vdxg	15
 妊辰纹	vdxy	26
 寻秦记	vdyn	44
+奶	ve	653
 退散	veae	20
 奶昔	veaj	90
 奶黄	veam	28
@@ -86237,6 +86780,7 @@
 恳谈	veyo	12
 退订	veys	83
 退庭	veyt	8
+寻	vf	299
 建工	vfaa	123
 彟	vfac	1
 那期	vfad	61
@@ -86532,6 +87076,7 @@
 好地方	vfyy	136
 寻访	vfyy	44
 建议	vfyy	895
+姨	vg	232
 嫩芽	vgaa	27
 嫩茎	vgac	1
 妍	vgah	182
@@ -86627,6 +87172,7 @@
 嫩绿	vgxv	29
 姨	vgxw	232
 那一夜	vgyw	63
+叟	vh	23
 嫭	vhah	1
 婋	vham	1
 虓	vham	1
@@ -86657,6 +87203,7 @@
 姹紫嫣红	vhvx	23
 那些人	vhww	141
 九鼎记	vhyn	15
+录	vi	410
 剥落	viai	30
 妙药	viax	15
 姚芳	viay	17
@@ -86771,6 +87318,7 @@
 录放	viyt	8
 妙文	viyy	9
 妙方	viyy	14
+旭	vj	305
 剿匪	vjad	62
 旭日东升	vjat	28
 尹晨芳	vjay	9
@@ -86824,6 +87372,7 @@
 娼妇	vjvv	20
 那时候	vjwh	427
 婫	vjxx	1
+如	vk	760
 如斯	vkad	25
 如期	vkad	73
 如若	vkad	79
@@ -86959,6 +87508,7 @@
 娱记	vkyn	10
 女中豪杰	vkys	18
 如许	vkyt	11
+舅	vl	158
 舅子	vlbb	70
 巡逻队	vlbw	22
 婟	vldg	1
@@ -86992,6 +87542,7 @@
 舅母	vlxg	39
 嫘	vlxi	8
 姻缘	vlxx	74
+妯	vm	9
 姍	vmah	1
 婰	vmaw	1
 婩	vmdf	1
@@ -87029,6 +87580,7 @@
 孈	vmwk	1
 刀山剑树	vmws	1
 妠	vmwy	1
+刀	vn	1243
 刀工	vnaa	28
 刀鞘	vnaf	27
 媚惑	vnak	12
@@ -87150,6 +87702,7 @@
 刀刻	vnyn	8
 刀郎	vnyv	88
 姒	vnyw	16
+灵	vo	440
 灵巧	voag	50
 怒火攻心	voan	24
 灵芝	voap	106
@@ -87218,6 +87771,7 @@
 灵位	vowu	42
 彞	voxa	1
 灵应	voyi	20
+巡	vp	75
 巡弋	vpag	8
 巡警	vpaq	36
 九安医疗	vpau	18
@@ -87306,6 +87860,7 @@
 婉谢	vpyt	1
 巡夜	vpyw	12
 婉言	vpyy	20
+婚	vq	265
 婚戒	vqaa	46
 婚期	vqad	70
 婚	vqaj	265
@@ -87391,6 +87946,7 @@
 婚恋	vqyo	50
 奺	vqyy	1
 妁	vqyy	9
+姝	vr	79
 九牛二虎	vrfh	14
 九牛二虎之力	vrfl	9
 忍气吞声	vrgf	30
@@ -87425,6 +87981,7 @@
 退换货	vrwx	158
 妷	vrwy	1
 嬓	vryt	1
+杂	vs	276
 杂项	vsad	60
 灵格斯	vsad	13
 杂草	vsaj	75
@@ -87504,6 +88061,7 @@
 如梦方醒	vsys	1
 杂说	vsyu	22
 杂文	vsyy	34
+九	vt	513
 女生节	vtab	15
 君臣	vtah	23
 群落	vtai	25
@@ -87716,6 +88274,7 @@
 九州	vtyt	126
 群论	vtyw	1
 妖言	vtyy	15
+嫌	vu	258
 如闻其声	vuaf	1
 姘	vuah	10
 娴雅	vuah	11
@@ -87798,6 +88357,7 @@
 寻亲访友	vuyd	1
 婚前试爱	vuye	42
 姐弟恋	vuyo	57
+妇	vv	144
 女工	vvaa	49
 女式	vvaa	101
 妇女节	vvab	32
@@ -87934,6 +88494,7 @@
 妈妈说	vvyu	58
 女郎	vvyv	89
 女方	vvyy	129
+臾	vw	10
 女人花	vwaw	49
 妗子	vwbb	36
 妐	vwcy	1
@@ -87999,6 +88560,7 @@
 娢	vwyk	1
 妗	vwyn	23
 嫶	vwyo	1
+姆	vx	103
 妮维雅	vxah	47
 如约而至	vxdg	11
 始终不渝	vxgi	1
@@ -88016,6 +88578,7 @@
 妣	vxxn	42
 媘	vxxr	1
 娹	vxyx	1
+妨	vy	96
 娘惹	vyad	13
 嫬	vyao	1
 妖言惑众	vyaw	19
@@ -88114,6 +88677,8 @@
 丸剂	vyyj	29
 嬗变	vyyo	12
 姑妄言之	vyyp	1
+人	w	3797
+代	wa	517
 代工	waaa	119
 袋式	waaa	23
 供其	waad	8
@@ -88362,6 +88927,7 @@
 供方	wayy	104
 借方	wayy	70
 贷方	wayy	75
+他	wb	4015
 创世	wban	90
 戗	wbat	12
 仓	wbb	315
@@ -88507,6 +89073,7 @@
 仓卒	wbyw	1
 他方	wbyy	19
 父子文	wbyy	11
+公	wc	519
 公式	wcaa	235
 俊雅	wcah	19
 公墓	wcaj	47
@@ -88711,6 +89278,7 @@
 公认	wcyw	71
 公论	wcyw	9
 公文	wcyy	91
+估	wd	96
 做工	wdaa	237
 分布式	wdaa	56
 做菜	wdae	105
@@ -88965,6 +89533,7 @@
 人在旅途	wdyw	18
 借古讽今	wdyw	10
 仗	wdyy	121
+仍	we	204
 佣工	weaa	1
 食用菌	weal	48
 俘获	weaq	28
@@ -89036,6 +89605,7 @@
 使用率	weyx	52
 伋	weyy	1
 八股文	weyy	20
+会	wf	3160
 传戒	wfaa	1
 佳节	wfab	64
 会期	wfad	23
@@ -89492,6 +90062,7 @@
 舆论	wfyw	73
 会议	wfyy	528
 传言	wfyy	51
+全	wg	1136
 修理工	wgaa	41
 使节	wgab	19
 倒萨	wgab	37
@@ -90130,6 +90701,7 @@
 便说	wgyu	16
 全文	wgyy	96
 合议	wgyy	20
+个	wh	4697
 修鞋	whaf	36
 悠荡	whai	1
 企划	whaj	100
@@ -90327,6 +90899,7 @@
 俏皮话	whyt	12
 候诊	whyw	22
 修文	whyy	43
+偿	wi	64
 人海茫茫	wiaa	18
 倘若	wiad	54
 伊涅斯塔	wiaf	21
@@ -90408,6 +90981,7 @@
 体温计	wiyf	62
 人满为患	wiyk	24
 贪污腐化	wiyw	1
+介	wj	199
 但其	wjad	15
 儤	wjai	1
 偶或	wjak	1
@@ -90536,6 +91110,7 @@
 偶说	wjyu	14
 你是谁	wjyw	320
 倡议	wjyy	45
+保	wk	440
 保藏	wkad	17
 保苗	wkal	12
 集中营	wkap	39
@@ -90698,6 +91273,7 @@
 保底	wkyq	166
 保康	wkyv	43
 命中率	wkyx	61
+佃	wl	38
 俄罗斯	wlad	209
 俄罗斯方块	wlaf	27
 伽蓝	wlaj	30
@@ -90759,6 +91335,7 @@
 贫困户	wlyn	65
 集思广益	wlyu	39
 华罗庚	wlyv	20
+仙	wm	449
 合同工	wmaa	48
 仙葫	wmad	26
 儂	wmae	1
@@ -90926,6 +91503,7 @@
 华山论剑	wmyw	26
 何凯文	wmyy	23
 侧方	wmyy	35
+亿	wn	473
 假期	wnad	273
 假若	wnad	26
 追悔莫及	wnae	15
@@ -91172,6 +91750,7 @@
 舍己为人	wnyw	32
 追认	wnyw	82
 伬	wnyy	1
+伙	wo	178
 作业区	woaq	54
 含糊其辞	woat	14
 含糊其词	woay	1
@@ -91211,6 +91790,7 @@
 企业主	woyg	23
 伙房	woyn	32
 依米康	woyv	9
+侬	wp	102
 付之东流	wpai	13
 倪安东	wpai	14
 人神共愤	wpan	18
@@ -91295,6 +91875,7 @@
 仰之弥高	wpxy	1
 保定市	wpym	97
 从容就义	wpyy	1
+你	wq	9944
 父荫	wqab	1
 仰卧	wqah	40
 低落	wqai	70
@@ -91635,6 +92216,7 @@
 像谁	wqyw	39
 仢	wqyy	1
 你该	wqyy	118
+伯	wr	174
 便携式	wraa	67
 保质期	wrad	142
 伯牙	wrah	20
@@ -91720,6 +92302,7 @@
 俯拾皆是	wrxj	1
 坐失良机	wrys	1
 儌	wryt	1
+休	ws	441
 体式	wsaa	22
 何其	wsad	34
 何苦	wsad	85
@@ -91909,6 +92492,7 @@
 合格率	wsyx	71
 体谅	wsyy	161
 何方	wsyy	70
+作	wt	451
 八戒	wtaa	167
 任其	wtad	19
 任期	wtad	49
@@ -92354,6 +92938,7 @@
 作文	wtyy	255
 俄文	wtyy	66
 八方	wtyy	89
+们	wu	2236
 含辛茹苦	wuaa	21
 父亲节	wuab	37
 休闲鞋	wuaf	99
@@ -92534,6 +93119,7 @@
 倍率	wuyx	49
 分辨率	wuyx	160
 人道主义	wuyy	18
+分	wv	1414
 分工	wvaa	175
 分节	wvab	17
 分期	wvad	251
@@ -92865,6 +93451,7 @@
 仞	wvyy	22
 仭	wvyy	1
 分文	wvyy	41
+从	ww	1259
 人工	wwaa	313
 保修期	wwad	77
 偷菜	wwae	66
@@ -93309,6 +93896,7 @@
 人畜	wwyx	27
 人文	wwyy	119
 健健康康	wwyy	54
+化	wx	513
 化工	wxaa	223
 华工	wxaa	51
 货期	wxad	155
@@ -93538,6 +94126,7 @@
 货郎	wxyv	24
 华府	wxyw	110
 华文	wxyy	58
+信	wy	835
 仪式	wyaa	142
 停工	wyaa	107
 令其	wyad	16
@@ -94252,6 +94841,8 @@
 讎	wyyy	1
 雠	wyyy	1
 食言	wyyy	53
+经	x	544
+红	xa	1063
 绿茸茸	xaab	1
 红葡萄酒	xaai	21
 红薯	xaal	92
@@ -94468,6 +95059,7 @@
 红魔	xays	63
 红旗	xayt	152
 红方	xayy	47
+弛	xb	39
 张子萱	xbap	38
 緅	xbcy	1
 继承者	xbft	99
@@ -94485,6 +95077,7 @@
 张子强	xbxk	8
 维也纳	xbxm	79
 强取豪夺	xbyd	12
+经	xc	544
 经期	xcad	81
 弪	xcag	1
 经	xcag	544
@@ -94562,6 +95155,7 @@
 经度	xcya	39
 紁	xcyy	1
 经文	xcyy	51
+顷	xd	31
 绑匪	xdad	59
 张艳茹	xdav	13
 红太阳	xdbj	63
@@ -94646,6 +95240,7 @@
 紎	xdy	1
 顷刻	xdyn	19
 毋庸	xdyv	14
+级	xe	1545
 缓期	xead	12
 綒	xebg	1
 组了	xebn	51
@@ -94751,6 +95346,7 @@
 组词	xeyn	71
 級	xeyy	1
 级	xeyy	1545
+结	xf	444
 结节	xfab	66
 结项	xfad	36
 续期	xfad	59
@@ -94937,6 +95533,7 @@
 结论	xfyw	178
 绪论	xfyw	33
 绪言	xfyy	9
+线	xg	1159
 张丽萍	xgai	35
 张亚东	xgai	24
 线芯	xgan	29
@@ -95135,6 +95732,7 @@
 纯良	xgyv	25
 乡政府	xgyw	60
 母畜	xgyx	23
+引	xh	280
 引荐	xhad	65
 纑	xhal	1
 引擎	xhaq	116
@@ -95219,6 +95817,7 @@
 引论	xhyw	16
 引文	xhyy	104
 引言	xhyy	57
+纱	xi	172
 张海东	xiai	19
 结党营私	xiat	8
 张海燕	xiau	47
@@ -95283,6 +95882,7 @@
 纱线	xixg	57
 纱衣	xiye	44
 张学良	xiyv	35
+旨	xj	41
 费工	xjaa	17
 张晓菲	xjad	11
 彃	xjaf	1
@@ -95361,6 +95961,7 @@
 费话	xjyt	14
 费率	xjyx	107
 张曦文	xjyy	9
+强	xk	896
 强项	xkad	82
 绳艺	xkan	28
 缉获	xkaq	1
@@ -95498,6 +96099,7 @@
 强记	xkyn	12
 缠中说禅	xkyp	19
 引吭高歌	xkys	12
+细	xl	295
 幼芽	xlaa	8
 细节	xlab	318
 细巧	xlag	8
@@ -95643,6 +96245,7 @@
 细谈	xlyo	39
 细说	xlyu	60
 幼畜	xlyx	1
+纲	xm	78
 纳斯	xmad	26
 繷	xmae	1
 纳贡	xmam	13
@@ -95710,6 +96313,7 @@
 纳谏	xmyg	8
 纳为	xmyl	13
 纳雍	xmyx	55
+纪	xn	217
 緡	xnaj	1
 纠葛	xnaj	30
 缗	xnaj	1
@@ -95821,6 +96425,7 @@
 比翼齐飞	xnyn	1
 引以为傲	xnyw	17
 引以为豪	xnyy	13
+继	xo	205
 红灯区	xoaq	45
 继子	xobb	12
 继承	xobd	186
@@ -95860,6 +96465,7 @@
 粥	xoxn	205
 缕缕	xoxo	32
 毕业证	xoyg	215
+综	xp	96
 综艺	xpan	196
 缩聚	xpbc	1
 缩了	xpbn	25
@@ -95932,6 +96538,7 @@
 绽放	xpyt	87
 缩放	xpyt	65
 张宏良	xpyv	11
+约	xq	707
 约期	xqad	9
 弥散	xqae	18
 弥勒	xqaf	73
@@ -96117,6 +96724,7 @@
 绝迹	xqyo	36
 約	xqyy	1
 约	xqyy	707
+绵	xr	104
 绵薄	xrai	22
 弧菌	xral	11
 缴获	xraq	22
@@ -96182,6 +96790,7 @@
 编后语	xryg	10
 繳	xryt	1
 缴	xryt	119
+缥	xs	14
 张桂英	xsam	23
 张柏芝	xsap	64
 细木工板	xsas	35
@@ -96222,6 +96831,7 @@
 结构体	xsws	33
 缥缈	xsxh	34
 絉	xsyy	1
+张	xt	1645
 张蕾	xtaf	46
 绣鞋	xtaf	1
 纤巧	xtag	14
@@ -96514,6 +97124,7 @@
 张庭	xtyt	32
 张良	xtyv	63
 张文	xtyy	62
+弱	xu	282
 母亲节	xuab	59
 弱项	xuad	35
 絣	xuah	1
@@ -96650,6 +97261,7 @@
 弹劾	xuyn	27
 弱旅	xuyt	1
 红头文件	xuyw	31
+绿	xv	480
 绿芽	xvaa	23
 绿荫	xvab	23
 绿藻	xvai	19
@@ -96746,6 +97358,7 @@
 紉	xvyy	1
 纨	xvyy	16
 纫	xvyy	19
+给	xw	3908
 维萨	xwab	21
 给其	xwad	49
 维基	xwad	38
@@ -96921,6 +97534,7 @@
 维康	xwyv	29
 纵论	xwyw	1
 维文	xwyy	24
+比	xx	1671
 比萨	xxab	46
 毕节	xxab	126
 维纳斯	xxad	75
@@ -97140,6 +97754,7 @@
 比谁	xxyw	60
 比率	xxyx	82
 比方	xxyy	103
+纺	xy	89
 编著	xyaf	38
 张文莉	xyat	11
 彍	xyaw	1
@@ -97326,6 +97941,8 @@
 统率	xyyx	19
 张文文	xyyy	21
 毋庸讳言	xyyy	1
+主	y	807
+度	ya	704
 试工	yaaa	38
 遮荫	yaab	23
 席勒	yaaf	11
@@ -97571,6 +98188,7 @@
 试论	yayw	22
 诺言	yayy	112
 谎言	yayy	141
+离	yb	611
 离散	ybae	35
 离世	yban	26
 烹茶	ybaw	1
@@ -97741,6 +98359,7 @@
 刘子豪	ybyp	25
 离谱	ybyu	107
 郭康	ybyv	11
+充	yc	619
 译著	ycaf	8
 序幕	ycaj	37
 弃	ycaj	136
@@ -97859,6 +98478,7 @@
 序言	ycyy	52
 訍	ycyy	1
 译文	ycyy	64
+庆	yd	385
 斋戒	ydaa	17
 诺克斯	ydad	14
 斋菜	ydae	11
@@ -97984,6 +98604,7 @@
 请确认	ydyw	90
 诙谐	ydyx	29
 高碑店市	ydyy	28
+衣	ye	346
 试用期	yead	186
 哀荣	yeap	1
 哀切	yeav	1
@@ -98086,6 +98707,7 @@
 諑	yeyy	1
 诼	yeyy	9
 谣言	yeyy	79
+计	yf	313
 启动项	yfad	33
 郭雪芙	yfaf	12
 讨巧	yfag	13
@@ -98367,6 +98989,7 @@
 计议	yfyy	9
 讳言	yfyy	1
 诗文	yfyy	43
+主	yg	807
 主项	ygad	23
 唐一菲	ygad	10
 主菜	ygae	25
@@ -98713,6 +99336,7 @@
 评议	ygyy	77
 语文	ygyy	378
 语言	ygyy	379
+让	yh	2064
 讞	yhad	1
 让其	yhad	62
 謔	yhag	1
@@ -98798,6 +99422,7 @@
 鹿鼎记	yhyn	88
 让座	yhyw	40
 讣文	yhyy	1
+就	yi	5373
 主汛期	yiad	11
 就其	yiad	10
 望尘莫及	yiae	28
@@ -99082,6 +99707,7 @@
 京广	yiyy	37
 就该	yiyy	123
 应该	yiyy	1779
+刘	yj	1103
 刘芸	yjaf	31
 刘著	yjaf	10
 刘萍	yjai	50
@@ -99282,6 +99908,7 @@
 齐放	yjyt	22
 就是说	yjyu	134
 课文	yjyy	109
+训	yk	229
 误工	ykaa	45
 误期	ykad	10
 高跟鞋	ykaf	161
@@ -99402,6 +100029,7 @@
 言听计从	ykyw	20
 误认	ykyw	19
 误诊	ykyw	29
+为	yl	1662
 为戒	ylaa	17
 为其	ylad	65
 为期	ylad	85
@@ -99548,6 +100176,7 @@
 为谁	ylyw	58
 为文	ylyy	1
 主办方	ylyy	65
+高	ym	1448
 高工	ymaa	82
 调节	ymab	253
 设若	ymad	1
@@ -99943,6 +100572,7 @@
 高论	ymyw	23
 调谐	ymyx	15
 訉	ymyy	1
+记	yn	502
 雇工	ynaa	20
 鹿茸	ynab	58
 刻苦	ynad	73
@@ -100424,6 +101054,7 @@
 妄言	ynyy	16
 盲文	ynyy	20
 訳	ynyy	1
+变	yo	875
 变节	yoab	17
 变革	yoaf	93
 弈	yoaj	45
@@ -100627,6 +101258,7 @@
 谈说	yoyu	12
 谈论	yoyw	93
 就业率	yoyx	39
+这	yp	3595
 这项	ypad	94
 这匹	ypaq	15
 膏药	ypax	75
@@ -100835,6 +101467,7 @@
 这话	ypyt	235
 刘家良	ypyv	11
 废寝忘食	ypyw	28
+义	yq	324
 义工	yqaa	91
 义项	yqad	12
 库尔勒	yqaf	92
@@ -101000,6 +101633,7 @@
 底座	yqyw	207
 訋	yqyy	1
 谗言	yqyy	34
+诉	yr	192
 诉苦	yrad	68
 郭振东	yrai	11
 齐抓共管	yrat	20
@@ -101077,6 +101711,7 @@
 诉讼	yryw	160
 訴	yryy	1
 诉	yryy	192
+订	ys	486
 磨工	ysaa	13
 魔戒	ysaa	63
 麻匪	ysad	13
@@ -101321,6 +101956,7 @@
 订座	ysyw	32
 訹	ysyy	1
 魔方	ysyy	143
+放	yt	1376
 方程式	ytaa	54
 施工	ytaa	714
 话茬	ytad	16
@@ -101704,6 +102340,7 @@
 族谱	ytyu	84
 话说	ytyu	474
 放言	ytyy	1
+说	yu	4248
 说项	yuad	1
 誁	yuah	1
 旘	yuaj	1
@@ -101914,6 +102551,7 @@
 摩羯座	yuyw	60
 高效率	yuyx	47
 说文	yuyy	16
+良	yv	380
 譭	yvac	1
 良苦	yvad	36
 康熙	yvah	153
@@ -102075,6 +102713,7 @@
 訒	yvyy	1
 訙	yvyy	1
 讱	yvyy	1
+认	yw	404
 夜工	ywaa	1
 文化节	ywab	46
 磨合期	ywad	44
@@ -102409,6 +103048,7 @@
 夜郎	ywyv	28
 夜夜	ywyw	130
 论文	ywyy	279
+率	yx	327
 熟练工	yxaa	37
 庇荫	yxab	12
 变幻莫测	yxai	21
@@ -102511,6 +103151,7 @@
 谐调	yxym	1
 玆	yxyx	1
 誸	yxyx	1
+方	yy	747
 方式	yyaa	701
 刘亦菲	yyad	100
 该项	yyad	71

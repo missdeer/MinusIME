@@ -63,7 +63,7 @@ compile_dictionary(sogou_pinyin pinyin sogou_pinyin.txt priority-tsv)
 compile_dictionary(baidu_pinyin pinyin baidu_pinyin.txt tsv)
 compile_dictionary(wubi wubi wubi86.dict.yaml)
 compile_dictionary(qq_wubi86 wubi qq_wubi86.txt tsv)
-compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt tsv)
+compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
 compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 
 # Stage compiled dictionaries without duplicating the vendor TSV sources.

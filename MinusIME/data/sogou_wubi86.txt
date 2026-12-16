@@ -1,4 +1,12 @@
-# word	code	freq	source=Sogou Wubi 5.5 wb86.bin
+# word	code	priority	source=Sogou Wubi 5.5 wb86.bin
+工	a	567
+式	aa	622
+工	aaa	567
+䓬	ahjj	1630
+㬹	eqvh	1630
+䖡	jnfg	1630
+䚼	ynfg	1630
+工	aaaa	567
 恭恭敬敬	aaaa	980
 劳斯莱斯	aaaa	858
 工期	aaad	702
