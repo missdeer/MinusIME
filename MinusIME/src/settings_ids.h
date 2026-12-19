@@ -1,5 +1,9 @@
 #pragma once
 
+#define IDI_PINYIN 101
+#define IDI_WUBI 102
+#define IDI_STATUS_PINYIN 103
+#define IDI_STATUS_WUBI 104
 #define IDD_SETTINGS 200
 #define IDC_PAGE_3 201
 #define IDC_PAGE_5 202

@@ -2109,8 +2109,8 @@ class Service final : public ITfTextInputProcessorEx,
                             return;
                         }
                         skin_.load(skinDirectory_);
-                        skin_.showStatus(owner, profile_.chinese, chinese_, fullWidth_, chinesePunctuation_,
-                                         horizontal_, statusClick, this,
+                        skin_.showStatus(owner, profile_.scheme, profile_.chinese, chinese_, fullWidth_,
+                                         chinesePunctuation_, horizontal_, statusClick, this,
                                          mergedDictionary_.empty() ? nullptr : dictionaryMenu);
                         return;
                     }

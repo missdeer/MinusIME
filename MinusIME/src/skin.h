@@ -6,6 +6,9 @@
 
 #include <array>
 #include <filesystem>
+#ifdef MINUSIME_SKIN_TEST
+#include <functional>
+#endif
 #include <memory>
 #include <span>
 #include <string>
@@ -13,6 +16,10 @@
 
 namespace ime
 {
+
+#ifdef MINUSIME_SKIN_TEST
+inline std::function<void(HDC, std::span<const DWORD>, HICON)> inspectLayer;
+#endif
 
 enum class SkinText
 {
@@ -72,8 +79,8 @@ class SkinWindows
     void load(const std::filesystem::path& root);
     void showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal,
                         bool followCaret = true, bool topmost = true);
-    void showStatus(HWND owner, std::wstring_view name, bool chinese, bool fullWidth, bool chinesePunctuation,
-                    bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
+    void showStatus(HWND owner, Scheme scheme, std::wstring_view name, bool chinese, bool fullWidth,
+                    bool chinesePunctuation, bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
                     BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept = nullptr);
     void hideCandidates();
     void hideStatus();

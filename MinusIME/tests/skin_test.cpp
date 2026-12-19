@@ -1,6 +1,8 @@
 #include "skin_convert.h"
 #include "skin.h"
 #include "skin_text.h"
+#include "server.h"
+#include "settings_ids.h"
 
 #include <commctrl.h>
 #include <wincodec.h>
@@ -43,7 +45,7 @@ size_t transparentPixels(const fs::path& file) {
                 SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone,
                                                 nullptr, 0, WICBitmapPaletteTypeCustom)),
             "decode PNG pixels");
-    std::vector<BYTE> pixels(width * height * 4);
+    std::vector<BYTE> pixels(static_cast<size_t>(width) * height * 4);
     require(SUCCEEDED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data())),
             "PNG pixels");
     size_t count = 0;
@@ -99,6 +101,15 @@ void checkGrayscaleText()
     }
 }
 
+struct Host
+{
+    HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
+    ~Host()
+    {
+        DestroyWindow(window);
+    }
+};
+
 void checkCandidateResize(const fs::path& source, const fs::path& root)
 {
     require(ime::skin::importFile(source, root), "load stretchable candidate skin");
@@ -108,14 +119,7 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
     require(GetPrivateProfileIntW(L"vertical", L"tile_y", 0, manifest.c_str()) == 1,
             "SSF vertical tiling is preserved");
 
-    struct Host
-    {
-        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
-        ~Host()
-        {
-            DestroyWindow(window);
-        }
-    } host;
+    Host host;
     require(host.window, "candidate resize host");
 
     ime::SkinWindows skin;
@@ -148,6 +152,85 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
     }
 }
 
+void checkStatusLogo(const fs::path& source, const fs::path& root)
+{
+    require(ime::skin::importFile(source, root), "import the single-row BPS fixture");
+    const auto manifest = root / selected(root) / L"skin.ini";
+    wchar_t slot[32]{};
+    GetPrivateProfileStringW(L"status", L"logo", L"", slot, ARRAYSIZE(slot), manifest.c_str());
+    require(std::wstring_view(slot) == L"2,1,26,26", "preserve a hidden logo slot next to the language button");
+
+    Host host;
+    require(host.window, "logo host");
+    ime::SkinWindows skin;
+    skin.load(root);
+    HICON observed{};
+    const auto render = [&](ime::Scheme scheme, int reference = 0)
+    {
+        std::vector<DWORD> frame;
+        ime::inspectLayer = [&](HDC dc, std::span<const DWORD> pixels, HICON logo)
+        {
+            observed = logo;
+            // Paint the expected resource onto a logo-free frame after presentation.
+            if (reference)
+            {
+                const auto dpi = GetDpiForWindow(host.window);
+                const int side = MulDiv(16, dpi, 96);
+                const int x = (MulDiv(2, dpi, 96) + MulDiv(28, dpi, 96) - side) / 2;
+                const int y = (MulDiv(2, dpi, 96) + MulDiv(28, dpi, 96) - side) / 2;
+                const auto icon = static_cast<HICON>(
+                    LoadImageW(ime::module, MAKEINTRESOURCEW(reference), IMAGE_ICON, side, side, LR_DEFAULTCOLOR));
+                if (!icon)
+                {
+                    return;
+                }
+                const bool drawn = DrawIconEx(dc, x, y, icon, side, side, 0, nullptr, DI_NORMAL);
+                DestroyIcon(icon);
+                if (!drawn)
+                {
+                    return;
+                }
+                GdiFlush();
+            }
+            frame.assign(pixels.begin(), pixels.end());
+        };
+        skin.showStatus(host.window, scheme, L"Logo test", true, false, false, false, nullptr, nullptr);
+        ime::inspectLayer = {};
+        require(!frame.empty(), "render the status layer with embedded icon resources");
+        return frame;
+    };
+    const auto setSlot = [&](const wchar_t* value)
+    {
+        require(WritePrivateProfileStringW(L"status", L"logo", value, manifest.c_str()), "change logo test slot");
+        skin.load({});
+        skin.load(root);
+    };
+    using enum ime::Scheme;
+    const auto pinyin = render(Pinyin);
+    const auto first = observed;
+    require(first && render(Pinyin) == pinyin && observed == first, "reuse the icon across status redraws");
+    setSlot(L"9,8,12,12");
+    require(render(Pinyin) != pinyin && observed && observed != first, "reload a smaller icon for a smaller slot");
+    setSlot(L"2,2,26,26");
+    require(render(Pinyin) == pinyin, "an already aligned logo stays level with the language button");
+    setSlot(slot);
+    const auto wubi = render(Wubi);
+    require(pinyin != wubi && render(Pinyin) == pinyin, "switch schemes on the same status window");
+    setSlot(L"0,0,0,0");
+    const auto blank = render(Pinyin);
+    require(!observed && blank != pinyin && blank != wubi, "an explicitly empty slot disables the cached logo");
+    require(std::ranges::contains(pinyin, 0xff228ee6u) && std::ranges::contains(wubi, 0xff228ee6u),
+            "both status logos use the light blue button color");
+    require(render(Pinyin, IDI_STATUS_PINYIN) == pinyin && render(Pinyin, IDI_STATUS_WUBI) == wubi,
+            "align both scheme icons with the language button");
+    setSlot(L"27,2,26,26");
+    require(render(Pinyin) == blank, "skip a logo over the language button");
+    setSlot(L"53,2,24,24");
+    require(render(Wubi) == blank, "skip a logo over an automatically placed button");
+    setSlot(nullptr);
+    require(render(Pinyin) == pinyin, "restore the single-row logo for old caches without a logo key");
+}
+
 void checkNarrowStatus(const fs::path& root)
 {
     constexpr auto id = "11111111111111111111111111111111";
@@ -166,19 +249,12 @@ void checkNarrowStatus(const fs::path& root)
     std::ofstream(folder / L"status.png", std::ios::binary).write(reinterpret_cast<const char*>(png), sizeof(png));
     require(transparentPixels(folder / L"status.png") == 0, "narrow status fixture decodes");
 
-    struct Host
-    {
-        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
-        ~Host()
-        {
-            DestroyWindow(window);
-        }
-    } host;
+    Host host;
     require(host.window, "narrow status host");
     ime::SkinWindows skin;
     skin.load(root);
     auto clicked = ime::StatusButton::Language;
-    skin.showStatus(host.window, L"MinusIME narrow status test", true, false, false, false,
+    skin.showStatus(host.window, ime::Scheme::Pinyin, L"MinusIME narrow status test", true, false, false, false,
                     [](void* context, ime::StatusButton button, HWND)
                     {
                         *static_cast<ime::StatusButton*>(context) = button;
@@ -249,19 +325,12 @@ void checkNarrowStatus(const fs::path& root)
 void checkStatus(const fs::path& source, const fs::path& root, SIZE size, const std::array<POINT, 4>& points)
 {
     require(ime::skin::importFile(source, root), "load status skin");
-    struct Host
-    {
-        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
-        ~Host()
-        {
-            DestroyWindow(window);
-        }
-    } host;
+    Host host;
     require(host.window, "status host");
     ime::SkinWindows skin;
     skin.load(root);
     std::optional<ime::StatusButton> clicked;
-    skin.showStatus(host.window, L"MinusIME status test", true, false, false, false,
+    skin.showStatus(host.window, ime::Scheme::Pinyin, L"MinusIME status test", true, false, false, false,
                     [](void* context, ime::StatusButton button, HWND)
                     {
                         *static_cast<std::optional<ime::StatusButton>*>(context) = button;
@@ -298,14 +367,7 @@ void checkBaiduCandidateResize(const fs::path& source, const fs::path& root, SIZ
     require(std::wstring_view(margin) == L"20,24,38,2", "Baidu code uses its own margins");
     require(GetPrivateProfileIntW(L"vertical", L"candidate_gap", 0, manifest.c_str()) == 8,
             "Baidu candidate gap includes the code bottom and candidate top margins");
-    struct Host
-    {
-        HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, nullptr, nullptr);
-        ~Host()
-        {
-            DestroyWindow(window);
-        }
-    } host;
+    Host host;
     require(host.window, "Baidu candidate host");
 
     ime::SkinWindows skin;
@@ -339,7 +401,8 @@ void checkBaiduCandidateResize(const fs::path& source, const fs::path& root, SIZ
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 2 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
+    if (argc != 3 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
+    ime::module = GetModuleHandleW(nullptr);
     struct Apartment {
         ~Apartment() { CoUninitialize(); }
     } apartment;
@@ -353,9 +416,10 @@ int wmain(int argc, wchar_t** argv) {
                 fs::remove_all(root, error);
             }
         } cleanup{root};
+        checkStatusLogo(argv[2], root);
         size_t imported = 0;
         for (const auto& sample : fs::directory_iterator(argv[1])) {
-            const auto path = sample.path();
+            const auto& path = sample.path();
             const auto extension = path.extension();
             if (extension != L".ssf" && extension != L".qpys" && extension != L".bps") continue;
             if (!ime::skin::importFile(path, root)) {
@@ -365,6 +429,21 @@ int wmain(int argc, wchar_t** argv) {
             ++imported;
             const auto active = root / selected(root);
             require(fs::exists(active / L"skin.ini"), "skin manifest");
+            wchar_t logo[32]{};
+            GetPrivateProfileStringW(L"status", L"logo", L"", logo, ARRAYSIZE(logo), (active / L"skin.ini").c_str());
+            if (path.stem() == L"纯白" || path.stem() == L"极简皮肤-手心风格")
+            {
+                require(std::wstring_view(logo) == L"2,1,26,26", "preserve the reserved BPS logo rectangle");
+            }
+            if (path.stem() == L"左然·你是我心动的唯一真相" || path.stem() == L"多肉-向阳")
+            {
+                require(std::wstring_view(logo) == L"0,0,0,0",
+                        "ignore hidden BPS placeholders over artwork or buttons");
+            }
+            if (extension != L".bps")
+            {
+                require(!*logo, "do not infer a logo from an SSF or QPYS status background");
+            }
             if (extension == L".qpys" || path.stem() == L"左然·你是我心动的唯一真相" || path.stem() == L"维尼熊")
             {
                 require(fs::exists(active / L"hover-status-zh.png") && fs::exists(active / L"down-status-zh.png"),

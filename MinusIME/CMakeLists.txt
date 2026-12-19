@@ -22,8 +22,9 @@ enable_language(RC)
 add_library(ime_service OBJECT src/service.cpp src/settings.cpp src/settings.rc src/cell_dictionary_dialog.cpp
     src/skin.cpp src/skin_import.cpp)
 target_include_directories(ime_service PRIVATE src)
-set_source_files_properties(src/settings.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/pinyin.ico;${CMAKE_CURRENT_SOURCE_DIR}/src/wubi.ico")
+set_property(SOURCE src/settings.rc PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pinyin.ico" "${CMAKE_CURRENT_SOURCE_DIR}/src/wubi.ico"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pinyin-status.ico" "${CMAKE_CURRENT_SOURCE_DIR}/src/wubi-status.ico")
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz PUBLIC third_party/miniz)
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
@@ -107,8 +108,10 @@ if(BUILD_TESTING)
     add_test(NAME tsf_wubi COMMAND tsf_test "$<TARGET_FILE:WubiMinus>" Wubi--)
     set_tests_properties(tsf tsf_pinyin tsf_wubi PROPERTIES RESOURCE_LOCK tsf)
     if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../input-method-skins")
-        add_executable(skin_test tests/skin_test.cpp src/skin.cpp)
+        add_executable(skin_test tests/skin_test.cpp src/skin.cpp src/settings.rc)
+        target_compile_definitions(skin_test PRIVATE MINUSIME_SKIN_TEST)
         target_link_libraries(skin_test PRIVATE ime_skin ole32 windowscodecs user32 gdi32 gdiplus d2d1 dwrite comctl32)
-        add_test(NAME skin COMMAND skin_test "${CMAKE_CURRENT_SOURCE_DIR}/../input-method-skins")
+        add_test(NAME skin COMMAND skin_test "${CMAKE_CURRENT_SOURCE_DIR}/../input-method-skins"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/status-logo.bps")
     endif()
 endif()

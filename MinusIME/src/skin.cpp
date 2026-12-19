@@ -1,6 +1,7 @@
 #include "skin.h"
 #include "skin_text.h"
 #include "server.h"
+#include "settings_ids.h"
 
 #include <commctrl.h>
 #include <objidl.h>
@@ -227,6 +228,7 @@ struct Style
     std::vector<Overlay> overlays;
     bool compact{};
     bool baiduCandidate{};
+    std::array<int, 4> statusLogo{};
     std::array<std::array<int, 4>, 4> statusButtons{};
     std::array<std::array<StatusIcon, 2>, 4> statusIcons{};
 };
@@ -478,6 +480,14 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
                 }
             }
         }
+        const auto logo = setting(name, L"logo", ini);
+        style.statusLogo = insets(logo, {}, 2048);
+        // Older caches lack BtnLogo. Restore only the verified single-row BPS template used by 纯白.
+        if (source == L"bps" && logo.empty() && style.statusSize.cy == 28 &&
+            style.statusButtons[0] == std::array{27, 2, 26, 26})
+        {
+            style.statusLogo = {2, 1, 26, 26};
+        }
     }
     return style;
 }
@@ -645,9 +655,15 @@ void drawOverlays(Graphics& graphics, const Style& style, LONG width, LONG heigh
     }
 }
 
+struct StatusLogo
+{
+    int x{}, y{}, size{};
+    HICON icon{};
+};
+
 template <typename Draw>
 bool showLayer(Popup& popup, POINT location, SIZE size, const std::wstring& label, const skin::TextRenderer& renderer,
-               std::span<const skin::TextRun> runs, Draw draw, BYTE opacity = 255)
+               std::span<const skin::TextRun> runs, Draw draw, BYTE opacity = 255, StatusLogo logo = {})
 {
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -679,11 +695,22 @@ bool showLayer(Popup& popup, POINT location, SIZE size, const std::wstring& labe
     {
         return false;
     }
+    if (logo.icon)
+    {
+        DrawIconEx(dc.get(), logo.x, logo.y, logo.icon, logo.size, logo.size, 0, nullptr, DI_NORMAL);
+    }
     POINT origin{};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
     const bool shown =
         renderer.draw(dc.get(), size, runs) &&
         UpdateLayeredWindow(popup.window, nullptr, &location, &size, dc.get(), &origin, 0, &blend, ULW_ALPHA);
+#ifdef MINUSIME_SKIN_TEST
+    if (shown && inspectLayer)
+    {
+        GdiFlush();
+        inspectLayer(dc.get(), {static_cast<const DWORD*>(pixels), static_cast<size_t>(size.cx) * size.cy}, logo.icon);
+    }
+#endif
     SelectObject(dc.get(), old);
     if (shown)
     {
@@ -768,6 +795,10 @@ struct SkinWindows::State
     std::filesystem::path folder;
     std::array<RECT, 4> buttonRects{};
     std::wstring statusName;
+    Scheme scheme{};
+    std::unique_ptr<std::remove_pointer_t<HICON>, decltype(&DestroyIcon)> logoIcon{nullptr, DestroyIcon};
+    int logoResource{};
+    int logoSize{};
     std::array<bool, 4> iconStates{};
     size_t hotButton = buttonRects.size();
     size_t hotFrame{};
@@ -822,6 +853,24 @@ struct SkinWindows::State
                                                      return PtInRect(&rect, point) != FALSE;
                                                  });
         return static_cast<size_t>(button - buttonRects.begin());
+    }
+
+    HICON loadLogo(int size)
+    {
+        const int resource = scheme == Scheme::Pinyin ? IDI_STATUS_PINYIN : IDI_STATUS_WUBI;
+        if (resource == logoResource && size == logoSize)
+        {
+            return logoIcon.get();
+        }
+        const auto icon =
+            static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(resource), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+        if (icon)
+        {
+            logoIcon.reset(icon);
+            logoResource = resource;
+            logoSize = size;
+        }
+        return icon;
     }
 
     void drawStatus();
@@ -1276,9 +1325,9 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
               });
 }
 
-void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, bool fullWidth, bool chinesePunctuation,
-                             bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
-                             BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept)
+void SkinWindows::showStatus(HWND owner, Scheme scheme, std::wstring_view name, bool chinese, bool fullWidth,
+                             bool chinesePunctuation, bool horizontal, void (*click)(void*, StatusButton, HWND),
+                             void* context, BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept)
 {
     if (!state_ || !state_->gdiplus || !owner || !state_->status.ensure(owner, true))
     {
@@ -1294,6 +1343,7 @@ void SkinWindows::showStatus(HWND owner, std::wstring_view name, bool chinese, b
     state_->horizontalCandidates = horizontal;
     state_->dictionaryMenu = dictionaryMenu;
     state_->statusName = name;
+    state_->scheme = scheme;
     state_->iconStates = {chinese, fullWidth, chinesePunctuation, false};
     state_->drawStatus();
 }
@@ -1460,6 +1510,28 @@ void SkinWindows::State::drawStatus()
         }
     }
     const auto& style = fallback ? *fallback : bar;
+    constexpr auto language = static_cast<size_t>(StatusButton::Language);
+    StatusLogo logo;
+    const auto [lx, ly, lw, lh] = style.statusLogo;
+    if (lw && lh && lx + lw <= style.statusSize.cx && ly + lh <= style.statusSize.cy)
+    {
+        const auto side = px(std::min({16, lw, lh}));
+        const auto x = (px(lx) + px(lx + lw) - side) / 2;
+        const auto top = px(ly);
+        const auto bottom = px(ly + lh);
+        const auto aligned = (buttons[language].top + buttons[language].bottom - side) / 2;
+        const auto y = aligned >= top && aligned + side <= bottom ? aligned : (top + bottom - side) / 2;
+        const RECT bounds{x, y, x + side, y + side};
+        if (side > 0 && std::ranges::none_of(buttons,
+                                             [&](const RECT& button)
+                                             {
+                                                 RECT overlap{};
+                                                 return IntersectRect(&overlap, &bounds, &button);
+                                             }))
+        {
+            logo = {x, y, side, loadLogo(side)};
+        }
+    }
     const std::array<std::wstring_view, 4> labels{iconStates[0] ? L"中" : L"英", iconStates[1] ? L"全" : L"半",
                                                   iconStates[2] ? L"。，" : L".,", L"皮"};
     std::wstring text(statusName);
@@ -1480,7 +1552,6 @@ void SkinWindows::State::drawStatus()
         }
         runs.push_back({std::move(title), {7 * scale, 5 * scale}, style.text.GetValue() & 0xffffff});
     }
-    constexpr auto language = static_cast<size_t>(StatusButton::Language);
     if (!style.statusIcons[language][iconStates[language]].frames[0])
     {
         const auto& box = buttons[language];
@@ -1528,7 +1599,7 @@ void SkinWindows::State::drawStatus()
                           }
                       }
                   },
-                  style.opacity);
+                  style.opacity, logo);
     if (shown)
     {
         buttonRects = buttons;

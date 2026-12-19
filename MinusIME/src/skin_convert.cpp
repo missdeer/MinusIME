@@ -60,6 +60,7 @@ struct Skin
     std::array<Style, 3> windows;
     SIZE statusSize{};
     int opacity = 255;
+    Insets logo{};
     std::array<std::optional<Insets>, 4> buttons{};
     std::array<std::array<Icon, 2>, 4> icons{};
 };
@@ -644,10 +645,21 @@ Skin baidu(const Entries& entries)
         skin.statusSize = {(*rect)[2] - (*rect)[0], (*rect)[3] - (*rect)[1]};
     }
     skin.opacity = integer(get(statusWindow.attributes, L"alphaValue")).value_or(255);
+    bool hiddenLogo = false;
     const std::array labels{L"BtnCn", L"BtnHalf", L"BtnSymbol", L"BtnSkinBox"};
     for (const auto& button : statusWindow.child(L"Children").children)
     {
-        const auto slot = std::ranges::find(labels, get(button.attributes, L"name"));
+        const auto name = get(button.attributes, L"name");
+        const auto position = numbers<2>(get(button.attributes, L"position"));
+        const auto size = numbers<2>(get(button.attributes, L"size"));
+        const bool hidden = get(button.attributes, L"unseen") == L"true";
+        if (name == L"BtnLogo" && position && size && (*position)[0] >= 0 && (*position)[1] >= 0)
+        {
+            skin.logo = Insets{(*position)[0], (*position)[1], (*size)[0], (*size)[1]};
+            hiddenLogo = hidden;
+            continue;
+        }
+        const auto slot = std::ranges::find(labels, name);
         if (slot == labels.end())
         {
             continue;
@@ -663,11 +675,20 @@ Skin baidu(const Entries& entries)
         {
             skin.icons[index][index != 2].frames = {asset(L"normalImg2"), asset(L"overImg2"), asset(L"downImg2")};
         }
-        const auto position = numbers<2>(get(button.attributes, L"position"));
-        const auto size = numbers<2>(get(button.attributes, L"size"));
-        if (position && size && get(button.attributes, L"unseen") != L"true")
+        if (position && size && !hidden)
         {
             skin.buttons[index] = Insets{(*position)[0], (*position)[1], (*size)[0], (*size)[1]};
+        }
+    }
+    // Hidden editor placeholders are usable only when they line up immediately left of the language button.
+    if (hiddenLogo)
+    {
+        const auto [x, y, w, h] = skin.logo;
+        const auto& language = skin.buttons[0];
+        if (!language || std::abs(x + w - (*language)[0]) > 2 || std::abs(y - (*language)[1]) > 2 ||
+            std::abs(h - (*language)[3]) > 2)
+        {
+            skin.logo = {};
         }
     }
     return skin;
@@ -801,6 +822,11 @@ std::wstring manifest(const Skin& skin)
             {
                 add(L"opacity", std::to_wstring(skin.opacity));
             }
+            if (skin.source == L"bps")
+            {
+                // An empty rectangle distinguishes no usable slot from an older cache without this key.
+                addInsets(L"logo", skin.logo);
+            }
             for (size_t button = 0; button < statusButtonPositions.size(); ++button)
             {
                 addInsets(statusButtonPositions[button], skin.buttons[button]);
@@ -885,10 +911,11 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
                 }
             }
         }
-        if (extension == L".ssf" && skin.buttons[i] && size.cx && size.cy)
+        auto& button = skin.buttons[i];
+        if (extension == L".ssf" && button && size.cx && size.cy)
         {
-            (*skin.buttons[i])[2] = size.cx;
-            (*skin.buttons[i])[3] = size.cy;
+            (*button)[2] = size.cx;
+            (*button)[3] = size.cy;
         }
     }
     const auto text = manifest(skin);
