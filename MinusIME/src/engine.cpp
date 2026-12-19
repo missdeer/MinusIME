@@ -13,13 +13,17 @@
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <ranges>
 #include <set>
+#include <span>
 #include <sstream>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 
 namespace ime
 {
@@ -88,6 +92,44 @@ template <typename T> T readValue(const char* bytes, size_t index = 0)
     T value;
     std::memcpy(&value, bytes + index * sizeof(T), sizeof(T));
     return value;
+}
+
+using FileHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+
+FileHandle openReadOnly(const std::filesystem::path& path)
+{
+    const auto file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    return {file == INVALID_HANDLE_VALUE ? nullptr : file, CloseHandle};
+}
+
+bool sameFile(HANDLE left, HANDLE right)
+{
+    BY_HANDLE_FILE_INFORMATION a{}, b{};
+    return GetFileInformationByHandle(left, &a) && GetFileInformationByHandle(right, &b) &&
+           a.dwVolumeSerialNumber == b.dwVolumeSerialNumber && a.nFileIndexHigh == b.nFileIndexHigh &&
+           a.nFileIndexLow == b.nFileIndexLow;
+}
+
+std::pair<detail::MappedView, size_t> mapReadOnly(FileHandle file, size_t minimum)
+{
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file.get(), &size) || size.QuadPart < static_cast<LONGLONG>(minimum) ||
+        size.QuadPart > UINT32_MAX)
+    {
+        return {};
+    }
+    const FileHandle mapping(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr), CloseHandle);
+    if (!mapping)
+    {
+        return {};
+    }
+    const auto* bytes = static_cast<const char*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
+    if (!bytes)
+    {
+        return {};
+    }
+    return {detail::MappedView(bytes, detail::Unmap{file.release()}), static_cast<size_t>(size.QuadPart)};
 }
 
 bool validCode(std::string_view code)
@@ -575,7 +617,7 @@ bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem:
     return writeDictionary(entries, destination, scheme);
 }
 
-void Dictionary::Unmap::operator()(const void* view) const noexcept
+void detail::Unmap::operator()(const void* view) const noexcept
 {
     UnmapViewOfFile(view);
     CloseHandle(file);
@@ -584,46 +626,23 @@ void Dictionary::Unmap::operator()(const void* view) const noexcept
 std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& file, Scheme scheme,
                                                    std::shared_ptr<const Dictionary> previous)
 {
-    const HANDLE raw = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (raw == INVALID_HANDLE_VALUE)
+    auto input = openReadOnly(file);
+    if (!input)
     {
         return {};
     }
-    std::unique_ptr<void, decltype(&CloseHandle)> input(raw, CloseHandle);
-    if (previous && previous->scheme_ == scheme)
+    if (previous && previous->scheme_ == scheme && sameFile(input.get(), previous->view_.get_deleter().file))
     {
-        BY_HANDLE_FILE_INFORMATION currentFile{}, previousFile{};
-        if (GetFileInformationByHandle(input.get(), &currentFile) &&
-            GetFileInformationByHandle(previous->view_.get_deleter().file, &previousFile) &&
-            currentFile.dwVolumeSerialNumber == previousFile.dwVolumeSerialNumber &&
-            currentFile.nFileIndexHigh == previousFile.nFileIndexHigh &&
-            currentFile.nFileIndexLow == previousFile.nFileIndexLow)
-        {
-            return previous;
-        }
+        return previous;
     }
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(input.get(), &size) || size.QuadPart < static_cast<LONGLONG>(sizeof(DictionaryHeader)) ||
-        size.QuadPart > std::numeric_limits<uint32_t>::max())
+    auto [view, length] = mapReadOnly(std::move(input), sizeof(DictionaryHeader));
+    if (!view)
     {
         return {};
     }
-    const std::unique_ptr<void, decltype(&CloseHandle)> mapping(
-        CreateFileMappingW(input.get(), nullptr, PAGE_READONLY, 0, 0, nullptr), CloseHandle);
-    if (!mapping)
-    {
-        return {};
-    }
-    const auto* bytes = static_cast<const char*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
-    if (!bytes)
-    {
-        return {};
-    }
-    std::unique_ptr<const void, Unmap> view(bytes, Unmap{input.release()});
+    const auto* bytes = view.get();
     DictionaryHeader header;
     std::memcpy(&header, bytes, sizeof(header));
-    const auto length = static_cast<size_t>(size.QuadPart);
     if (header.magic != dictionaryMagic || header.scheme != static_cast<uint32_t>(scheme) || !header.count ||
         length < sizeof(header) + sizeof(uint32_t))
     {
@@ -641,9 +660,9 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
     columns = {scheme == Scheme::Pinyin ? bytes + layout.masks : nullptr, bytes + layout.scores,
                bytes + layout.scoreIds, bytes + layout.blocks, bytes + layout.indices};
     const auto textOffset = static_cast<size_t>(layout.text);
-    const auto fits = [textOffset, length](size_t offset, size_t count)
+    const auto fits = [textOffset, fileSize = length](size_t offset, size_t count)
     {
-        return offset >= textOffset && offset <= length && count <= length - offset;
+        return offset >= textOffset && offset <= fileSize && count <= fileSize - offset;
     };
     std::string_view previousCode;
     size_t nextOffset = textOffset;
@@ -677,7 +696,7 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
 
 Dictionary::Entry Dictionary::entryAt(size_t index) const
 {
-    const auto* bytes = static_cast<const char*>(view_.get());
+    const auto* bytes = view_.get();
     const auto record = recordAt(index);
     return {{bytes + record.codeOffset, record.codeLength},
             {reinterpret_cast<const wchar_t*>(bytes + record.wordOffset), record.wordLength},
@@ -1195,6 +1214,129 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     return result;
 }
 
+// tools/build_association.py writes sorted UTF-16 words and CSR rows. Word IDs start at one.
+struct Association::Ngrams
+{
+    struct Header
+    {
+        char magic[8];
+        uint32_t words, rows, edges, tokens;
+    };
+    struct Word
+    {
+        wchar_t text[8];
+        uint32_t count;
+        std::wstring_view value() const
+        {
+            return {text, std::find(std::begin(text), std::end(text), L'\0')};
+        }
+    };
+    struct Row
+    {
+        uint32_t before, last, offset, total;
+        auto key() const
+        {
+            return std::pair{before, last};
+        }
+    };
+    struct Edge
+    {
+        uint32_t word, count;
+    };
+    static_assert(sizeof(Header) == 24 && sizeof(Word) == 20 && sizeof(Row) == 16 && sizeof(Edge) == 8);
+
+    detail::MappedView view;
+    std::span<const Word> words;
+    std::span<const Row> rows;
+    std::span<const Edge> edges;
+    double tokens{};
+
+    static std::shared_ptr<const Ngrams> load(const std::filesystem::path& file)
+    {
+        static std::mutex mutex;
+        static std::weak_ptr<const Ngrams> cached;
+        std::scoped_lock lock(mutex);
+        auto input = openReadOnly(file);
+        if (!input)
+        {
+            return {};
+        }
+        if (const auto previous = cached.lock(); previous && sameFile(input.get(), previous->view.get_deleter().file))
+        {
+            return previous;
+        }
+        auto [mapping, length] = mapReadOnly(std::move(input), sizeof(Header));
+        if (!mapping)
+        {
+            return {};
+        }
+        const auto* bytes = mapping.get();
+        const auto header = readValue<Header>(bytes);
+        const uint64_t expected = sizeof(Header) + uint64_t{header.words} * sizeof(Word) +
+                                  uint64_t{header.rows} * sizeof(Row) + uint64_t{header.edges} * sizeof(Edge);
+        if (std::memcmp(header.magic, "MIMENG01", 8) != 0 || expected != length || !header.tokens || !header.words ||
+            !header.rows || header.rows > header.edges)
+        {
+            return {};
+        }
+        const auto* words = reinterpret_cast<const Word*>(bytes + sizeof(Header));
+        const auto* rows = reinterpret_cast<const Row*>(words + header.words);
+        const auto* edges = reinterpret_cast<const Edge*>(rows + header.rows);
+        auto table = std::make_shared<Ngrams>();
+        table->view = std::move(mapping);
+        table->words = {words, header.words};
+        table->rows = {rows, header.rows};
+        table->edges = {edges, header.edges};
+        table->tokens = header.tokens;
+        if (table->words.front().value().empty() || !std::ranges::is_sorted(table->words, {}, &Word::value) ||
+            !std::ranges::is_sorted(table->rows, {}, &Row::key))
+        {
+            return {};
+        }
+        cached = table;
+        return table;
+    }
+
+    uint32_t id(std::wstring_view text) const
+    {
+        const auto it = std::ranges::lower_bound(words, text, {}, &Word::value);
+        return it != words.end() && it->value() == text ? static_cast<uint32_t>(it - words.begin()) + 1 : 0;
+    }
+
+    double lookup(std::wstring_view before, std::wstring_view last, Followers& result) const
+    {
+        const auto key = std::pair{before.empty() ? 0u : id(before), id(last)};
+        if ((!before.empty() && !key.first) || !key.second)
+        {
+            return 0;
+        }
+        const auto row = std::ranges::lower_bound(rows, key, {}, &Row::key);
+        if (row == rows.end() || row->key() != key)
+        {
+            return 0;
+        }
+        const size_t end = row + 1 == rows.end() ? edges.size() : (row + 1)->offset;
+        if (end > edges.size() || end <= row->offset || end - row->offset > 32 || row->total > tokens)
+        {
+            return 0;
+        }
+        // Validate only the requested row so activation need not fault in every edge.
+        uint32_t remaining = row->total;
+        for (const auto& edge : edges.subspan(row->offset, end - row->offset))
+        {
+            if (!edge.word || edge.word > words.size() || !edge.count || edge.count > remaining ||
+                !wordToken(words[edge.word - 1].value()))
+            {
+                result.clear();
+                return 0;
+            }
+            remaining -= edge.count;
+            result.emplace(words[edge.word - 1].value(), edge.count);
+        }
+        return row->total;
+    }
+};
+
 double Association::Count::effective(int today) const
 {
     return decay(value, day, today);
@@ -1212,6 +1354,11 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
       threshold_(std::array{0.10, 0.05, 0.03, 0.02, 0.30}[strength >= 1 && strength <= 5 ? strength - 1 : 0]),
       limits_(dictionaryLimits(dictionarySize))
 {
+    if (!corpus.empty())
+    {
+        auto model = corpus;
+        ngrams_ = Ngrams::load(model.replace_extension(L".bin"));
+    }
     std::ifstream input(corpus);
     std::string line;
     while (std::getline(input, line))
@@ -1420,15 +1567,18 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     }
 }
 
-std::vector<Association::Ranked> Association::top(const Followers& followers, size_t limit,
-                                                  double predictionMinCount) const
+std::vector<Association::Ranked> Association::top(const Followers& followers, size_t limit, double predictionMinCount,
+                                                  double corpusTotal) const
 {
-    const double total = predictionMinCount > 0 ? std::accumulate(followers.begin(), followers.end(), 0.0,
-                                                                  [](double sum, const auto& row)
-                                                                  {
-                                                                      return sum + row.second;
-                                                                  })
-                                                : 0.0;
+    double total = corpusTotal;
+    if (predictionMinCount > 0 && total == 0)
+    {
+        total = std::accumulate(followers.begin(), followers.end(), 0.0,
+                                [](double sum, const auto& row)
+                                {
+                                    return sum + row.second;
+                                });
+    }
     std::vector<Ranked> ranked;
     for (const auto& [word, count] : followers)
     {
@@ -1438,8 +1588,20 @@ std::vector<Association::Ranked> Association::top(const Followers& followers, si
             {
                 continue;
             }
-            const auto base = background_.find(word);
-            if (base != background_.end() && count / total < 1.5 * (base->second / backgroundTotal_))
+            double background = 0;
+            if (corpusTotal > 0)
+            {
+                const auto id = ngrams_->id(word);
+                if (id)
+                {
+                    background = ngrams_->words[id - 1].count / ngrams_->tokens;
+                }
+            }
+            else if (const auto base = background_.find(word); base != background_.end())
+            {
+                background = base->second / backgroundTotal_;
+            }
+            if (count / total < 1.5 * background)
             {
                 continue;
             }
@@ -1478,11 +1640,14 @@ const Association::ContextCache& Association::query()
         bool learned{};
     };
     std::map<std::wstring, Evidence> combined;
-    const auto merge = [&](const Followers& followers, size_t limit, size_t length, int order, bool user)
+    const auto merge =
+        [&](const Followers& followers, size_t limit, size_t length, int order, bool user, double corpusTotal = 0)
     {
-        for (const auto& row : top(followers, limit, user ? 3.0 : 2.0))
+        for (const auto& row : top(followers, limit, user ? 3.0 : 2.0, corpusTotal))
         {
-            double score = std::log1p(row.count) + (order == 3 ? 0.25 : 0.0);
+            // Keep large corpus counts on the same scale as learned and curated pairs.
+            const double count = corpusTotal > 16 ? 16 * row.count / corpusTotal : row.count;
+            double score = std::log1p(count) + (order == 3 ? 0.25 : 0.0);
             score += length == 1 ? -0.15 : (length == 2 ? -0.07 : 0.0);
             if (user)
             {
@@ -1496,17 +1661,34 @@ const Association::ContextCache& Association::query()
         }
     };
 
-    if (const auto it = bigrams_.find(last); it != bigrams_.end())
+    const auto lookup = [&](std::wstring_view before, std::wstring_view word, std::vector<Ranked>* rerank)
     {
-        cache.bigrams = top(it->second, 32);
-        merge(it->second, 8, last.size(), 2, false);
-    }
-    if (!context_[0].empty())
-    {
-        if (const auto it = trigrams_.find(history(context_[0], last)); it != trigrams_.end())
+        const bool pair = before.empty();
+        const auto& table = pair ? bigrams_ : trigrams_;
+        const auto it = pair ? table.find(word) : table.find(history(before, word));
+        Followers mapped;
+        double total = 0;
+        if (it == table.end())
         {
-            cache.trigrams = top(it->second, 4);
-            merge(it->second, 4, context_[0].size() + last.size(), 3, false);
+            total = ngrams_ ? ngrams_->lookup(before, word, mapped) : 0;
+            if (total == 0)
+            {
+                return;
+            }
+        }
+        const auto& followers = it == table.end() ? mapped : it->second;
+        if (rerank)
+        {
+            *rerank = top(followers, pair ? 32 : 4);
+        }
+        merge(followers, pair ? 8 : 4, before.size() + word.size(), pair ? 2 : 3, false, total);
+    };
+    if (!last.empty())
+    {
+        lookup({}, last, &cache.bigrams);
+        if (!context_[0].empty())
+        {
+            lookup(context_[0], last, &cache.trigrams);
         }
     }
     if (combined.empty() && !lastCommit_.empty())
@@ -1518,12 +1700,9 @@ const Association::ContextCache& Association::query()
         {
             segment.remove_prefix(delimiter + 1);
         }
-        if (last.empty())
+        if (last.empty() && !segment.empty())
         {
-            if (const auto it = bigrams_.find(segment); it != bigrams_.end())
-            {
-                merge(it->second, 8, segment.size(), 2, false);
-            }
+            lookup({}, segment, nullptr);
         }
         if (combined.empty())
         {

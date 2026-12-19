@@ -1,0 +1,14 @@
+MinusIME 静态联想词库 association.bin
+
+语料来自中文维基百科贡献者，2026-09-01 pages-articles 快照。
+https://zh.wikipedia.org/
+https://dumps.wikimedia.org/zhwiki/20260901/zhwiki-20260901-pages-articles1.xml-p1p187712.bz2
+https://dumps.wikimedia.org/zhwiki/20260901/zhwiki-20260901-pages-articles2.xml-p187713p630160.bz2
+
+MinusIME 选取条目正文，清理标记、繁转简，用基础拼音词表分词，对前 1.2 亿汉字
+统计词频、相邻词对和三词序列，裁剪低频后继，生成二进制索引。文件不含文章全文。
+处理脚本见 MinusIME/tools/build_association.py。
+
+本数据文件按知识共享署名—相同方式共享 4.0 国际许可协议（CC BY-SA 4.0）提供。
+https://creativecommons.org/licenses/by-sa/4.0/
+分发时请保留署名、来源和许可链接，注明所作修改，改编数据按相同许可共享。

@@ -82,7 +82,7 @@ if not exist "%output%\%~1\MinusIME.dll" (
 )
 if /i not "%action%"=="uninstall" (
     for %%F in (
-        pinyin-aux.txt
+        association.txt association.bin association-NOTICE.txt pinyin-aux.txt
         pinyin.v1.dict qq_pinyin.v1.dict sogou_pinyin.v1.dict baidu_pinyin.v1.dict
         wubi.v1.dict qq_wubi86.v1.dict sogou_wubi86.v1.dict baidu_wubi.v1.dict
     ) do (

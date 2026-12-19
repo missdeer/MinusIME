@@ -49,6 +49,8 @@ Source: "out\x64\data\wubi-GPL-3.0"; DestDir: "{app}\data"; Flags: ignoreversion
 #endif
 Source: "out\x64\data\{#DictionarySource}"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\association.txt"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\association.bin"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\association-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\{#Scheme}.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 #if Scheme == "pinyin"
 Source: "out\x64\data\qq_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete

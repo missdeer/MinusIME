@@ -69,7 +69,7 @@ compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 
 # Stage compiled dictionaries without duplicating the vendor TSV sources.
 set(runtime_data
-    association.txt cnchar-LICENSE pinyin-aux.txt
+    association.txt association.bin association-NOTICE.txt cnchar-LICENSE pinyin-aux.txt
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
     wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
 list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
@@ -101,7 +101,7 @@ if(BUILD_TESTING)
     add_test(NAME engine COMMAND engine_test "$<TARGET_FILE_DIR:MinusIME>/data")
     add_executable(tsf_test tests/tsf_test.cpp)
     target_include_directories(tsf_test PRIVATE src)
-    target_link_libraries(tsf_test PRIVATE ole32 oleaut32 uuid user32 advapi32)
+    target_link_libraries(tsf_test PRIVATE ole32 oleaut32 uuid user32 advapi32 shell32)
     add_dependencies(tsf_test MinusIME PinyinMinus WubiMinus)
     add_test(NAME tsf COMMAND tsf_test "$<TARGET_FILE:MinusIME>")
     add_test(NAME tsf_pinyin COMMAND tsf_test "$<TARGET_FILE:PinyinMinus>" Pinyin--)

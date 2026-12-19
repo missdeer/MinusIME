@@ -109,6 +109,16 @@ struct Candidate
 
 std::vector<Candidate> chineseNumberCandidates(std::string_view digits);
 
+namespace detail
+{
+struct Unmap
+{
+    void* file{};
+    void operator()(const void* view) const noexcept;
+};
+using MappedView = std::unique_ptr<const char, Unmap>;
+} // namespace detail
+
 class Dictionary
 {
   public:
@@ -137,12 +147,7 @@ class Dictionary
         uint64_t requiredLetters{};
     };
     Entry entryAt(size_t index) const;
-    struct Unmap
-    {
-        void* file;
-        void operator()(const void* view) const noexcept;
-    };
-    std::unique_ptr<const void, Unmap> view_{nullptr, Unmap{nullptr}};
+    detail::MappedView view_;
     struct Columns
     {
         const char* masks{};
@@ -206,10 +211,13 @@ class Association
     };
 
     static void trim(UserTable& table, int kind, size_t limit, int today);
-    std::vector<Ranked> top(const Followers& followers, size_t limit, double predictionMinCount = 0) const;
+    std::vector<Ranked> top(const Followers& followers, size_t limit, double predictionMinCount = 0,
+                            double corpusTotal = 0) const;
     void record(Key key, int today);
     const ContextCache& query();
     std::filesystem::path userFile_;
+    struct Ngrams;
+    std::shared_ptr<const Ngrams> ngrams_;
     StaticTable bigrams_;
     StaticTable trigrams_;
     StaticTable segments_;

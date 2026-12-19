@@ -15,7 +15,7 @@ ctest --test-dir build-msvc-x64 --output-on-failure
 cmake --install build-msvc-x64 --prefix out/x64
 ```
 
-如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、data 码表、联想示例和码表许可证。
+如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、data 码表、静态联想词库、人工示例和许可声明。
 
 构建统一从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表。八份源文件均为必需，缺少任一份会导致构建失败。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
 
@@ -143,7 +143,23 @@ $dir = Join-Path $env:LOCALAPPDATA 'MinusIME\dictionaries'
 - 上屏后记录最近两个词元。下一次组合的首键查询 bigram、trigram 和用户词对，先筛掉绝对证据不足的结果，再按最高来源分合并并加来源一致性分数。跳过主候选中已有的词，最多将三个联想候选以蓝色追加到第一页候选末尾，选中即结束组合并上屏。
 - 输入过程中，根据上下文后继与键入记忆重排第一页普通候选。提权上限为 2.0 倍。预测候选单独计分，它们的选择不会写入键入记忆。
 - 用户学习使用 30 天半衰期。两种方案分别在 TSF 会话结束时将增量批量保存到 %LOCALAPPDATA%\MinusIME\assoc。键入记忆存组合哈希，词对存实际学习到的词。退出使用这两套输入法的应用后，删除该目录可清空学习数据。
-- data/association.txt 随项目附带少量人工示例，供冷启动和测试。每行由计数及空格分隔的词元构成。移除该文件后可运行纯用户学习。当前实现使用内存词表及按上下文缓存。融合文档中的大规模 mmap 词表、自动性能降级和语料回放指标留待有生产语料后验证。
+- 拼音和五笔共享只读映射的 `data/association.bin`，包含 558,561 条二元和 500,000 条三元记录。`data/association.txt` 中的人工示例每行由计数和空格分隔的词元构成。同阶同上下文优先采用人工示例。二进制文件缺失或格式校验失败时仍可用人工示例和个人词对。运行时同时移除两个文件可使用纯用户学习。
+- 语料联想的条件概率按裁剪前的后继总数计算，并与语料中的一元词频比较。合并预测时，若上下文总计数大于 16，按比例把总数折算到 16，再取 `log1p`，避免大语料的绝对频次压过个人词对。重排普通候选时仍按原始计数选取后继词。
+
+### 重建静态联想词库
+
+普通构建直接使用随项目提供的二进制文件。仅重建数据需要 64 位 Python 3.11 以上、NumPy 和 OpenCC。以下命令在本目录执行，下载中文维基百科 2026-09-01 快照的第一分片和第二分片的前 100,000,000 字节。脚本校验两个输入的 SHA-256，生成完成后替换 `data/association.bin`。数据来源、修改及许可见 [association-NOTICE.txt](data/association-NOTICE.txt)。
+
+```bat
+python -m pip install numpy==2.2.6 opencc==1.4.2
+python -m unittest discover -s tests -p test_build_association.py
+if not exist build-corpus mkdir build-corpus
+curl.exe -fL -o build-corpus/first.bz2 https://dumps.wikimedia.org/zhwiki/20260901/zhwiki-20260901-pages-articles1.xml-p1p187712.bz2
+curl.exe -fL -r 0-99999999 -o build-corpus/second.part https://dumps.wikimedia.org/zhwiki/20260901/zhwiki-20260901-pages-articles2.xml-p187713p630160.bz2
+python tools/build_association.py build-corpus/first.bz2 build-corpus/second.part
+```
+
+脚本只处理主命名空间的非重定向条目，清理常见维基标记并繁转简，取前 1.2 亿汉字。按 `pinyin_simp.dict.yaml` 正向最长匹配，词长上限 8 字，遇到未知字或非汉字断开。保留出现至少 4 次的序列，每个上下文最多 32 个后继，二元上限 100 万条，三元上限 50 万条。二进制索引按小端序保存词表、上下文行和后继计数，布局见 [engine.cpp](src/engine.cpp) 中的 `Association::Ngrams`。
 
 ## 码表来源
 

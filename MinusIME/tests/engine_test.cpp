@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 
@@ -19,6 +20,69 @@ void require(bool condition, const char* reason) {
 
 bool contains(const std::vector<ime::Candidate>& candidates, std::wstring_view word) {
     return std::ranges::any_of(candidates, [word](const auto& entry) { return entry.text == word; });
+}
+
+void testMappedAssociation(const std::filesystem::path& scratch)
+{
+    const auto corpus = scratch / L"fixture.txt";
+    const auto model = scratch / L"fixture.bin";
+    std::ofstream(corpus) << "5 你好 世界\n";
+    const uint32_t header[]{4, 3, 4, 1000};
+    const struct
+    {
+        wchar_t word[8];
+        uint32_t count;
+    } words[]{{L"北京", 100}, {L"大学", 100}, {L"学生", 20}, {L"的", 300}};
+    const uint32_t rows[][4]{{0, 1, 0, 100}, {0, 2, 1, 100}, {1, 2, 3, 8}};
+    const uint32_t edges[][2]{{2, 50}, {3, 9}, {4, 11}, {3, 7}};
+    {
+        std::ofstream out(model, std::ios::binary);
+        out.write("MIMENG01", 8);
+        out.write(reinterpret_cast<const char*>(header), sizeof(header));
+        out.write(reinterpret_cast<const char*>(words), sizeof(words));
+        out.write(reinterpret_cast<const char*>(rows), sizeof(rows));
+        out.write(reinterpret_cast<const char*>(edges), sizeof(edges));
+    }
+    ime::Association active(corpus, {});
+    {
+        ime::Association table(corpus, {});
+        table.commit(L"大学", "daxue", {L"大学"}, false);
+        require(table.predictions().empty(), "retain unpruned totals and filter high background frequency");
+        std::vector<ime::Candidate> choices{{L"学校", 1.1}, {L"学生", 1.0}};
+        table.rerank("xue", choices);
+        require(choices.front().text == L"学生", "mapped pairs also rerank ordinary candidates");
+        table.resetContext();
+        table.commit(L"北京", "beijing", {L"北京"}, false);
+        require(contains(table.predictions(), L"大学"), "mapped bigram");
+        table.commit(L"大学", "daxue", {L"大学"}, false);
+        require(contains(table.predictions(), L"学生"), "last mapped trigram row");
+    }
+    const auto old = scratch / L"previous.bin";
+    std::filesystem::rename(model, old);
+    std::filesystem::copy_file(old, model);
+    {
+        std::fstream file(model, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(8 + sizeof(header));
+        file.write(reinterpret_cast<const char*>(L""), sizeof(wchar_t));
+        file.close();
+        require(file.good(), "clear the first vocabulary entry");
+        ime::Association malformed(corpus, {});
+        malformed.commit(L"你好。", "", {}, false);
+        require(malformed.predictions().empty(), "punctuation cannot match an empty vocabulary entry");
+        malformed.commit(L"大学", "", {L"大学"}, false);
+        std::vector<ime::Candidate> choices{{L"学校", 1.1}, {L"学生", 1.0}};
+        malformed.rerank("xue", choices);
+        require(choices.front().text == L"学校", "reject the whole model when the first word is empty");
+    }
+    std::filesystem::copy_file(old, model, std::filesystem::copy_options::overwrite_existing);
+    std::filesystem::resize_file(model, std::filesystem::file_size(model) - 1);
+    ime::Association fallback(corpus, {});
+    active.commit(L"北京", "", {L"北京"}, false);
+    require(contains(active.predictions(), L"大学"), "existing sessions retain the previous mapping");
+    fallback.commit(L"北京", "", {L"北京"}, false);
+    require(fallback.predictions().empty(), "reject a truncated n-gram table");
+    fallback.commit(L"你好", "", {L"你好"}, false);
+    require(contains(fallback.predictions(), L"世界"), "keep text predictions when the model is damaged");
 }
 
 void testPinyinOptions(const ime::Dictionary& dictionary)
@@ -501,6 +565,17 @@ int wmain(int argc, wchar_t** argv) {
         require(ime::chineseNumberCandidates("10")[1].text == L"十", "omit the leading one in ordinary tens");
 
         ime::Association starter(data / L"association.txt", {});
+        for (const auto& [dictionary, code] : {std::pair{pinyin, "zhonghua"}, std::pair{wubi, "khwx"}})
+        {
+            const auto candidates = dictionary->decode(code);
+            const auto word = std::ranges::find(candidates, L"中华", &ime::Candidate::text);
+            require(word != candidates.end(), "decode a wiki context in both schemes");
+            starter.commit(word->text, code, word->tokens, false);
+            require(contains(starter.predictions(), L"人民"), "packaged wiki bigram");
+            starter.commit(L"人民", "", {L"人民"}, true);
+            require(contains(starter.predictions(), L"共和国"), "packaged wiki trigram");
+            starter.resetContext();
+        }
         starter.commit(L"今天", "jintian", {L"今天"}, false);
         require(contains(starter.predictions(), L"天气"), "static first-key prediction");
         starter.commit(L"天气", "t", {L"天气"}, true);
@@ -558,6 +633,7 @@ int wmain(int argc, wchar_t** argv) {
                 fs::remove_all(db.parent_path(), ignored);
             }
         } files{db};
+        testMappedAssociation(scratch);
         testCellDictionaries(scratch, data);
         testQpyd(scratch, data);
         testExtractedDictionary(scratch);

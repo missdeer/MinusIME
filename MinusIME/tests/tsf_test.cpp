@@ -5,12 +5,16 @@
 #include <textstor.h>
 #include <commctrl.h>
 #include <ctffunc.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <bit>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
+#include <utility>
 
 using Microsoft::WRL::ComPtr;
 
@@ -325,6 +329,29 @@ class SettingsRegistry
     {
         RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
         cleanup();
+        if (!profile_.empty())
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(profile_, ignored);
+        }
+    }
+
+    void isolateLearning()
+    {
+        auto root =
+            std::filesystem::temp_directory_path() / (L"MinusIME-TSF-test-" + std::to_wstring(GetCurrentProcessId()));
+        require(std::filesystem::create_directory(root), "create isolated test profile");
+        profile_ = std::move(root);
+        const auto local = profile_ / L"AppData\\Local";
+        require(std::filesystem::create_directories(local) &&
+                    SetEnvironmentVariableW(L"USERPROFILE", profile_.c_str()) &&
+                    SetEnvironmentVariableW(L"LOCALAPPDATA", local.c_str()),
+                "redirect test profile");
+        PWSTR folder{};
+        const HRESULT hr = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder);
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(folder, CoTaskMemFree);
+        check(hr, "locate isolated learning directory");
+        require(local == path.get(), "TSF tests must not read or write personal learning data");
     }
 
   private:
@@ -335,6 +362,7 @@ class SettingsRegistry
     }
 
     std::wstring path_;
+    std::filesystem::path profile_;
     HKEY key_{};
 };
 
@@ -735,6 +763,19 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     key('A');
     require(popupWithText(L"7. 回家") && popupWithText(L"8. 学习"), "recall successors of a committed phrase");
     key(VK_ESCAPE);
+    for (const char* letter = wubi ? "KHWX" : "ZHONGHUA"; *letter; ++letter)
+    {
+        key(*letter);
+    }
+    key(VK_SPACE);
+    require(store.text.ends_with(L"中华"), "commit a wiki context");
+    key('A');
+    require(popupWithText(L"7. 人民"), "show the mapped bigram in the candidate window");
+    key('7');
+    key('A');
+    require(popupWithText(L"7. 共和国"), "continue the mapped prediction after selection");
+    key('7');
+    require(store.text.ends_with(L"中华人民共和国"), "commit predicted words without the typed keys");
     const auto tapShift = [&](WPARAM side)
     {
         key(side);
@@ -870,6 +911,8 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     }
     try {
+        SettingsRegistry registry;
+        registry.isolateLearning();
         check(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "CoInitializeEx");
         struct Apartment {
             ~Apartment() { CoUninitialize(); }
@@ -889,7 +932,6 @@ int wmain(int argc, wchar_t** argv) {
         BYTE neutral[256]{};
         require(SetKeyboardState(neutral), "neutral thread keyboard state");
         {
-            SettingsRegistry registry;
             for (const auto& profile : ime::profiles)
             {
                 if (argc == 3 && std::wstring_view(argv[2]) != profile.english)
