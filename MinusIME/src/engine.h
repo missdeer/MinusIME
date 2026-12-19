@@ -26,7 +26,9 @@ enum class CharacterSet
 {
     Unrestricted,
     GB2312,
-    GBK
+    GBK,
+    GB18030,
+    Common
 };
 bool inCharacterSet(std::wstring_view text, CharacterSet charset);
 
@@ -43,6 +45,24 @@ struct InputSettings
     bool muteErrors{};
     bool punctuationSelection{};
     bool noShiftSelection{};
+    bool phrases{true};
+    bool fullPhrases{};
+    bool codeHints{};
+    bool highlightShort{};
+    bool demoteShort{};
+    bool triple{};
+    bool moveOne{};
+    bool customFirst{};
+    bool collisionSound{};
+    bool wave{};
+    bool commaSelection{};
+    bool tabPages{true};
+    bool enterCode{true};
+    bool quickEnglish{};
+    bool capitalEnglish{};
+    uint8_t layout{2};
+    uint8_t fontSize{1};
+    uint8_t order{};
 
     uint8_t shortInitials{};
     uint8_t frequency{};
@@ -105,6 +125,9 @@ struct Candidate
     std::vector<std::wstring> tokens;
     bool learnedPrediction{};
     bool longWord{};
+    std::string spelling;
+    std::string shortCode;
+    bool custom{};
 };
 
 std::vector<Candidate> chineseNumberCandidates(std::string_view digits);
@@ -139,6 +162,7 @@ class Dictionary
                                   const InputSettings& options = {}) const;
 
   private:
+    friend class WubiTable;
     struct Entry
     {
         std::string_view code;

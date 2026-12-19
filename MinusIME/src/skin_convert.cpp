@@ -754,7 +754,7 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
     return {static_cast<LONG>(width), static_cast<LONG>(height)};
 }
 
-std::wstring manifest(const Skin& skin)
+std::wstring manifest(const Skin& skin, View file)
 {
     std::wstring text = std::format(L"\ufeff[skin]\r\nversion={}\r\n", skinCacheVersion);
     const auto add = [&text](View key, View value)
@@ -765,6 +765,7 @@ std::wstring manifest(const Skin& skin)
         }
     };
     add(L"name", skin.name);
+    add(L"file", file);
     add(L"author", skin.author);
     add(L"source", skin.source);
     for (size_t i = 0; i < names.size(); ++i)
@@ -918,7 +919,7 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
             (*button)[3] = size.cy;
         }
     }
-    const auto text = manifest(skin);
+    const auto text = manifest(skin, source.filename().native());
     outputFile(folder / L"skin.ini", reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
 }
 

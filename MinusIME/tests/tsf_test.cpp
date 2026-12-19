@@ -423,24 +423,66 @@ void changeSettings(HWND host, bool wubi, bool apply, bool disableDigits = false
                              return;
                          }
                          auto general = PropSheet_GetCurrentPageHwnd(dialog);
-                         action.observed =
-                             (IsWindowEnabled(GetDlgItem(general, IDC_FOUR_CODE_FREQUENCY)) != FALSE) == action.wubi &&
-                             IsWindowEnabled(GetDlgItem(general, IDC_PAGE_3)) &&
-                             IsDlgButtonChecked(general, IDC_PAGE_6) == BST_CHECKED;
-                         SendDlgItemMessageW(general, IDC_PAGE_5, BM_CLICK, 0, 0);
-                         for (const auto control : {IDC_CHINESE_NUMBERS, IDC_MINUS_EQUALS, IDC_COMMA_PERIOD,
-                                                    IDC_PUNCTUATION_SELECTION, IDC_MUTE_ERRORS})
+                         action.observed = IsWindowEnabled(GetDlgItem(general, IDC_FOUR_CODE_FREQUENCY)) &&
+                                           IsDlgButtonChecked(general, IDC_PHRASES) &&
+                                           IsDlgButtonChecked(general, IDC_SYMBOLS);
+                         CheckDlgButton(general, IDC_MUTE_ERRORS, BST_UNCHECKED);
+                         PropSheet_SetCurSel(dialog, nullptr, 1);
+                         auto keys = PropSheet_GetCurrentPageHwnd(dialog);
+                         action.observed &= IsDlgButtonChecked(keys, IDC_NO_SHIFT_SELECTION) == BST_CHECKED;
+                         SendDlgItemMessageW(keys, IDC_COMMA_SELECTION, BM_CLICK, 0, 0);
+                         SendDlgItemMessageW(keys, IDC_COMMA_PERIOD, BM_CLICK, 0, 0);
+                         action.observed &= !IsDlgButtonChecked(keys, IDC_COMMA_SELECTION);
+                         if (!action.disableDigits)
                          {
-                             CheckDlgButton(general, control, BST_CHECKED);
+                             SendDlgItemMessageW(keys, IDC_COMMA_SELECTION, BM_CLICK, 0, 0);
+                         }
+                         for (const auto control : {IDC_CHINESE_NUMBERS, IDC_MINUS_EQUALS, IDC_QUICK_ENGLISH,
+                                                    IDC_PUNCTUATION_SELECTION, IDC_CAPITAL_ENGLISH})
+                         {
+                             CheckDlgButton(keys, control, BST_CHECKED);
                          }
                          if (action.disableDigits)
                          {
-                             SendDlgItemMessageW(general, IDC_NO_DIGIT_SELECTION, BM_CLICK, 0, 0);
-                             CheckDlgButton(general, IDC_NO_SHIFT_SELECTION, BST_CHECKED);
-                             action.observed = action.observed &&
-                                               IsDlgButtonChecked(general, IDC_PAGE_3) == BST_CHECKED &&
-                                               !IsWindowEnabled(GetDlgItem(general, IDC_PAGE_5));
+                             CheckDlgButton(keys, IDC_NO_DIGIT_SELECTION, BST_CHECKED);
+                             CheckDlgButton(keys, IDC_NO_SHIFT_SELECTION, BST_UNCHECKED);
                          }
+                         PropSheet_SetCurSel(dialog, nullptr, 2);
+                         auto ui = PropSheet_GetCurrentPageHwnd(dialog);
+                         action.observed &=
+                             GetDlgItemInt(ui, IDC_FIRST_PAGE, nullptr, FALSE) == (action.disableDigits ? 3u : 6u) &&
+                             !!IsWindowEnabled(GetDlgItem(ui, IDC_FIRST_PAGE)) != action.disableDigits &&
+                             SendDlgItemMessageW(ui, IDC_STYLES, LB_GETCOUNT, 0, 0) > 0;
+                         PropSheet_SetCurSel(dialog, nullptr, 3);
+                         auto table = PropSheet_GetCurrentPageHwnd(dialog);
+                         action.observed &= GetDlgItem(table, IDC_ADVANCED) &&
+                                            GetWindowTextLengthW(GetDlgItem(table, IDC_STATS)) > 0 &&
+                                            IsDlgButtonChecked(table, IDC_ORDER);
+                         bool advanced = false;
+                         SUBCLASSPROC observe = [](HWND page, UINT message, WPARAM key, LPARAM param, UINT_PTR,
+                                                   DWORD_PTR data) -> LRESULT
+                         {
+                             if (message == WM_INITMENUPOPUP)
+                             {
+                                 auto menu = reinterpret_cast<HMENU>(key);
+                                 wchar_t label[32]{};
+                                 GetMenuStringW(menu, 4, label, ARRAYSIZE(label), MF_BYPOSITION);
+                                 *reinterpret_cast<bool*>(data) =
+                                     GetMenuItemCount(menu) == 5 && std::wstring_view(label) == L"导入常用字表…";
+                                 PostMessageW(page, WM_CANCELMODE, 0, 0);
+                             }
+                             if (message == WM_CANCELMODE)
+                             {
+                                 EndMenu();
+                             }
+                             return DefSubclassProc(page, message, key, param);
+                         };
+                         if (SetWindowSubclass(table, observe, 1, reinterpret_cast<DWORD_PTR>(&advanced)))
+                         {
+                             SendDlgItemMessageW(table, IDC_ADVANCED, BM_CLICK, 0, 0);
+                             RemoveWindowSubclass(table, observe, 1);
+                         }
+                         action.observed &= advanced;
                          PropSheet_PressButton(dialog, action.apply ? PSBTN_OK : PSBTN_CANCEL);
                      }),
             "set timer to interact with modal settings");
@@ -577,7 +619,7 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
             std::wstring title;
             int index;
             bool observed{};
-        } state{std::wstring(profile.chinese) + L"设置", profile.scheme == ime::Scheme::Pinyin ? 7 : 1};
+        } state{std::wstring(profile.chinese) + L"设置", profile.scheme == ime::Scheme::Pinyin ? 7 : 4};
         require(SetPropW(host, L"MinusIME test dictionaries", &state), "attach the dictionary dialog test state");
         constexpr UINT_PTR timer = 2;
         require(SetTimer(host, timer, 10,
@@ -760,8 +802,19 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     }
     key(VK_SPACE);
     require(store.text.ends_with(L"我想"), "commit a dictionary phrase as one candidate");
-    key('A');
+    for (const char* letter = wubi ? "ZZBD" : "A"; *letter; ++letter)
+    {
+        key(*letter);
+    }
     require(popupWithText(L"7. 回家") && popupWithText(L"8. 学习"), "recall successors of a committed phrase");
+    if (wubi)
+    {
+        require(popupWithText(L"1. “”"), "zzbd starts with double quotes");
+        shortcut(VK_CONTROL, '7');
+        require(popupWithText(L"1. “”"), "a prediction slot cannot promote a hidden exact match");
+        shortcut(VK_CONTROL, '2');
+        require(popupWithText(L"1. ‘’"), "promote the visible second exact match");
+    }
     key(VK_ESCAPE);
     for (const char* letter = wubi ? "KHWX" : "ZHONGHUA"; *letter; ++letter)
     {
@@ -818,6 +871,19 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
             require(std::wstring_view(rows).contains(label + L"\r\n") && popupWithText(L"中  半  .,  皮") == status,
                     "Wubi Shift selects the second or third candidate without switching language");
         }
+        changeSettings(host, true, true);
+        restoreFocus();
+        click(ime::StatusButton::Punctuation);
+        for (auto mark : {L',', L'.'})
+        {
+            key('1');
+            key('2');
+            key('3');
+            key(LOBYTE(VkKeyScanW(mark)));
+            require(store.text.ends_with(mark == L',' ? L"123，" : L"123。"),
+                    "comma selection leaves numbers and punctuation intact");
+        }
+        click(ime::StatusButton::Punctuation);
     }
     changeSettings(host, wubi, true, wubi);
     restoreFocus();
@@ -859,6 +925,23 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     require(popupWithText(L"1/"), "Shift+Tab goes back a candidate page");
     key(LOBYTE(VkKeyScanW(L';')));
     require(!store.text.ends_with(L"a") && !store.text.ends_with(L";"), "semicolon selects a composition candidate");
+    if (wubi)
+    {
+        const auto before = store.text;
+        key(LOBYTE(VkKeyScanW(L';')));
+        key('A');
+        key('B');
+        key(VK_RETURN);
+        require(store.text == before + L"ab", "semicolon starts quick English outside a composition");
+        shifted[VK_SHIFT] = 0x80;
+        require(SetKeyboardState(shifted), "uppercase English initial");
+        key('H');
+        shifted[VK_SHIFT] = 0;
+        require(SetKeyboardState(shifted), "release uppercase initial");
+        key('I');
+        key(VK_SPACE);
+        require(store.text == before + L"abHi", "uppercase starts quick English");
+    }
     if (!wubi)
     {
         shortcut(VK_CONTROL, VK_OEM_PERIOD);

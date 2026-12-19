@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "wubi.h"
 #include "cell_dictionary.h"
 #include "miniz.h"
 
@@ -184,6 +185,88 @@ void testBaiduPinyin(const std::filesystem::path& data)
     first("xing", L"行");
     first("nv", L"女");
     first("nihao", L"你好");
+}
+
+void testWubiSettings(const std::filesystem::path& scratch)
+{
+    using namespace ime;
+    const auto source = scratch / L"table.yaml";
+    const auto file = scratch / L"table.dict";
+    const auto edits = scratch / L"table.edits";
+    const auto list = scratch / L"table.txt";
+    std::ofstream(source) << "...\n我\tq\t20\n我\ttrnt\t20\n你\ttrnt\t10\n你好\ttrnt\t15\n。\tzzbd\t5\n"
+                             "工\taa\t1\n式\taaaa\t8\n苷\taaaa\t5\n";
+    require(Dictionary::compile(source, file, Scheme::Wubi), "compile Wubi settings fixture");
+    const auto dict = Dictionary::load(file, Scheme::Wubi);
+    require(dict != nullptr, "load Wubi settings fixture");
+    WubiTable table(*dict, edits);
+    InputSettings s;
+    s.incomplete = false;
+    s.highlightShort = true;
+    s.triple = true;
+    require(table.decode("aa", s.charset, s).size() == 3, "generate three two-key characters without prefix hints");
+    auto items = table.decode("trnt", s.charset, s);
+    require(items.size() == 3 && items[0].shortCode == "q", "find shorter Wubi spellings");
+    s.demoteShort = true;
+    table.arrange("trnt", items, s);
+    require(items.back().text == L"我", "demote characters with a shorter spelling");
+    s.demoteShort = false;
+    s.order = 1;
+    table.arrange("trnt", items, s);
+    require(items.back().text == L"你好", "prefer single characters");
+    s.order = 3;
+    table.arrange("trnt", items, s);
+    require(items.front().text == L"你好", "prefer phrases");
+    s.order = 0;
+    s.incomplete = true;
+    s.fullPhrases = true;
+    require(!contains(table.decode("tr", s.charset, s), L"你好"), "suppress incomplete phrases");
+    s.phrases = false;
+    s.symbols = false;
+    require(table.decode("trnt", s.charset, s).size() == 2 && table.decode("zzbd", s.charset, s).empty(),
+            "search filters");
+    s.phrases = s.symbols = true;
+    std::ofstream(list) << "好\taa\n";
+    require(table.importList(WubiList::Triple, list) && table.decode("aa", s.charset, s).front().text == L"好",
+            "apply custom triple");
+    std::ofstream(list) << "你\n";
+    require(table.importList(WubiList::Common, list) && table.decode("trnt", CharacterSet::Common, s).size() == 2,
+            "custom character set");
+    std::ofstream(list) << "自造\ttrnt\n";
+    s.customFirst = true;
+    require(table.importList(WubiList::Words, list) && table.decode("trnt", s.charset, s).front().text == L"自造",
+            "custom words first");
+    std::ofstream(list) << "失败\ttrnt\n错行\n";
+    WubiTable other(*dict, scratch / L"other.edits");
+    require(!table.importList(WubiList::Words, list) && table.stats(s.charset).phrases == 2 &&
+                other.stats(s.charset).phrases == 1,
+            "transactional import and independent dictionaries");
+    const auto backup = scratch / L"backup.txt";
+    require(table.exportList(WubiList::Words, backup) && !table.exportList(WubiList::Words, backup),
+            "export without overwriting files");
+    require(table.remove(false) && table.stats(s.charset).phrases == 0 && table.remove(true) &&
+                table.decode("zzbd", s.charset, s).empty(),
+            "remove phrases and symbols independently");
+    require(table.restore() && table.stats(s.charset).phrases == 1 && !table.decode("zzbd", s.charset, s).empty(),
+            "recover built-in entries");
+    require(table.importList(WubiList::Words, backup) && table.stats(s.charset).phrases == 2,
+            "restore exported edits without duplicates");
+    s.customFirst = false;
+    items = table.decode("trnt", s.charset, s);
+    require(table.promote("trnt", items, 2, true), "move one place");
+    WubiTable again(*dict, edits);
+    again.arrange("trnt", items, s);
+    require(items[1].text == L"你", "manual priority survives a reload");
+
+    std::ofstream(list) << "U盘\tuute\n3D打印\tdyyy\nnm\tzzdw\n";
+    require(other.importList(WubiList::Words, list) && other.stats(s.charset).phrases == 3,
+            "count mixed Chinese phrases but exclude the unit symbol");
+    require(other.remove(true) && other.decode("zzdw", s.charset, s).empty() &&
+                contains(other.decode("uute", s.charset, s), L"U盘") &&
+                contains(other.decode("dyyy", s.charset, s), L"3D打印"),
+            "deleting symbols preserves mixed Chinese phrases");
+    require(other.remove(false) && other.decode("uute", s.charset, s).empty(),
+            "deleting phrases removes mixed Chinese entries");
 }
 
 void testWubiDictionaries(const std::filesystem::path& data)
@@ -633,6 +716,7 @@ int wmain(int argc, wchar_t** argv) {
                 fs::remove_all(db.parent_path(), ignored);
             }
         } files{db};
+        testWubiSettings(scratch);
         testMappedAssociation(scratch);
         testCellDictionaries(scratch, data);
         testQpyd(scratch, data);

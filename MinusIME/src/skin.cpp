@@ -1098,6 +1098,42 @@ struct SkinWindows::State
     }
 };
 
+void drawSkinPreview(const DRAWITEMSTRUCT& item, const std::filesystem::path& folder)
+{
+    auto rect = item.rcItem;
+    FillRect(item.hDC, &rect, GetSysColorBrush(COLOR_WINDOW));
+    COLORREF text = GetSysColor(COLOR_WINDOWTEXT);
+    if (!folder.empty())
+    {
+        for (auto name : {L"status.png", L"horizontal.png", L"vertical.png"})
+        {
+            if (auto image = loadPng(folder / name))
+            {
+                const float scale =
+                    std::min(float(rect.right) / image->GetWidth(), float(rect.bottom) / image->GetHeight());
+                const auto width = int(image->GetWidth() * scale);
+                const auto height = int(image->GetHeight() * scale);
+                Gdiplus::Graphics graphics(item.hDC);
+                graphics.DrawImage(image.get(), int(rect.right - width) / 2, int(rect.bottom - height) / 2, width,
+                                   height);
+                // Cached backgrounds do not contain the status buttons.
+                Gdiplus::Color center;
+                if (image->GetPixel(int(image->GetWidth() / 2), int(image->GetHeight() / 2), &center) == Gdiplus::Ok &&
+                    center.GetAlpha() > 128 && 3 * center.GetR() + 6 * center.GetG() + center.GetB() < 1280)
+                {
+                    text = RGB(255, 255, 255);
+                }
+                break;
+            }
+        }
+    }
+    const auto background = SetBkMode(item.hDC, TRANSPARENT);
+    const auto previous = SetTextColor(item.hDC, text);
+    DrawTextW(item.hDC, L"中　半　。，　皮", -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+    SetTextColor(item.hDC, previous);
+    SetBkMode(item.hDC, background);
+}
+
 SkinWindows::SkinWindows() = default;
 SkinWindows::~SkinWindows() = default;
 
@@ -1141,7 +1177,7 @@ void SkinWindows::load(const std::filesystem::path& root)
 }
 
 void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal,
-                                 bool followCaret, bool topmost)
+                                 bool followCaret, bool topmost, bool singleLine, uint8_t fontSize)
 {
     if (!state_ || !state_->gdiplus || !state_->candidates.ensure(owner, false))
     {
@@ -1153,7 +1189,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const int availableWidth = std::max(1L, area.right - area.left);
     const int availableHeight = std::max(1L, area.bottom - area.top);
     const auto& renderer = state_->renderer;
-    const float pixels = style.size * scale;
+    const float pixels = style.size * scale * (fontSize == 0 ? 0.8f : fontSize == 2 ? 1.25f : 1.f);
     const auto format = renderer.format(style.font.c_str(), pixels);
     const int limit = std::clamp(int((horizontal ? 880 : 720) * scale), 1, availableWidth);
     // Preserve the side bearings previously added by GDI+ MeasureString.
@@ -1200,7 +1236,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         const int reducedLeft = left * budget / (left + right);
         return std::pair{reducedLeft, budget - reducedLeft};
     };
-    const bool hasCode = !lines.empty() && lines.front().role == SkinText::Code;
+    const bool hasCode = !singleLine && !lines.empty() && lines.front().role == SkinText::Code;
     const float gap = 6 * scale;
     float widest = 0;
     int textBottom = 0;
@@ -1221,11 +1257,12 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         firstCandidate = 0;
         for (size_t i = 0; i < lines.size(); ++i)
         {
-            const bool isCode = lines[i].role == SkinText::Code;
+            const bool isCode = hasCode && lines[i].role == SkinText::Code;
             const auto [left, right] = isCode ? codeInsets : candidateInsets;
             const float usableWidth = float(limit - left - right);
             const float width = std::min(usableWidth, widths[i]);
-            if (i && (!horizontal || lines[i - 1].role == SkinText::Code || rowWidth + gap + width > usableWidth))
+            if (i && (!horizontal || (hasCode && lines[i - 1].role == SkinText::Code) ||
+                      rowWidth + gap + width > usableWidth))
             {
                 ++row;
                 rowWidth = 0;

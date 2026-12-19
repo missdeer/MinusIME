@@ -68,6 +68,7 @@ struct BaseDictionaryMenu
     BaseDictionarySource selected{};
 };
 
+void drawSkinPreview(const DRAWITEMSTRUCT& item, const std::filesystem::path& folder);
 void selectSkin(HWND window, const std::filesystem::path& root, StatusButton action);
 
 class SkinWindows
@@ -78,7 +79,7 @@ class SkinWindows
 
     void load(const std::filesystem::path& root);
     void showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal,
-                        bool followCaret = true, bool topmost = true);
+                        bool followCaret = true, bool topmost = true, bool singleLine = false, uint8_t fontSize = 1);
     void showStatus(HWND owner, Scheme scheme, std::wstring_view name, bool chinese, bool fullWidth,
                     bool chinesePunctuation, bool horizontal, void (*click)(void*, StatusButton, HWND), void* context,
                     BaseDictionaryMenu (*dictionaryMenu)(void*) noexcept = nullptr);

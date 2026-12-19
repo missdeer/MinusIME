@@ -14,12 +14,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_compile_options(/utf-8 $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/permissive->)
 add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 
-add_library(ime_engine STATIC src/engine.cpp src/cell_dictionary.cpp)
+add_library(ime_engine STATIC src/engine.cpp src/wubi.cpp src/cell_dictionary.cpp)
 target_include_directories(ime_engine PUBLIC src)
 target_link_libraries(ime_engine PRIVATE winsqlite3)
 
 enable_language(RC)
-add_library(ime_service OBJECT src/service.cpp src/settings.cpp src/settings.rc src/cell_dictionary_dialog.cpp
+add_library(ime_service OBJECT src/service.cpp src/settings.cpp src/wubi_dialog.cpp src/settings.rc src/cell_dictionary_dialog.cpp
     src/skin.cpp src/skin_import.cpp)
 target_include_directories(ime_service PRIVATE src)
 set_property(SOURCE src/settings.rc PROPERTY OBJECT_DEPENDS
@@ -34,7 +34,7 @@ add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp)
 target_include_directories(ime_skin PUBLIC src)
 target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32)
 target_link_libraries(ime_service PUBLIC ime_engine ime_skin ole32 oleaut32 uuid advapi32 user32 gdi32 shell32 gdiplus
-    d2d1 dwrite comctl32)
+    d2d1 dwrite comctl32 winmm comdlg32)
 foreach(target IN ITEMS MinusIME PinyinMinus WubiMinus)
     add_library(${target} SHARED src/server.cpp src/MinusIME.def)
     target_link_libraries(${target} PRIVATE ime_service)
@@ -101,7 +101,7 @@ if(BUILD_TESTING)
     add_test(NAME engine COMMAND engine_test "$<TARGET_FILE_DIR:MinusIME>/data")
     add_executable(tsf_test tests/tsf_test.cpp)
     target_include_directories(tsf_test PRIVATE src)
-    target_link_libraries(tsf_test PRIVATE ole32 oleaut32 uuid user32 advapi32 shell32)
+    target_link_libraries(tsf_test PRIVATE ole32 oleaut32 uuid user32 advapi32 shell32 comctl32)
     add_dependencies(tsf_test MinusIME PinyinMinus WubiMinus)
     add_test(NAME tsf COMMAND tsf_test "$<TARGET_FILE:MinusIME>")
     add_test(NAME tsf_pinyin COMMAND tsf_test "$<TARGET_FILE:PinyinMinus>" Pinyin--)

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "wubi.h"
 #include "dictionary_writer.h"
 
 #include <windows.h>
@@ -460,7 +461,11 @@ Dictionary::Record Dictionary::recordAt(size_t index) const
     const auto word = code + item.codeLength + item.codeLength % 2;
     const auto scoreId = readValue<uint32_t>(columns_.scoreIds, index);
     return {columns_.masks ? readValue<uint64_t>(columns_.masks, index) : 0,
-            readValue<double>(columns_.scores, scoreId), code, word, item.codeLength, item.wordLength};
+            readValue<double>(columns_.scores, scoreId),
+            code,
+            word,
+            item.codeLength,
+            item.wordLength};
 }
 
 bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme,
@@ -710,9 +715,15 @@ bool inCharacterSet(std::wstring_view text, CharacterSet charset)
     {
         return true;
     }
+    if (charset == CharacterSet::GB18030)
+    {
+        return WideCharToMultiByte(54936, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0,
+                                   nullptr, nullptr) > 0;
+    }
     BOOL usedDefault = FALSE;
-    return WideCharToMultiByte(charset == CharacterSet::GB2312 ? 20936 : 936, WC_NO_BEST_FIT_CHARS, text.data(),
-                               static_cast<int>(text.size()), nullptr, 0, nullptr, &usedDefault) != 0 &&
+    return WideCharToMultiByte((charset == CharacterSet::GB2312 || charset == CharacterSet::Common) ? 20936 : 936,
+                               WC_NO_BEST_FIT_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr,
+                               &usedDefault) != 0 &&
            !usedDefault;
 }
 
@@ -875,10 +886,13 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     {
         return {};
     }
-    const bool pinyin = scheme_ == Scheme::Pinyin;
+    if (scheme_ == Scheme::Wubi)
+    {
+        return WubiTable(*this).decode(code, charset, options);
+    }
     std::string joined;
     uint64_t separators = 0;
-    if (pinyin && code.contains('\''))
+    if (code.contains('\''))
     {
         for (char c : code)
         {
@@ -899,7 +913,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     }
     const auto boundaries = [&](const Entry& item, size_t offset = 0)
     {
-        if (!pinyin || (options.autoSplit && !separators))
+        if (options.autoSplit && !separators)
         {
             return true;
         }
@@ -918,7 +932,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         }
         return true;
     };
-    const size_t limit = pinyin ? 1000 : 60;
+    constexpr size_t limit = 1000;
     const auto entries = std::views::iota(size_t{0}, count_) | std::views::transform(
                                                                    [this](size_t index)
                                                                    {
@@ -946,7 +960,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         }
     }
 
-    if (pinyin && std::ranges::contains(options.fuzzy, true) && !separators)
+    if (std::ranges::contains(options.fuzzy, true) && !separators)
     {
         std::string initials(1, code.front());
         for (size_t i = 3; i < 6; ++i)
@@ -1010,7 +1024,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     };
 
     // shortcut: keep one segmented path, expand to a lattice when sentence ranking is needed.
-    if (result.empty() && pinyin && options.compose)
+    if (result.empty() && options.compose)
     {
         paths.resize(code.size() + 1);
         for (size_t end = 1; end <= code.size(); ++end)
@@ -1060,7 +1074,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     {
         return result;
     }
-    const bool abbreviate = scheme_ == Scheme::Pinyin && code.size() > 1 && code.size() < 64 &&
+    const bool abbreviate = code.size() > 1 && code.size() < 64 &&
                             std::ranges::all_of(code,
                                                 [](char ch)
                                                 {
@@ -1120,7 +1134,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                 completions.push_back({item.word, 0.03 * score});
             }
         }
-        else if (pinyin && code.size() >= options.longStart && item.word.size() > options.longStart &&
+        else if (code.size() >= options.longStart && item.word.size() > options.longStart &&
                  inCharacterSet(item.word, charset))
         {
             auto starts = syllables(item.code, item.requiredLetters);

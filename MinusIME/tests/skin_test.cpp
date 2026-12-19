@@ -123,7 +123,7 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
     require(host.window, "candidate resize host");
 
     ime::SkinWindows skin;
-    skin.load(root);
+    skin.load({});
     using ime::SkinText;
     const ime::SkinLine shortList[]{{L"nihao", SkinText::Code}, {L"1. 你好", SkinText::Selected}};
     const ime::SkinLine longList[]{{L"nihao", SkinText::Code},
@@ -134,6 +134,17 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
                                    {L"5. 拉伸区域应当随内容一起扩展", SkinText::Normal},
                                    {L"6. 六个候选词", SkinText::Normal},
                                    {L"7. 联想候选", SkinText::Prediction}};
+    const RECT anchor{20, 20, 22, 40};
+    skin.showCandidates(host.window, anchor, shortList, true, true, true, true, 0);
+    auto plain = FindWindowW(L"STATIC", L"nihao\r\n1. 你好");
+    RECT one{}, two{}, large{};
+    require(plain && GetClientRect(plain, &one), "single row candidate window");
+    skin.showCandidates(host.window, anchor, shortList, true, true, true, false, 0);
+    require(GetClientRect(plain, &two) && two.bottom > one.bottom, "double row places the code above candidates");
+    skin.showCandidates(host.window, anchor, shortList, true, true, true, false, 2);
+    require(GetClientRect(plain, &large) && large.bottom > two.bottom,
+            "Wubi font size changes the rendered line height");
+    skin.load(root);
     for (const bool horizontal : {true, false})
     {
         const RECT caret{20, 20, 22, 40};
