@@ -47,14 +47,20 @@ add_executable(dict_convert tools/dict_convert.cpp)
 target_link_libraries(dict_convert PRIVATE ime_engine)
 
 set(dictionary_dir "${CMAKE_CURRENT_BINARY_DIR}/dictionaries")
-function(compile_dictionary name scheme source)
+function(compile_dictionary name mode source)
+    set(scheme ${mode})
     set(input "${CMAKE_CURRENT_SOURCE_DIR}/data/${source}")
+    if(mode STREQUAL "recode-wubi")
+        set(scheme wubi)
+        set(input "${dictionary_dir}/${source}")
+        set(code_table ${ARGN})
+    endif()
     set(output "${dictionary_dir}/${name}.v1.dict")
     add_custom_command(OUTPUT "${output}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${dictionary_dir}"
-        COMMAND dict_compile "${input}" "${output}.tmp" "${scheme}" ${ARGN}
+        COMMAND dict_compile "${input}" "${output}.tmp" "${mode}" ${ARGN}
         COMMAND ${CMAKE_COMMAND} -E rename "${output}.tmp" "${output}"
-        DEPENDS dict_compile "${input}"
+        DEPENDS dict_compile "${input}" ${code_table}
         VERBATIM)
     set(dictionaries ${dictionaries} "${output}" PARENT_SCOPE)
     set(${scheme}_dicts ${${scheme}_dicts} "${name}.v1.dict" PARENT_SCOPE)
@@ -70,6 +76,14 @@ compile_dictionary(qq_wubi86 wubi qq_wubi86.txt tsv)
 compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
 compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 compile_dictionary(jidian_wubi86 wubi wubi86_jidian.dict.yaml)
+set(wubi86_dicts ${wubi_dicts})
+foreach(version IN ITEMS 98 xsj)
+    set(mapping "${CMAKE_CURRENT_SOURCE_DIR}/data/wubi${version}-codes.txt")
+    foreach(base IN LISTS wubi86_dicts)
+        string(REGEX REPLACE "wubi(86)?\\.v1\\.dict$" "wubi${version}" name "${base}")
+        compile_dictionary(${name} recode-wubi "${base}" "${mapping}")
+    endforeach()
+endforeach()
 
 # Include the Rime Ice source alongside its compiled dictionary.
 set(common_data association.txt association.bin association-NOTICE.txt)
@@ -78,7 +92,8 @@ set(pinyin_data
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
     wanxiang-NOTICE.txt wanxiang-LICENSE
     rime_ice_pinyin.txt rime_ice-NOTICE.txt)
-set(wubi_data wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0 jidian-LICENSE)
+set(wubi_data wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0 jidian-LICENSE
+    wubi98-codes.txt wubixsj-codes.txt wubi-codes-NOTICE.txt wubi98-LICENSE)
 set(runtime_data ${common_data} ${pinyin_data} ${wubi_data})
 list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
 add_custom_target(ime_data

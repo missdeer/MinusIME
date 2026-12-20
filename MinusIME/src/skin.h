@@ -38,14 +38,13 @@ enum class StatusButton
     Vertical,
     Settings,
     ResetSkin,
-    RimeDictionary,
-    QqDictionary,
-    SogouDictionary,
-    BaiduDictionary,
-    WanxiangDictionary,
-    RimeIceDictionary,
-    JidianDictionary
+    FirstDictionary
 };
+constexpr StatusButton dictionaryButton(BaseDictionarySource source)
+{
+    return static_cast<StatusButton>(static_cast<unsigned>(StatusButton::FirstDictionary) +
+                                     static_cast<unsigned>(source));
+}
 inline constexpr UINT statusCommandFirst = 100;
 inline constexpr wchar_t skinCacheVersion[] = L"2";
 inline constexpr size_t maxCandidateOverlays = 16;

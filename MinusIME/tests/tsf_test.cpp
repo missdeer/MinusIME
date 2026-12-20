@@ -633,10 +633,12 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         require(SetWindowSubclass(status, observe, 1, reinterpret_cast<DWORD_PTR>(&labels)), "observe dictionary menu");
         SendMessageW(status, WM_RBUTTONUP, 0, 0);
         RemoveWindowSubclass(status, observe, 1);
-        const auto expected =
-            profile.scheme == ime::Scheme::Pinyin
-                ? Labels{L"Rime拼音", L"QQ拼音", L"搜狗拼音", L"百度拼音", L"万象拼音", L"雾凇拼音"}
-                : Labels{L"Rime 86五笔", L"QQ 86五笔", L"搜狗 86五笔", L"百度 86五笔", L"极点 86五笔"};
+        const auto expected = profile.scheme == ime::Scheme::Pinyin
+                                  ? Labels{L"Rime拼音", L"QQ拼音", L"搜狗拼音", L"百度拼音", L"万象拼音", L"雾凇拼音"}
+                                  : Labels{L"Rime 86五笔",     L"QQ 86五笔",       L"搜狗 86五笔",     L"百度 86五笔",
+                                           L"极点 86五笔",     L"Rime 98五笔",     L"QQ 98五笔",       L"搜狗 98五笔",
+                                           L"百度 98五笔",     L"极点 98五笔",     L"Rime 新世纪五笔", L"QQ 新世纪五笔",
+                                           L"搜狗 新世纪五笔", L"百度 新世纪五笔", L"极点 新世纪五笔"};
         require(labels == expected, "base dictionary menu shows full names for the active scheme");
     }
     ComPtr<ITfThreadFocusSink> threadFocus;
@@ -734,35 +736,33 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         require(SetKeyboardState(state), "reset shortcut modifier");
         check(keys->OnKeyUp(context.Get(), modifier, 0, &eaten), "release shortcut modifier");
     };
-    if (profile.scheme == ime::Scheme::Pinyin) {
-        click(ime::StatusButton::WanxiangDictionary);
-        for (const char letter : std::string_view("XINZHISHENGCHANLI"))
+    using Source = ime::BaseDictionarySource;
+    const auto checkDictionary = [&](Source source, std::string_view code, std::wstring_view candidate)
+    {
+        click(ime::dictionaryButton(source));
+        for (const char letter : code)
         {
             key(letter);
         }
-        require(popupWithText(L"1. 新质生产力"), "select Wanxiang from the status window and display its candidate");
+        require(popupWithText(candidate), "select the base dictionary and display its first candidate");
         key(VK_ESCAPE);
-        click(ime::StatusButton::RimeIceDictionary);
-        for (const char letter : std::string_view("BIANYIHUANJING"))
-        {
-            key(letter);
-        }
-        require(popupWithText(L"1. 编译环境"), "select Rime Ice from the status window and display its candidate");
-        key(VK_ESCAPE);
-        click(ime::StatusButton::RimeDictionary);
+    };
+    if (profile.scheme == ime::Scheme::Pinyin)
+    {
+        checkDictionary(Source::Wanxiang, "XINZHISHENGCHANLI", L"1. 新质生产力");
+        checkDictionary(Source::RimeIce, "BIANYIHUANJING", L"1. 编译环境");
+        click(ime::dictionaryButton(Source::Rime));
         key('W');
         require(store.text == L"w", "pinyin preedit");
         key('O');
         require(store.text == L"wo", "pinyin updated preedit");
-    } else {
-        click(ime::StatusButton::JidianDictionary);
-        for (const char letter : std::string_view("AAUJ"))
-        {
-            key(letter);
-        }
-        require(popupWithText(L"1. 工单"), "select Jidian from the status window and display its candidate");
-        key(VK_ESCAPE);
-        click(ime::StatusButton::RimeDictionary);
+    }
+    else
+    {
+        checkDictionary(Source::Rime98, "TRNY", L"1. 我");
+        checkDictionary(Source::JidianXsj, "TRXY", L"1. 我");
+        checkDictionary(Source::Jidian, "AAUJ", L"1. 工单");
+        click(ime::dictionaryButton(Source::Rime));
         key('Q');
         require(store.text == L"q", "wubi preedit");
     }

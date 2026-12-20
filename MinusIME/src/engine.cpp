@@ -312,7 +312,7 @@ std::string encodeWubi(std::wstring_view word, const std::unordered_map<std::wst
     {
         const size_t units = IS_HIGH_SURROGATE(word[i]) ? 2 : 1;
         const auto found = codes.find(word.substr(i, units));
-        if (found == codes.end() || found->second.empty())
+        if (found == codes.end() || found->second.size() < 2)
         {
             return {};
         }
@@ -468,10 +468,12 @@ Dictionary::Record Dictionary::recordAt(size_t index) const
             item.wordLength};
 }
 
-bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme,
-                         SourceFormat format)
+namespace
 {
-    std::vector<SourceEntry> entries;
+bool readSource(const std::filesystem::path& source, Scheme scheme, Dictionary::SourceFormat format,
+                std::vector<SourceEntry>& entries)
+{
+    using SourceFormat = Dictionary::SourceFormat;
     size_t remaining = maxAlternateSpellings;
     std::ifstream input(source);
     std::string line;
@@ -556,7 +558,95 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
             entries.push_back({std::move(code), std::move(word), score, 0});
         }
     }
-    return !input.bad() && writeDictionary(entries, destination, scheme);
+    return !input.bad() && !entries.empty();
+}
+
+bool writeUniqueDictionary(std::vector<SourceEntry>& entries, const std::filesystem::path& destination, Scheme scheme)
+{
+    std::ranges::sort(entries,
+                      [](const SourceEntry& left, const SourceEntry& right)
+                      {
+                          const auto leftKey = std::tie(left.code, left.word, left.requiredLetters);
+                          const auto rightKey = std::tie(right.code, right.word, right.requiredLetters);
+                          return leftKey == rightKey ? left.score > right.score : leftKey < rightKey;
+                      });
+    const auto duplicates = std::ranges::unique(entries, {},
+                                                [](const SourceEntry& entry)
+                                                {
+                                                    return std::tie(entry.code, entry.word, entry.requiredLetters);
+                                                });
+    entries.erase(duplicates.begin(), duplicates.end());
+    return writeDictionary(entries, destination, scheme);
+}
+} // namespace
+
+bool Dictionary::compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme,
+                         SourceFormat format)
+{
+    std::vector<SourceEntry> entries;
+    return readSource(source, scheme, format, entries) && writeDictionary(entries, destination, scheme);
+}
+
+bool Dictionary::recodeWubi(const std::filesystem::path& base, const std::filesystem::path& codes,
+                            const std::filesystem::path& destination)
+{
+    const auto source = load(base, Scheme::Wubi);
+    std::vector<SourceEntry> characters;
+    if (!source || !readSource(codes, Scheme::Wubi, SourceFormat::Tsv, characters))
+    {
+        return false;
+    }
+    const auto hanUnit = [](wchar_t c)
+    {
+        return c == L'〇' || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xd840 && c <= 0xd88f) || IS_LOW_SURROGATE(c);
+    };
+    std::unordered_map<std::wstring_view, double> weights;
+    std::vector<SourceEntry> entries;
+    for (size_t i = 0; i < source->count_; ++i)
+    {
+        const auto row = source->entryAt(i);
+        // Symbol shortcuts and mixed-script aliases are literal bindings.
+        if (row.code.starts_with('z') || !std::ranges::all_of(row.word, hanUnit))
+        {
+            if (row.code.size() <= 4)
+            {
+                entries.push_back({std::string(row.code), std::wstring(row.word), row.score, 0});
+            }
+            continue;
+        }
+        auto& weight = weights[row.word];
+        weight = std::max(weight, row.score);
+    }
+    std::unordered_map<std::wstring_view, std::string_view> stems;
+    for (const auto& row : characters)
+    {
+        if (row.word.size() != (IS_HIGH_SURROGATE(row.word.front()) ? 2u : 1u) || row.code.size() > 4 ||
+            row.code.contains('z'))
+        {
+            return false;
+        }
+        auto& stem = stems[row.word];
+        if (row.code.size() > stem.size())
+        {
+            stem = row.code;
+        }
+        if (const auto it = weights.find(row.word); it != weights.end())
+        {
+            entries.push_back({row.code, row.word, row.code.size() <= 2 ? row.score : it->second, 0});
+        }
+    }
+    for (const auto& [word, weight] : weights)
+    {
+        if (word.size() > (IS_HIGH_SURROGATE(word.front()) ? 2u : 1u))
+        {
+            auto code = encodeWubi(word, stems);
+            if (code.size() == 4)
+            {
+                entries.push_back({std::move(code), std::wstring(word), weight, 0});
+            }
+        }
+    }
+    return writeUniqueDictionary(entries, destination, Scheme::Wubi);
 }
 
 bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
@@ -606,20 +696,7 @@ bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem:
             return false;
         }
     }
-    std::ranges::sort(entries,
-                      [](const SourceEntry& left, const SourceEntry& right)
-                      {
-                          const auto leftKey = std::tie(left.code, left.word, left.requiredLetters);
-                          const auto rightKey = std::tie(right.code, right.word, right.requiredLetters);
-                          return leftKey == rightKey ? left.score > right.score : leftKey < rightKey;
-                      });
-    const auto duplicates = std::ranges::unique(entries, {},
-                                                [](const SourceEntry& entry)
-                                                {
-                                                    return std::tie(entry.code, entry.word, entry.requiredLetters);
-                                                });
-    entries.erase(duplicates.begin(), duplicates.end());
-    return writeDictionary(entries, destination, scheme);
+    return writeUniqueDictionary(entries, destination, scheme);
 }
 
 void detail::Unmap::operator()(const void* view) const noexcept

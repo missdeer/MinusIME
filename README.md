@@ -1,6 +1,6 @@
 # MinusIME · 拼音减减与五笔减减
 
-MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服务框架（TSF）。同一个 DLL 提供两套输入方案，分别支持全拼与词条简拼、五笔 86。
+MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服务框架（TSF）。同一个 DLL 提供两套输入方案，拼音支持全拼与词条简拼，五笔支持 86 版、98 版和新世纪版。
 
 - 支持上下文联想和本地词频学习。
 - 支持横排和竖排候选窗口，以及搜狗 `.ssf`、QQ `.qpys` 和百度 `.bps` 皮肤导入。
@@ -31,7 +31,7 @@ deploy.bat check
 
 ## 基础词库来源与许可证
 
-右键单击状态窗，在「基础码表」中切换词库。拼音和五笔分别保存选择，默认均使用 Rime。下表按菜单顺序列出随包提供的 6 份拼音词库和 5 份五笔词库。
+右键单击状态窗，在「基础码表」中切换词库。拼音和五笔分别保存选择，默认均使用 Rime。拼音有 6 份基础词库。五笔有 5 个词库来源，每个来源都可选 86 版、98 版或新世纪版，共 15 份。
 
 | 基础码表 | 来源 | 词库许可证 |
 | --- | --- | --- |
@@ -48,6 +48,17 @@ deploy.bat check
 | 极点 86五笔 | [KyleBing 的极点五笔 86 主码表](https://github.com/KyleBing/rime-wubi86-jidian/blob/4d08110b8080f6577dad733ada7e5ae5c5e878fd/wubi86_jidian.dict.yaml) 4.3 | [MIT](MinusIME/data/jidian-LICENSE) |
 
 「未注明」表示本仓库未收录该词库的授权条款。QQ、搜狗和百度的六份词库提取自各自的输入法安装包，详见[样本来源和格式说明](analysis/base-dict-formats.md)。再分发前请向相应权利人确认授权。
+
+### 98 五笔和新世纪五笔的编码来源
+
+菜单中的 Rime、QQ、搜狗、百度和极点表示词条来源。项目从上表的五份 86 版词库分别生成 98 版和新世纪版，保留各自的词组和词频。转换表的许可见下表，原词库的授权情况见上表。
+
+| 版本 | 单字编码来源 | 编码表许可 |
+| --- | --- | --- |
+| 98 五笔 | [98 五笔小组 Unicode 码表 3.1](https://github.com/yanhuacuo/98wubi-tables/blob/6b8b6fb9d3c34e0d5e3b17211e1f1c100e7eb697/wubi98_U.dict.yaml) | [Unlicense](MinusIME/data/wubi98-LICENSE) |
+| 新世纪五笔 | [byujiang 的新世纪五笔码表 0.9](https://github.com/byujiang/wubi06_rime/blob/fc1cedbb21cde3ca160ce291888fa70697720ab3/dicts/wubi06.dict.yaml) | 仓库标注 [GPL-3.0](LICENSE)，原始码表授权未核实 |
+
+编码来源参考[水杉输入法的来源说明](https://github.com/metasequoiaime/msime-dictionary/blob/3e20ff03c88643a71a8e8fb70c79a82bd44236f3/NOTICE.md)。新世纪版单字表覆盖范围较小，部分生僻字缺码。详见[转换规则和覆盖范围](MinusIME/README.md#五笔码表转换)。
 
 ## 许可证
 

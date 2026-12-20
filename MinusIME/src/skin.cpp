@@ -1051,7 +1051,7 @@ struct SkinWindows::State
                             if (const HMENU submenu = CreatePopupMenu())
                             {
                                 constexpr UINT first =
-                                    statusCommandFirst + static_cast<UINT>(StatusButton::RimeDictionary);
+                                    statusCommandFirst + static_cast<UINT>(StatusButton::FirstDictionary);
                                 const auto& dictionaries = baseDictionaries[static_cast<size_t>(state.scheme)];
                                 for (UINT i = 0; i < sources.available.size(); ++i)
                                 {
@@ -1083,8 +1083,9 @@ struct SkinWindows::State
         }
         case WM_COMMAND:
             if (key >= statusCommandFirst &&
-                key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::JidianDictionary
-                                                                                   : StatusButton::ResetSkin) &&
+                key < statusCommandFirst + static_cast<UINT>(state.dictionaryMenu
+                                                                 ? dictionaryButton(BaseDictionarySource::Count)
+                                                                 : StatusButton::FirstDictionary) &&
                 state.click)
             {
                 state.click(state.context, static_cast<StatusButton>(key - statusCommandFirst), window);

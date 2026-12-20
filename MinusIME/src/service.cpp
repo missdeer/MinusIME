@@ -2343,17 +2343,15 @@ class Service final : public ITfTextInputProcessorEx,
                     }
                 }
                 break;
-            case StatusButton::RimeDictionary:
-            case StatusButton::QqDictionary:
-            case StatusButton::SogouDictionary:
-            case StatusButton::BaiduDictionary:
-            case StatusButton::WanxiangDictionary:
-            case StatusButton::RimeIceDictionary:
-            case StatusButton::JidianDictionary:
+            default:
                 if (!service.showingSettings_ && !service.mergedDictionary_.empty())
                 {
                     const auto source = static_cast<BaseDictionarySource>(
-                        static_cast<unsigned>(button) - static_cast<unsigned>(StatusButton::RimeDictionary));
+                        static_cast<unsigned>(button) - static_cast<unsigned>(StatusButton::FirstDictionary));
+                    if (source >= BaseDictionarySource::Count)
+                    {
+                        break;
+                    }
                     const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
                     if (base.empty())
                     {

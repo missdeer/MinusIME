@@ -298,6 +298,29 @@ void testWubiDictionaries(const std::filesystem::path& data)
             first("zex", L"(俄文字母小写)x");
         }
     }
+    using Source = ime::BaseDictionarySource;
+    ime::InputSettings exact;
+    exact.incomplete = false;
+    for (size_t i = static_cast<size_t>(Source::Rime98); i < static_cast<size_t>(Source::Count); ++i)
+    {
+        const auto& table = ime::baseDictionaries[static_cast<size_t>(ime::Scheme::Wubi)][i];
+        const auto dictionary = ime::Dictionary::load(data / table.file, ime::Scheme::Wubi);
+        require(dictionary != nullptr, "load recoded Wubi dictionary");
+        const auto has = [&](const char* code, std::wstring_view word)
+        {
+            return contains(dictionary->decode(code, exact.charset, exact), word);
+        };
+        const bool is98 = i < static_cast<size_t>(Source::RimeXsj);
+        require(has("q", L"我") && has(is98 ? "trny" : "trxy", L"我") && !has("trnt", L"我") &&
+                    has(is98 ? "te" : "tt", L"笔") && has(is98 ? "teb" : "ttfn", L"笔"),
+                "use target short and full character codes");
+        require(has(is98 ? "tgye" : "tgyt", L"行为") && !has("tfyl", L"行为") && has(is98 ? "ggte" : "ggtt", L"五笔") &&
+                    has("ltif", L"输入法") && has("kwwl", L"中华人民共和国"),
+                "recode two-, three- and longer phrases from the target full codes");
+        require(has("zex", L"(俄文字母小写)x") ==
+                    (i == static_cast<size_t>(Source::Sogou98) || i == static_cast<size_t>(Source::SogouXsj)),
+                "keep Sogou symbol shortcuts only in Sogou dictionaries");
+    }
 }
 
 void testDictionaryFormats(const std::filesystem::path& scratch, const std::filesystem::path& converter)
@@ -604,6 +627,14 @@ void testCellDictionaries(const std::filesystem::path& scratch, const std::files
     require(jidianMerged && contains(jidianMerged->decode("aauj"), L"工单") &&
                 contains(jidianMerged->decode("hjkb"), L"桌啊"),
             "Jidian retains imported Wubi words");
+    const auto xsj = ime::BaseDictionarySource::JidianXsj;
+    require(!ime::selectBaseDictionary(base, merged, ime::Scheme::Pinyin, xsj) &&
+                ime::selectBaseDictionary(data / L"jidian_wubixsj.v1.dict", wubiMerged, wubi, xsj) &&
+                ime::selectedBaseDictionary(wubiMerged) == xsj,
+            "persist New Century only for Wubi");
+    const auto xsjMerged = ime::Dictionary::load(wubiMerged, wubi);
+    require(xsjMerged && contains(xsjMerged->decode("tgyt"), L"行为") && contains(xsjMerged->decode("hjkb"), L"桌啊"),
+            "retain imported words after switching versions");
     const auto wanxiang = ime::BaseDictionarySource::Wanxiang;
     require(!ime::selectBaseDictionary(wubiBase, wubiMerged, wubi, wanxiang), "Wanxiang cannot be selected for Wubi");
     require(ime::selectBaseDictionary(data / L"wanxiang_pinyin.v1.dict", merged, ime::Scheme::Pinyin, wanxiang) &&

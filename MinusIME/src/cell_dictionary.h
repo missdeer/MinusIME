@@ -20,6 +20,16 @@ enum class BaseDictionarySource : unsigned
     Wanxiang,
     RimeIce,
     Jidian,
+    Rime98,
+    Qq98,
+    Sogou98,
+    Baidu98,
+    Jidian98,
+    RimeXsj,
+    QqXsj,
+    SogouXsj,
+    BaiduXsj,
+    JidianXsj,
     Count
 };
 
@@ -44,7 +54,17 @@ inline constexpr BaseDictionaryInfo baseDictionaries[][static_cast<size_t>(BaseD
      {L"baidu_wubi.v1.dict", L"百度 86五笔"},
      {},
      {},
-     {L"jidian_wubi86.v1.dict", L"极点 86五笔"}},
+     {L"jidian_wubi86.v1.dict", L"极点 86五笔"},
+     {L"wubi98.v1.dict", L"Rime 98五笔"},
+     {L"qq_wubi98.v1.dict", L"QQ 98五笔"},
+     {L"sogou_wubi98.v1.dict", L"搜狗 98五笔"},
+     {L"baidu_wubi98.v1.dict", L"百度 98五笔"},
+     {L"jidian_wubi98.v1.dict", L"极点 98五笔"},
+     {L"wubixsj.v1.dict", L"Rime 新世纪五笔"},
+     {L"qq_wubixsj.v1.dict", L"QQ 新世纪五笔"},
+     {L"sogou_wubixsj.v1.dict", L"搜狗 新世纪五笔"},
+     {L"baidu_wubixsj.v1.dict", L"百度 新世纪五笔"},
+     {L"jidian_wubixsj.v1.dict", L"极点 新世纪五笔"}},
 };
 
 enum class CellDictionaryResult

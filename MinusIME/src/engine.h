@@ -156,6 +156,8 @@ class Dictionary
                                                   std::shared_ptr<const Dictionary> previous = {});
     static bool compile(const std::filesystem::path& source, const std::filesystem::path& destination, Scheme scheme,
                         SourceFormat format = SourceFormat::Rime);
+    static bool recodeWubi(const std::filesystem::path& base, const std::filesystem::path& codes,
+                           const std::filesystem::path& destination);
     static bool merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
                       const std::vector<std::pair<std::string, std::wstring>>& additions);
     std::vector<Candidate> decode(std::string_view code, CharacterSet charset = CharacterSet::Unrestricted,

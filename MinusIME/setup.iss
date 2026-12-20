@@ -68,6 +68,20 @@ Source: "out\x64\data\sogou_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignor
 Source: "out\x64\data\baidu_wubi.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\jidian_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\jidian-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi98.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\qq_wubi98.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\sogou_wubi98.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\baidu_wubi98.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\jidian_wubi98.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\wubixsj.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\qq_wubixsj.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\sogou_wubixsj.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\baidu_wubixsj.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\jidian_wubixsj.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\wubi98-codes.txt"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubixsj-codes.txt"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi-codes-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi98-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
 #endif
 Source: "out\x86\{#Product}.dll"; DestDir: "{app}"; DestName: "{#Product}32.dll"; Flags: 32bit regserver ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\{#Product}.dll"; DestDir: "{app}"; Flags: 64bit regserver ignoreversion restartreplace uninsrestartdelete; Check: IsWin64

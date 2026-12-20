@@ -10,6 +10,10 @@ int wmain(int argc, wchar_t** argv)
         return 2;
     }
     const std::wstring_view scheme = argv[3];
+    if (scheme == L"recode-wubi" && argc == 5)
+    {
+        return ime::Dictionary::recodeWubi(argv[1], argv[4], argv[2]) ? 0 : 1;
+    }
     if (scheme != L"pinyin" && scheme != L"wubi")
     {
         return 2;

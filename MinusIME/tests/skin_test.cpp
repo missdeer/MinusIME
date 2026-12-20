@@ -319,7 +319,8 @@ void checkNarrowStatus(const fs::path& root)
                             GetMenuItemInfoW(submenu, 3, TRUE, &selected) && (selected.fType & MFT_RADIOCHECK) &&
                             (selected.fState & MFS_CHECKED) &&
                             selected.wID ==
-                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::RimeIceDictionary);
+                                ime::statusCommandFirst +
+                                    static_cast<UINT>(ime::dictionaryButton(ime::BaseDictionarySource::RimeIce));
                         PostMessageW(window, WM_CANCELMODE, 0, 0);
                     }
                     if (message == WM_CANCELMODE)

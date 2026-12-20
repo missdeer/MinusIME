@@ -1,0 +1,19 @@
+五笔减减 98 版和新世纪版单字编码
+
+2026-12-20，MinusIME 从下列源表提取汉字、编码和权重，保留 1 至 4 位 a–y 编码。
+按字和编码去重，保留较高权重。未导入上游词组或水杉补充表。
+
+wubi98-codes.txt
+98 五笔小组，wubi98_U.dict.yaml 3.1，Unlicense，全文见 wubi98-LICENSE。
+https://github.com/yanhuacuo/98wubi-tables/blob/6b8b6fb9d3c34e0d5e3b17211e1f1c100e7eb697/wubi98_U.dict.yaml
+
+wubixsj-codes.txt
+Yujiang Bi，wubi06.dict.yaml 0.9，仓库声明 GPL-3.0，全文见安装目录的 LICENSE。
+https://github.com/byujiang/wubi06_rime/blob/fc1cedbb21cde3ca160ce291888fa70697720ab3/dicts/wubi06.dict.yaml
+上游文件头署名 Wozy。原始码表来源和权利人授权未核实。
+
+参考水杉输入法词库的来源记录和取码方法
+https://github.com/metasequoiaime/msime-dictionary/blob/3e20ff03c88643a71a8e8fb70c79a82bd44236f3/NOTICE.md
+
+五份 86 版词库分别转换。单字简码和全码来自目标表，词组按目标单字全码重编。
+词条和词频来自原词库，一级和二级简码采用目标表权重。原词库各自的许可仍适用。
