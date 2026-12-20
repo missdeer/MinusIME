@@ -42,7 +42,8 @@ enum class StatusButton
     QqDictionary,
     SogouDictionary,
     BaiduDictionary,
-    WanxiangDictionary
+    WanxiangDictionary,
+    RimeIceDictionary
 };
 inline constexpr UINT statusCommandFirst = 100;
 inline constexpr wchar_t skinCacheVersion[] = L"2";

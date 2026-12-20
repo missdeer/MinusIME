@@ -273,7 +273,7 @@ void checkNarrowStatus(const fs::path& root)
                     &clicked,
                     [](void*) noexcept -> ime::BaseDictionaryMenu
                     {
-                        return {{true, false, false, true, true}, ime::BaseDictionarySource::Wanxiang};
+                        return {{true, false, false, true, true, true}, ime::BaseDictionarySource::RimeIce};
                     });
     const auto popup = FindWindowW(L"STATIC", L"MinusIME narrow status test  中  半  .,  皮");
     RECT client{};
@@ -300,8 +300,9 @@ void checkNarrowStatus(const fs::path& root)
                         GetMenuStringW(menu, 4, reset, ARRAYSIZE(reset), MF_BYPOSITION);
                         GetMenuStringW(menu, 5, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
                         const auto submenu = GetSubMenu(menu, 5);
-                        wchar_t wanxiang[32]{};
+                        wchar_t wanxiang[32]{}, ice[32]{};
                         GetMenuStringW(submenu, 2, wanxiang, ARRAYSIZE(wanxiang), MF_BYPOSITION);
+                        GetMenuStringW(submenu, 3, ice, ARRAYSIZE(ice), MF_BYPOSITION);
                         MENUITEMINFOW selected{sizeof(selected)};
                         selected.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID;
                         *reinterpret_cast<bool*>(data) =
@@ -313,12 +314,12 @@ void checkNarrowStatus(const fs::path& root)
                             GetMenuItemID(menu, 3) ==
                                 ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Settings) &&
                             (GetMenuState(menu, 1, MF_BYPOSITION) & MF_CHECKED) &&
-                            std::wstring_view(dictionary) == L"基础码表" && GetMenuItemCount(submenu) == 3 &&
-                            std::wstring_view(wanxiang) == L"万象拼音" &&
-                            GetMenuItemInfoW(submenu, 2, TRUE, &selected) && (selected.fType & MFT_RADIOCHECK) &&
+                            std::wstring_view(dictionary) == L"基础码表" && GetMenuItemCount(submenu) == 4 &&
+                            std::wstring_view(wanxiang) == L"万象拼音" && std::wstring_view(ice) == L"雾凇拼音" &&
+                            GetMenuItemInfoW(submenu, 3, TRUE, &selected) && (selected.fType & MFT_RADIOCHECK) &&
                             (selected.fState & MFS_CHECKED) &&
                             selected.wID ==
-                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::WanxiangDictionary);
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::RimeIceDictionary);
                         PostMessageW(window, WM_CANCELMODE, 0, 0);
                     }
                     if (message == WM_CANCELMODE)

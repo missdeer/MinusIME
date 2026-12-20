@@ -17,7 +17,7 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、data 码表、静态联想词库、人工示例和许可声明。
 
-构建从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表，以及万象拼音码表。九份源文件均为必需，构建时无需联网。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
+构建从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表，以及万象拼音和雾凇拼音码表。十份源文件均为必需，构建时无需联网。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
 
 ## 生成独立安装包
 
@@ -27,7 +27,7 @@ cmake --install build-msvc-x64 --prefix out/x64
 cmake --build build-msvc-x64 --target installers
 ```
 
-`setup.iss` 在 `out/installers` 生成两个独立的 EXE。两包均包含对应方案的 Rime、QQ、搜狗和百度码表。拼音包另含万象拼音及其许可声明。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两款可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
+`setup.iss` 在 `out/installers` 生成两个独立的 EXE。两包均包含对应方案的 Rime、QQ、搜狗和百度码表。拼音包另含万象拼音、雾凇拼音及其许可声明，并随附雾凇拼音源表。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两款可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
 
 如果之前用 `install.bat` 注册过合并版，请先运行 `uninstall.bat`，再安装独立版。两种部署方式共用同一套输入法标识，混用可能会覆盖注册信息。
 
@@ -130,7 +130,7 @@ ZIP 和 Deflate 由静态链接的 miniz 3.1.1 处理，许可证随部署包提
 
 ### 基础码表
 
-右键单击状态窗，打开「基础码表」，可选择 Rime、QQ、搜狗或百度。拼音减减还可选择「万象拼音」，首次使用仍默认选中 Rime。圆点标记当前来源。拼音和五笔分别保存选择，重启后继续使用。已经打开的应用会在下一次输入编码时加载新码表。已有细胞词库会用所选基础码表重新合并。
+右键单击状态窗，打开「基础码表」，可选择 Rime、QQ、搜狗或百度。拼音减减还可选择「万象拼音」或「雾凇拼音」。两套码表独立使用，首次使用默认选中 Rime。圆点标记当前来源。拼音和五笔分别保存选择，重启后继续使用。已经打开的应用会在下一次输入编码时加载新码表。已有细胞词库会用所选基础码表重新合并。
 
 ### 细胞词库
 
@@ -153,7 +153,7 @@ $dir = Join-Path $env:LOCALAPPDATA 'MinusIME\dictionaries'
 
 20 字节文件头包含 8 字节标识、32 位方案编号（拼音为 0，五笔为 1）、32 位记录数和 32 位不同分数的数量。其后依次存放简拼必需字母位图（仅拼音，每条 64 位）、去重的双精度分数表、每条记录的 32 位分数索引、每 256 条记录的 32 位文本起始文件偏移、每条记录的 4 字节文本索引和文本。文本索引包含 16 位块内字节偏移、8 位编码长度和 8 位 UTF-16 码元数。每条文本先存小写 ASCII 编码，再按两字节对齐存放 UTF-16 词条。记录按编码升序、分数降序排列。导入词条使用统一的初始分数，重复词条保留较高分数。
 
-合并库和码表选择保存在 `%LOCALAPPDATA%\MinusIME\dictionaries`，拼音减减使用 `pinyin.v1.dict`，五笔减减使用 `wubi.v1.dict`。词条数据后依次附上各细胞词库的 32 位文件名码元数、32 位原文件字节数、UTF-16 文件名和原文件字节。Rime 合并库的末尾为 8 字节标识 `MIMECEL1` 和 32 位来源区字节数。其他码表使用 `MIMECEL2`，在标识前增加 32 位来源编号，QQ 为 1、搜狗为 2、百度为 3、万象拼音为 4。没有细胞词库时，切换只写入文件末尾的选择信息。移除原始文件后，仍可管理已经导入的词库。
+合并库和码表选择保存在 `%LOCALAPPDATA%\MinusIME\dictionaries`，拼音减减使用 `pinyin.v1.dict`，五笔减减使用 `wubi.v1.dict`。词条数据后依次附上各细胞词库的 32 位文件名码元数、32 位原文件字节数、UTF-16 文件名和原文件字节。Rime 合并库的末尾为 8 字节标识 `MIMECEL1` 和 32 位来源区字节数。其他码表使用 `MIMECEL2`，在标识前增加 32 位来源编号，QQ 为 1、搜狗为 2、百度为 3、万象拼音为 4、雾凇拼音为 5。没有细胞词库时，切换只写入文件末尾的选择信息。移除原始文件后，仍可管理已经导入的词库。
 
 五笔减减对细胞词库中的新词使用随包的五笔 86 单字码造词。二字词取每字前两码，三字词取前两字首码和第三字前两码，四字及以上取前三字和末字首码。基础码表已有的词保留其原编码。含有无法编码的字的词会跳过。
 
@@ -182,11 +182,12 @@ python tools/build_association.py build-corpus/first.bz2 build-corpus/second.par
 
 ## 码表来源
 
-基础码表的 UTF-8 源文件以及 Rime、万象拼音和 cnchar 的许可证与署名位于 `data/`。解码器和 TSF 服务由本项目实现。
+基础码表的 UTF-8 源文件及来源说明位于 `data/`。解码器和 TSF 服务由本项目实现。
 
 - 默认拼音码表采用 Apache-2.0 的 Rime 袖珍简化字拼音词典。 [固定版本](https://github.com/rime/rime-pinyin-simp/tree/0c6861ef7420ee780270ca6d993d18d4101049d0)
 - `wanxiang_pinyin.txt` 取自[万象拼音 Lite 固定版本](https://github.com/amzxyz/rime-wanxiang/tree/dd57164b16ee4b227b8e155bd0e1041f54437ec2/dicts)，合并单字、基础词、多音词和地名，保留音节边界和词频。使用减减的解码和联想算法。详见[转换说明](data/wanxiang-NOTICE.txt)和 [CC BY 4.0 许可证](data/wanxiang-LICENSE)。
-- `pinyin-aux.txt` 的笔画和偏旁由 [cnchar-order](https://www.npmjs.com/package/cnchar-order/v/3.2.6) 和 [cnchar-radical](https://www.npmjs.com/package/cnchar-radical/v/3.2.6) 3.2.6 转换，部首读音首字母参考上述拼音词典。MIT 许可见 `cnchar-LICENSE`。
+- `rime_ice_pinyin.txt` 取自[雾凇拼音固定版本](https://github.com/iDvel/rime-ice/tree/a324536f15d62f0f46315c4ee93f58d01d294342/cn_dicts)，包含 `8105` 字表、`base` 基础词库和 `ext` 已注音扩展词库，保留原始词频。编译时跳过拼音超过 64 个字母的记录。详见[来源和转换说明](data/rime_ice-NOTICE.txt)及 [GPL-3.0-only 许可证](../LICENSE)。
+- `pinyin-aux.txt` 的笔画和偏旁由 [cnchar-order](https://www.npmjs.com/package/cnchar-order/v/3.2.6) 和 [cnchar-radical](https://www.npmjs.com/package/cnchar-radical/v/3.2.6) 3.2.6 转换，部首读音首字母参考默认拼音词典。MIT 许可见 `cnchar-LICENSE`。
 - 五笔码表采用 LGPL-3.0 的 Rime 五笔 86 词典。 [固定版本](https://github.com/rime/rime-wubi/tree/152a0d3f3efe40cae216d1e3b338242446848d07)
 - QQ、搜狗和百度的基础码表采用制表符分隔的文本格式，各文件开头的注释标明来源和字段。安装包只收录这六份码表中对应方案的编译结果。
 

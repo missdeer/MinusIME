@@ -674,7 +674,7 @@ try
 {
     const auto lock = lockDictionary(merged);
     if (!lock || selection >= BaseDictionarySource::Count ||
-        (scheme == Scheme::Wubi && selection == BaseDictionarySource::Wanxiang))
+        (scheme == Scheme::Wubi && selection > BaseDictionarySource::Baidu))
     {
         return false;
     }

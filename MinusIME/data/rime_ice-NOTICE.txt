@@ -1,0 +1,61 @@
+雾凇拼音（Rime Ice）
+作者：iDvel 及雾凇拼音贡献者
+来源：https://github.com/iDvel/rime-ice/tree/a324536f15d62f0f46315c4ee93f58d01d294342/cn_dicts
+许可：GNU GPL 第 3 版（GPL-3.0-only），全文见安装目录的 LICENSE。
+
+2026-12-20，拼音减减将 8105、base、ext 三份 .dict.yaml 的有效数据行按顺序合并为
+rime_ice_pinyin.txt，保留原词条、音节分隔和词频。下方保留上游数据来源说明。
+构建时使用 dict_compile.exe rime_ice_pinyin.txt rime_ice_pinyin.v1.dict pinyin tsv
+生成基础码表。拼音超过 64 个字母的 20 条记录由编译器跳过。
+
+8105.dict.yaml
+------- 《通用规范汉字表》8105 字字表 -------
+使用的数据：https://zh.wiktionary.org/wiki/Appendix:%E6%B1%89%E8%AF%AD%E6%8B%BC%E9%9F%B3%E7%B4%A2%E5%BC%95/%E9%80%9A%E7%94%A8%E8%A7%84%E8%8C%83%E6%B1%89%E5%AD%97%E8%A1%A8
+使用的字频：[25亿字语料汉字字频表](https://faculty.blcu.edu.cn/xinghb/zh_CN/article/167473/content/1437.htm)
+这个数据、《现代汉语词典》、《现代汉语规范词典》之间的注音并不都相同，使用前请注意，参照《现汉》《新华字典》增加了一些原数据中没有的读音。
+
+base.dict.yaml
+------- 基础词库 -------
+词库组成：
+- [华宇野风系统词库](http://bbs.pinyin.thunisoft.com/forum.php?mod=viewthread&tid=30049)
+- [清华大学开源词库](https://github.com/thunlp/THUOCL)
+- [现代汉语常用词表](https://gist.github.com/indiejoseph/eae09c673460aa0b56db)
+- [腾讯词向量](https://ai.tencent.com/ailab/nlp/zh/download.html)，补充大量上述词典没有收录的常用两字词，感谢 @Huandeep 整理 https://github.com/iDvel/rime-ice/issues/24
+- 参考
+- 《现代汉语词典》
+- 《通用规范汉字字典》
+- 《现代汉语规范词典》
+- 《同义词词林》
+- 《新华成语大词典》
+
+ext.dict.yaml
+------- 扩展词库 -------
+只保留三个字及以上的
+与 base 没有重复
+通过朴素的脚本和勤劳的双手完成了注音
+- 日常更新的一些
+- tencent.dict.yaml 中的多音字
+- 简化字八股文 https://github.com/rime/rime-essay-simp
+
+THUOCL (https://github.com/thunlp/THUOCL)
+MIT License
+
+Copyright (c) 2018 THUNLP
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

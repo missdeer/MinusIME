@@ -81,10 +81,15 @@ if not exist "%output%\%~1\MinusIME.dll" (
     exit /b 1
 )
 if /i not "%action%"=="uninstall" (
+    if not exist "%output%\%~1\LICENSE" (
+        echo Missing "%output%\%~1\LICENSE"
+        exit /b 1
+    )
     for %%F in (
         association.txt association.bin association-NOTICE.txt pinyin-aux.txt
         pinyin.v1.dict qq_pinyin.v1.dict sogou_pinyin.v1.dict baidu_pinyin.v1.dict
         wanxiang_pinyin.v1.dict wanxiang-NOTICE.txt wanxiang-LICENSE
+        rime_ice_pinyin.v1.dict rime_ice_pinyin.txt rime_ice-NOTICE.txt
         wubi.v1.dict qq_wubi86.v1.dict sogou_wubi86.v1.dict baidu_wubi.v1.dict
     ) do (
         if not exist "%output%\%~1\data\%%F" (

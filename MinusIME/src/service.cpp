@@ -93,8 +93,8 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
 
 constexpr const wchar_t* baseNames[][static_cast<size_t>(BaseDictionarySource::Count)]{
     {L"pinyin.v1.dict", L"qq_pinyin.v1.dict", L"sogou_pinyin.v1.dict", L"baidu_pinyin.v1.dict",
-     L"wanxiang_pinyin.v1.dict"},
-    {L"wubi.v1.dict", L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict", nullptr},
+     L"wanxiang_pinyin.v1.dict", L"rime_ice_pinyin.v1.dict"},
+    {L"wubi.v1.dict", L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict", nullptr, nullptr},
 };
 
 BaseDictionarySource selectedSource(Scheme scheme, const std::filesystem::path& merged)
@@ -2345,6 +2345,7 @@ class Service final : public ITfTextInputProcessorEx,
             case StatusButton::SogouDictionary:
             case StatusButton::BaiduDictionary:
             case StatusButton::WanxiangDictionary:
+            case StatusButton::RimeIceDictionary:
                 if (!service.showingSettings_ && !service.mergedDictionary_.empty())
                 {
                     const auto source = static_cast<BaseDictionarySource>(

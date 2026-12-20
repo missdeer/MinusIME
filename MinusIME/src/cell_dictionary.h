@@ -18,6 +18,7 @@ enum class BaseDictionarySource : unsigned
     Sogou,
     Baidu,
     Wanxiang,
+    RimeIce,
     Count
 };
 

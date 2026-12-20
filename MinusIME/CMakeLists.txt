@@ -63,16 +63,18 @@ compile_dictionary(qq_pinyin pinyin qq_pinyin.txt priority-tsv)
 compile_dictionary(sogou_pinyin pinyin sogou_pinyin.txt priority-tsv)
 compile_dictionary(baidu_pinyin pinyin baidu_pinyin.txt tsv)
 compile_dictionary(wanxiang_pinyin pinyin wanxiang_pinyin.txt tsv)
+compile_dictionary(rime_ice_pinyin pinyin rime_ice_pinyin.txt tsv)
 compile_dictionary(wubi wubi wubi86.dict.yaml)
 compile_dictionary(qq_wubi86 wubi qq_wubi86.txt tsv)
 compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
 compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 
-# Stage compiled dictionaries without duplicating the vendor TSV sources.
+# Include the Rime Ice source alongside its compiled dictionary.
 set(runtime_data
     association.txt association.bin association-NOTICE.txt cnchar-LICENSE pinyin-aux.txt
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
     wanxiang-NOTICE.txt wanxiang-LICENSE
+    rime_ice_pinyin.txt rime_ice-NOTICE.txt
     wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
 list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
 add_custom_target(ime_data
@@ -84,6 +86,7 @@ add_custom_target(ime_data
 add_dependencies(ime_service ime_data)
 install(TARGETS MinusIME PinyinMinus WubiMinus dict_convert RUNTIME DESTINATION .)
 install(FILES ${runtime_data} ${dictionaries} DESTINATION data)
+install(FILES ../LICENSE DESTINATION .)
 install(FILES third_party/miniz/LICENSE DESTINATION . RENAME miniz-LICENSE)
 
 find_program(ISCC iscc HINTS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")

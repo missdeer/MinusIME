@@ -604,6 +604,16 @@ void testCellDictionaries(const std::filesystem::path& scratch, const std::files
                 contains(switched->decode("shenzhenshinanshanqu"), L"深圳市南山区") &&
                 contains(switched->decode("zhuaer"), L"爪饵"),
             "Wanxiang retains single characters, phrases, alternate readings, places and imported words");
+    const auto ice = ime::BaseDictionarySource::RimeIce;
+    require(!ime::selectBaseDictionary(wubiBase, wubiMerged, wubi, ice), "Rime Ice cannot be selected for Wubi");
+    require(ime::selectBaseDictionary(data / L"rime_ice_pinyin.v1.dict", merged, ime::Scheme::Pinyin, ice) &&
+                ime::selectedBaseDictionary(merged) == ice,
+            "switch from Wanxiang to Rime Ice with existing cell dictionaries");
+    const auto iceMerged = ime::Dictionary::load(merged, ime::Scheme::Pinyin, switched);
+    require(iceMerged && iceMerged != switched && contains(iceMerged->decode("nv"), L"女") &&
+                contains(iceMerged->decode("bianyihuanjing"), L"编译环境") &&
+                contains(iceMerged->decode("damoxing"), L"大模型") && contains(iceMerged->decode("zhuaer"), L"爪饵"),
+            "Rime Ice retains its character, base and extended tables alongside imported words");
     require(ime::selectBaseDictionary(base, merged, ime::Scheme::Pinyin, ime::BaseDictionarySource::Rime),
             "switch back to Rime");
     require(ime::removeCellDictionary(base, merged, ime::Scheme::Pinyin, L"sample.scel") == CellDictionaryResult::Saved,

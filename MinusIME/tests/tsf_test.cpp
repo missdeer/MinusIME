@@ -708,6 +708,13 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         }
         require(popupWithText(L"1. 新质生产力"), "select Wanxiang from the status window and display its candidate");
         key(VK_ESCAPE);
+        click(ime::StatusButton::RimeIceDictionary);
+        for (const char letter : std::string_view("BIANYIHUANJING"))
+        {
+            key(letter);
+        }
+        require(popupWithText(L"1. 编译环境"), "select Rime Ice from the status window and display its candidate");
+        key(VK_ESCAPE);
         click(ime::StatusButton::RimeDictionary);
         key('W');
         require(store.text == L"w", "pinyin preedit");
