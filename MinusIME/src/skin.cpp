@@ -1051,7 +1051,7 @@ struct SkinWindows::State
                             {
                                 constexpr UINT first =
                                     statusCommandFirst + static_cast<UINT>(StatusButton::RimeDictionary);
-                                constexpr std::array labels{L"Rime", L"QQ", L"搜狗", L"百度"};
+                                constexpr std::array labels{L"Rime", L"QQ", L"搜狗", L"百度", L"万象拼音"};
                                 static_assert(labels.size() == sources.available.size());
                                 for (UINT i = 0; i < labels.size(); ++i)
                                 {
@@ -1082,7 +1082,7 @@ struct SkinWindows::State
         }
         case WM_COMMAND:
             if (key >= statusCommandFirst &&
-                key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::BaiduDictionary
+                key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::WanxiangDictionary
                                                                                    : StatusButton::ResetSkin) &&
                 state.click)
             {

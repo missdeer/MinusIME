@@ -56,6 +56,9 @@ Source: "out\x64\data\{#Scheme}.v1.dict"; DestDir: "{app}\data"; Flags: ignoreve
 Source: "out\x64\data\qq_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\sogou_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\baidu_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\wanxiang_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\wanxiang-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wanxiang-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
 #elif Scheme == "wubi"
 Source: "out\x64\data\qq_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\sogou_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete

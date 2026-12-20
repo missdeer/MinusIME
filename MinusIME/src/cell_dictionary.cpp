@@ -673,7 +673,8 @@ bool selectBaseDictionary(const std::filesystem::path& base, const std::filesyst
 try
 {
     const auto lock = lockDictionary(merged);
-    if (!lock || selection >= BaseDictionarySource::Count)
+    if (!lock || selection >= BaseDictionarySource::Count ||
+        (scheme == Scheme::Wubi && selection == BaseDictionarySource::Wanxiang))
     {
         return false;
     }

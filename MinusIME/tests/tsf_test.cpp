@@ -701,6 +701,14 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         check(keys->OnKeyUp(context.Get(), modifier, 0, &eaten), "release shortcut modifier");
     };
     if (profile.scheme == ime::Scheme::Pinyin) {
+        click(ime::StatusButton::WanxiangDictionary);
+        for (const char letter : std::string_view("XINZHISHENGCHANLI"))
+        {
+            key(letter);
+        }
+        require(popupWithText(L"1. 新质生产力"), "select Wanxiang from the status window and display its candidate");
+        key(VK_ESCAPE);
+        click(ime::StatusButton::RimeDictionary);
         key('W');
         require(store.text == L"w", "pinyin preedit");
         key('O');

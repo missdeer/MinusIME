@@ -17,6 +17,7 @@ enum class BaseDictionarySource : unsigned
     Qq,
     Sogou,
     Baidu,
+    Wanxiang,
     Count
 };
 

@@ -593,6 +593,19 @@ void testCellDictionaries(const std::filesystem::path& scratch, const std::files
                     CellDictionaryResult::InvalidSource &&
                 ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all,
             "a truncated import leaves the publish state unchanged");
+    const auto wanxiang = ime::BaseDictionarySource::Wanxiang;
+    require(!ime::selectBaseDictionary(wubiBase, wubiMerged, wubi, wanxiang), "Wanxiang cannot be selected for Wubi");
+    require(ime::selectBaseDictionary(data / L"wanxiang_pinyin.v1.dict", merged, ime::Scheme::Pinyin, wanxiang) &&
+                ime::selectedBaseDictionary(merged) == wanxiang,
+            "switch to Wanxiang with existing cell dictionaries");
+    const auto switched = ime::Dictionary::load(merged, ime::Scheme::Pinyin);
+    require(switched && contains(switched->decode("nv"), L"女") && contains(switched->decode("damoxing"), L"大模型") &&
+                contains(switched->decode("nihang"), L"你行") &&
+                contains(switched->decode("shenzhenshinanshanqu"), L"深圳市南山区") &&
+                contains(switched->decode("zhuaer"), L"爪饵"),
+            "Wanxiang retains single characters, phrases, alternate readings, places and imported words");
+    require(ime::selectBaseDictionary(base, merged, ime::Scheme::Pinyin, ime::BaseDictionarySource::Rime),
+            "switch back to Rime");
     require(ime::removeCellDictionary(base, merged, ime::Scheme::Pinyin, L"sample.scel") == CellDictionaryResult::Saved,
             "remove an import even after the original moved");
     const auto remaining = ime::Dictionary::load(merged, ime::Scheme::Pinyin, all);

@@ -1,0 +1,10 @@
+万象拼音 Lite 词库
+作者：amzxyz 及万象词库贡献者
+数据项目：https://github.com/amzxyz/rime-wanxiang-data
+来源：https://github.com/amzxyz/rime-wanxiang/tree/dd57164b16ee4b227b8e155bd0e1041f54437ec2/dicts
+许可：Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/ （全文见 wanxiang-LICENSE）
+
+拼音减减将 zi、jichu、duoyin、diming 四份 .lite.dict.yaml 去除表头后按此顺序合并。
+缺失词频按 0 处理，跳过词频为 10s 的一条无效记录。相同词条和拼音取最高词频，
+保留不同读音。编译时生成简拼位图、兼容拼写和对数分数，输出为 wanxiang_pinyin.v1.dict。

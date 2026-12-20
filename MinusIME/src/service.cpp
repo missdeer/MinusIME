@@ -92,13 +92,25 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
 }
 
 constexpr const wchar_t* baseNames[][static_cast<size_t>(BaseDictionarySource::Count)]{
-    {L"pinyin.v1.dict", L"qq_pinyin.v1.dict", L"sogou_pinyin.v1.dict", L"baidu_pinyin.v1.dict"},
-    {L"wubi.v1.dict", L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict"},
+    {L"pinyin.v1.dict", L"qq_pinyin.v1.dict", L"sogou_pinyin.v1.dict", L"baidu_pinyin.v1.dict",
+     L"wanxiang_pinyin.v1.dict"},
+    {L"wubi.v1.dict", L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict", nullptr},
 };
+
+BaseDictionarySource selectedSource(Scheme scheme, const std::filesystem::path& merged)
+{
+    const auto source = merged.empty() ? BaseDictionarySource::Rime
+                                       : selectedBaseDictionary(merged).value_or(BaseDictionarySource::Rime);
+    return baseNames[static_cast<size_t>(scheme)][static_cast<size_t>(source)] ? source : BaseDictionarySource::Rime;
+}
 
 std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource source, const std::filesystem::path& data)
 {
     const auto name = baseNames[static_cast<size_t>(scheme)][static_cast<size_t>(source)];
+    if (!name)
+    {
+        return {};
+    }
     if (data.parent_path().filename() == L"x86")
     {
         // Both DLLs in the dual-architecture package map the native package's files.
@@ -131,8 +143,7 @@ std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesy
             return result;
         }
     }
-    const auto source = merged.empty() ? BaseDictionarySource::Rime
-                                       : selectedBaseDictionary(merged).value_or(BaseDictionarySource::Rime);
+    const auto source = selectedSource(scheme, merged);
     const auto loadBase = [&](BaseDictionarySource selection)
     {
         auto& entry = dictionaries[index][static_cast<size_t>(selection)];
@@ -905,9 +916,7 @@ class Service final : public ITfTextInputProcessorEx,
         dictionary_ = std::move(next);
         if (dictionary_ && profile_.scheme == Scheme::Wubi)
         {
-            const auto source = mergedDictionary_.empty()
-                                    ? BaseDictionarySource::Rime
-                                    : selectedBaseDictionary(mergedDictionary_).value_or(BaseDictionarySource::Rime);
+            const auto source = selectedSource(profile_.scheme, mergedDictionary_);
             wubi_.emplace(*dictionary_, editFile(source));
         }
     }
@@ -2252,7 +2261,7 @@ class Service final : public ITfTextInputProcessorEx,
     {
         const auto& service = *static_cast<Service*>(context);
         BaseDictionaryMenu menu;
-        menu.selected = selectedBaseDictionary(service.mergedDictionary_).value_or(BaseDictionarySource::Rime);
+        menu.selected = selectedSource(service.profile_.scheme, service.mergedDictionary_);
         for (size_t i = 0; i < menu.available.size(); ++i)
         {
             std::error_code error;
@@ -2293,10 +2302,7 @@ class Service final : public ITfTextInputProcessorEx,
             case StatusButton::Settings:
                 if (!service.showingSettings_)
                 {
-                    const auto source =
-                        service.mergedDictionary_.empty()
-                            ? BaseDictionarySource::Rime
-                            : selectedBaseDictionary(service.mergedDictionary_).value_or(BaseDictionarySource::Rime);
+                    const auto source = selectedSource(service.profile_.scheme, service.mergedDictionary_);
                     const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
                     CellDictionaryPage dictionaries{base, service.mergedDictionary_, service.profile_.scheme, source};
                     // A modal sheet can outlive the active TSF context.
@@ -2338,11 +2344,16 @@ class Service final : public ITfTextInputProcessorEx,
             case StatusButton::QqDictionary:
             case StatusButton::SogouDictionary:
             case StatusButton::BaiduDictionary:
+            case StatusButton::WanxiangDictionary:
                 if (!service.showingSettings_ && !service.mergedDictionary_.empty())
                 {
                     const auto source = static_cast<BaseDictionarySource>(
                         static_cast<unsigned>(button) - static_cast<unsigned>(StatusButton::RimeDictionary));
                     const auto base = baseDictionaryPath(service.profile_.scheme, source, service.dataDirectory_);
+                    if (base.empty())
+                    {
+                        break;
+                    }
                     if (selectBaseDictionary(base, service.mergedDictionary_, service.profile_.scheme, source))
                     {
                         service.boundary();

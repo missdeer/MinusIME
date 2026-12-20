@@ -62,6 +62,7 @@ compile_dictionary(pinyin pinyin pinyin_simp.dict.yaml)
 compile_dictionary(qq_pinyin pinyin qq_pinyin.txt priority-tsv)
 compile_dictionary(sogou_pinyin pinyin sogou_pinyin.txt priority-tsv)
 compile_dictionary(baidu_pinyin pinyin baidu_pinyin.txt tsv)
+compile_dictionary(wanxiang_pinyin pinyin wanxiang_pinyin.txt tsv)
 compile_dictionary(wubi wubi wubi86.dict.yaml)
 compile_dictionary(qq_wubi86 wubi qq_wubi86.txt tsv)
 compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
@@ -71,6 +72,7 @@ compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 set(runtime_data
     association.txt association.bin association-NOTICE.txt cnchar-LICENSE pinyin-aux.txt
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
+    wanxiang-NOTICE.txt wanxiang-LICENSE
     wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
 list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
 add_custom_target(ime_data
