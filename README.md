@@ -31,4 +31,4 @@ deploy.bat check
 
 ## 许可证
 
-MinusIME 项目采用 GNU GPLv3。完整条款见 [LICENSE](LICENSE)。随附码表和 miniz 的许可证分别位于[码表目录](MinusIME/data/)和 [miniz 许可证文件](MinusIME/third_party/miniz/LICENSE)。
+MinusIME 原创代码采用 NO CLAUDE Reciprocal License 1.0。完整条款见 [LICENSE](LICENSE)。随附码表和 miniz 的许可证分别位于[码表目录](MinusIME/data/)和 [miniz 许可证文件](MinusIME/third_party/miniz/LICENSE)。

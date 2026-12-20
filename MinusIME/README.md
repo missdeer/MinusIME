@@ -214,4 +214,4 @@ python tools/build_association.py build-corpus/first.bz2 build-corpus/second.par
 
 ## 许可证
 
-MinusIME 项目采用 GNU GPLv3。完整条款见仓库根目录的 [LICENSE](../LICENSE)。
+MinusIME 原创代码采用 NO CLAUDE Reciprocal License 1.0。完整条款见仓库根目录的 [LICENSE](../LICENSE)。
