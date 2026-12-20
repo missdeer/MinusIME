@@ -15,6 +15,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
@@ -606,6 +607,37 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     check(open->SetValue(client, &value), "host restores Chinese input");
     HWND status = popupWithText(L"中  半  。，  皮");
     require(status && GetWindow(status, GW_OWNER) == host, "status shows four initial modes");
+    {
+        using Labels = std::vector<std::wstring>;
+        Labels labels;
+        SUBCLASSPROC observe = [](HWND window, UINT message, WPARAM key, LPARAM param, UINT_PTR,
+                                  DWORD_PTR data) -> LRESULT
+        {
+            if (message == WM_INITMENUPOPUP)
+            {
+                const auto submenu = GetSubMenu(reinterpret_cast<HMENU>(key), 5);
+                for (int i = 0; i < GetMenuItemCount(submenu); ++i)
+                {
+                    wchar_t label[32]{};
+                    GetMenuStringW(submenu, i, label, ARRAYSIZE(label), MF_BYPOSITION);
+                    reinterpret_cast<Labels*>(data)->emplace_back(label);
+                }
+                PostMessageW(window, WM_CANCELMODE, 0, 0);
+            }
+            if (message == WM_CANCELMODE)
+            {
+                EndMenu();
+            }
+            return DefSubclassProc(window, message, key, param);
+        };
+        require(SetWindowSubclass(status, observe, 1, reinterpret_cast<DWORD_PTR>(&labels)), "observe dictionary menu");
+        SendMessageW(status, WM_RBUTTONUP, 0, 0);
+        RemoveWindowSubclass(status, observe, 1);
+        const auto expected = profile.scheme == ime::Scheme::Pinyin
+                                  ? Labels{L"Rime拼音", L"QQ拼音", L"搜狗拼音", L"百度拼音", L"万象拼音", L"雾凇拼音"}
+                                  : Labels{L"Rime 86五笔", L"QQ 86五笔", L"搜狗 86五笔", L"百度 86五笔"};
+        require(labels == expected, "base dictionary menu shows full names for the active scheme");
+    }
     ComPtr<ITfThreadFocusSink> threadFocus;
     check(tip.As(&threadFocus), "query TIP thread focus sink");
     const auto restoreFocus = [&]

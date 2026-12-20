@@ -15,6 +15,7 @@
 #include <fstream>
 #include <format>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -1051,8 +1052,12 @@ struct SkinWindows::State
                             {
                                 constexpr UINT first =
                                     statusCommandFirst + static_cast<UINT>(StatusButton::RimeDictionary);
-                                constexpr std::array labels{L"Rime", L"QQ", L"搜狗", L"百度", L"万象拼音", L"雾凇拼音"};
-                                static_assert(labels.size() == sources.available.size());
+                                constexpr std::array pinyin{L"Rime拼音", L"QQ拼音",   L"搜狗拼音",
+                                                            L"百度拼音", L"万象拼音", L"雾凇拼音"};
+                                constexpr std::array wubi{L"Rime 86五笔", L"QQ 86五笔", L"搜狗 86五笔", L"百度 86五笔"};
+                                static_assert(pinyin.size() == sources.available.size());
+                                using Labels = std::span<const wchar_t* const>;
+                                const auto labels = state.scheme == Scheme::Pinyin ? Labels(pinyin) : Labels(wubi);
                                 for (UINT i = 0; i < labels.size(); ++i)
                                 {
                                     if (sources.available[i])
