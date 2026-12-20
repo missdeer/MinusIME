@@ -29,7 +29,19 @@ if "%result%"=="10" goto prepare
 exit /b %result%
 
 :prepare
-set "output=%~dp0out"
+set "product="
+if exist "%~dp0bin\PinyinMinus-x86.dll" set "product=PinyinMinus"
+if exist "%~dp0bin\WubiMinus-x86.dll" (
+    if defined product (
+        echo Extract each ZIP into a separate directory.
+        exit /b 1
+    )
+    set "product=WubiMinus"
+)
+if not defined product if exist "%~dp0bin\" (
+    echo Missing 32-bit portable DLL. Extract the complete ZIP.
+    exit /b 1
+)
 set "wowReg="
 set "native=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "native=%PROCESSOR_ARCHITEW6432%"
@@ -42,13 +54,20 @@ if /i "%native%"=="x86" (
 )
 if /i "%native%"=="AMD64" (
     set "arch=x64"
-    if exist "%output%\x86\MinusIME.dll" set "wowReg=%SystemRoot%\SysWOW64\regsvr32.exe"
+    if defined product set "wowReg=%SystemRoot%\SysWOW64\regsvr32.exe"
+    if exist "%~dp0out\x86\MinusIME.dll" set "wowReg=%SystemRoot%\SysWOW64\regsvr32.exe"
     goto preflight
 )
 echo Unsupported Windows architecture: %native%
 exit /b 1
 
 :preflight
+set "pinyin=pinyin-aux.txt pinyin.v1.dict qq_pinyin.v1.dict sogou_pinyin.v1.dict baidu_pinyin.v1.dict"
+set "pinyin=%pinyin% wanxiang_pinyin.v1.dict wanxiang-NOTICE.txt wanxiang-LICENSE"
+set "pinyin=%pinyin% rime_ice_pinyin.v1.dict rime_ice_pinyin.txt rime_ice-NOTICE.txt"
+set "wubi=wubi.v1.dict qq_wubi86.v1.dict sogou_wubi86.v1.dict baidu_wubi.v1.dict"
+if "%product%"=="PinyinMinus" set "wubi="
+if "%product%"=="WubiMinus" set "pinyin="
 call :check "%arch%" "%nativeReg%"
 if errorlevel 1 exit /b 1
 if defined wowReg (
@@ -68,41 +87,47 @@ if defined failed if /i "%action%"=="install" exit /b 1
 call :run "%arch%" "%nativeReg%"
 if errorlevel 1 set "failed=1"
 if defined failed exit /b 1
-if /i "%action%"=="install" echo Reopen the test application and press Win+Space to select the input method.
+if /i "%action%"=="install" echo Reopen your application and press Win+Space to select the input method.
+exit /b 0
+
+:locate
+if defined product (
+    set "package=%~dp0bin"
+    set "dll=%product%-%~1.dll"
+) else (
+    set "package=%~dp0out\%~1"
+    set "dll=MinusIME.dll"
+)
 exit /b 0
 
 :check
+call :locate %~1
 if not exist "%~2" (
     echo Missing "%~2"
     exit /b 1
 )
-if not exist "%output%\%~1\MinusIME.dll" (
-    echo Missing "%output%\%~1\MinusIME.dll"
+if not exist "%package%\%dll%" (
+    echo Missing "%package%\%dll%"
     exit /b 1
 )
 if /i not "%action%"=="uninstall" (
-    if not exist "%output%\%~1\LICENSE" (
-        echo Missing "%output%\%~1\LICENSE"
+    if not exist "%package%\LICENSE" (
+        echo Missing "%package%\LICENSE"
         exit /b 1
     )
-    for %%F in (
-        association.txt association.bin association-NOTICE.txt pinyin-aux.txt
-        pinyin.v1.dict qq_pinyin.v1.dict sogou_pinyin.v1.dict baidu_pinyin.v1.dict
-        wanxiang_pinyin.v1.dict wanxiang-NOTICE.txt wanxiang-LICENSE
-        rime_ice_pinyin.v1.dict rime_ice_pinyin.txt rime_ice-NOTICE.txt
-        wubi.v1.dict qq_wubi86.v1.dict sogou_wubi86.v1.dict baidu_wubi.v1.dict
-    ) do (
-        if not exist "%output%\%~1\data\%%F" (
-            echo Missing "%output%\%~1\data\%%F"
+    for %%F in (association.txt association.bin association-NOTICE.txt %pinyin% %wubi%) do (
+        if not exist "%package%\data\%%F" (
+            echo Missing "%package%\data\%%F"
             exit /b 1
         )
     )
 )
-echo Found %~1 package at "%output%\%~1".
+echo Found "%package%\%dll%".
 exit /b 0
 
 :run
-"%~2" /s %flag% "%output%\%~1\MinusIME.dll"
+call :locate %~1
+"%~2" /s %flag% "%package%\%dll%"
 set "result=%errorlevel%"
 if not "%result%"=="0" (
     echo %action% failed for %~1 with regsvr32 exit code %result%.

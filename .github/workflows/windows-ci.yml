@@ -51,6 +51,37 @@ jobs:
         shell: cmd
         run: deploy.bat check
 
+      - name: Build and test portable ZIPs
+        shell: pwsh
+        run: |
+          cmake --build build-msvc-x64 --target portable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($scheme in 'Pinyin', 'Wubi') {
+            $product = "${scheme}Minus"
+            Expand-Archive -Path "out/$product-*-portable.zip" -DestinationPath 'out/便携 测试'
+            $package = "out/便携 测试/$product"
+            & "./$package/deploy.bat" check
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            foreach ($arch in 'x64', 'x86') {
+              & "./build-msvc-$arch/tsf_test.exe" "$package/bin/$product-$arch.dll" "$scheme--"
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          }
+
+      - name: Upload 拼音减减 portable ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: MinusIME/out/PinyinMinus-*-portable.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload 五笔减减 portable ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: MinusIME/out/WubiMinus-*-portable.zip
+          archive: false
+          if-no-files-found: error
+
       - name: Build standalone installers with Inno Setup
         shell: pwsh
         run: |

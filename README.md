@@ -8,6 +8,8 @@ MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服�
 
 ## 独立安装包
 
+可分别使用拼音减减和五笔减减的 [ZIP 便携包](MinusIME/README.md#便携包)。完整解压后双击 `install.bat`，确认管理员权限提示，重开应用并按 Win+空格切换。注册后请保留解压目录，移动或删除前先运行 `uninstall.bat`。
+
 拼音减减和五笔减减可分别安装和卸载。使用 Inno Setup [生成独立安装包](MinusIME/README.md#生成独立安装包)，输出目录为 `MinusIME/out/installers`。
 
 ## 从源码安装合并版

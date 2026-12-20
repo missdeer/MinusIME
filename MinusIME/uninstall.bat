@@ -1,4 +1,8 @@
-@cd/d"%~dp0"&(cacls "%SystemDrive%\System Volume Information" >nul 2>nul)||(start "" mshta vbscript:CreateObject^("Shell.Application"^).ShellExecute^("%~nx0"," %*","","runas",1^)^(window.close^)&exit /b)
 @echo off
-cd /d %~dp0
-"%~dp0deploy.bat" uninstall
+setlocal DisableDelayedExpansion
+pushd "%~dp0" || exit /b 1
+call .\deploy.bat uninstall
+set "result=%errorlevel%"
+popd
+if not "%result%"=="0" pause
+exit /b %result%

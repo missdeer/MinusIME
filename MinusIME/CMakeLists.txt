@@ -57,6 +57,7 @@ function(compile_dictionary name scheme source)
         DEPENDS dict_compile "${input}"
         VERBATIM)
     set(dictionaries ${dictionaries} "${output}" PARENT_SCOPE)
+    set(${scheme}_dicts ${${scheme}_dicts} "${name}.v1.dict" PARENT_SCOPE)
 endfunction()
 compile_dictionary(pinyin pinyin pinyin_simp.dict.yaml)
 compile_dictionary(qq_pinyin pinyin qq_pinyin.txt priority-tsv)
@@ -70,12 +71,14 @@ compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
 compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 
 # Include the Rime Ice source alongside its compiled dictionary.
-set(runtime_data
-    association.txt association.bin association-NOTICE.txt cnchar-LICENSE pinyin-aux.txt
+set(common_data association.txt association.bin association-NOTICE.txt)
+set(pinyin_data
+    cnchar-LICENSE pinyin-aux.txt
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
     wanxiang-NOTICE.txt wanxiang-LICENSE
-    rime_ice_pinyin.txt rime_ice-NOTICE.txt
-    wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
+    rime_ice_pinyin.txt rime_ice-NOTICE.txt)
+set(wubi_data wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
+set(runtime_data ${common_data} ${pinyin_data} ${wubi_data})
 list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
 add_custom_target(ime_data
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MinusIME>/data"
@@ -88,6 +91,33 @@ install(TARGETS MinusIME PinyinMinus WubiMinus dict_convert RUNTIME DESTINATION 
 install(FILES ${runtime_data} ${dictionaries} DESTINATION data)
 install(FILES ../LICENSE DESTINATION .)
 install(FILES third_party/miniz/LICENSE DESTINATION . RENAME miniz-LICENSE)
+
+add_custom_target(portable)
+function(portable_package scheme product title example)
+    set(staged "${CMAKE_CURRENT_SOURCE_DIR}/out")
+    set(files ${common_data} ${${scheme}_data} ${${scheme}_dicts})
+    list(TRANSFORM files PREPEND "${staged}/x64/data/" OUTPUT_VARIABLE sources)
+    list(TRANSFORM files PREPEND "${product}/bin/data/")
+    configure_file(portable.txt.in "${product}/README.txt" @ONLY NEWLINE_STYLE CRLF)
+    add_custom_target(portable_${scheme}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${product}/bin/data
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/install.bat"
+            "${CMAKE_CURRENT_SOURCE_DIR}/uninstall.bat" "${CMAKE_CURRENT_SOURCE_DIR}/deploy.bat" ${product}/
+        COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x64/${product}.dll" ${product}/bin/${product}-x64.dll
+        COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x86/${product}.dll" ${product}/bin/${product}-x86.dll
+        COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x64/LICENSE" "${staged}/x64/miniz-LICENSE" ${product}/bin/
+        COMMAND ${CMAKE_COMMAND} -E copy ${sources} ${product}/bin/data/
+        COMMAND ${product}/deploy.bat check
+        COMMAND ${CMAKE_COMMAND} -E tar cf "${staged}/${product}-${PROJECT_VERSION}-portable.zip" --format=zip --
+            ${product}/install.bat ${product}/uninstall.bat ${product}/deploy.bat ${product}/README.txt
+            ${product}/bin/${product}-x64.dll ${product}/bin/${product}-x86.dll
+            ${product}/bin/LICENSE ${product}/bin/miniz-LICENSE ${files}
+        COMMENT "Packaging ${product} portable ZIP"
+        VERBATIM)
+    add_dependencies(portable portable_${scheme})
+endfunction()
+portable_package(pinyin PinyinMinus 拼音减减 nihao)
+portable_package(wubi WubiMinus 五笔减减 wqvb)
 
 find_program(ISCC iscc HINTS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")
 if(ISCC)

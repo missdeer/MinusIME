@@ -19,6 +19,25 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 构建从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表，以及万象拼音和雾凇拼音码表。十份源文件均为必需，构建时无需联网。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
 
+## 便携包
+
+在 Windows 10/11 上，将所需 ZIP 完整解压到固定的本地目录。双击包内的 `install.bat`，确认管理员权限提示。重开应用，按 Win+空格切换输入法。若没有简体中文，请先在 Windows 语言设置中添加「中文（简体，中国）」。
+
+| 便携包 | 解压目录 | 试打「你好」 |
+| --- | --- | --- |
+| 拼音减减 | `PinyinMinus` | `nihao` |
+| 五笔减减 | `WubiMinus` | `wqvb` |
+
+两个包可以分别注册和卸载。请保留各自的目录，不要合并文件。每个包包含对应方案的 x64 和 x86 DLL，共用包内的一份码表和联想数据。Windows 会记录 DLL 的绝对路径，建议选择应用可读取、普通用户不可修改的目录，如 Program Files。移动或删除目录前，请先运行包内的 `uninstall.bat` 并关闭使用输入法的应用。移动后需重新注册。个人词库、设置和学习记录保留在本机用户账户中。
+
+便携包与同一方案的 EXE 安装版、开发用合并版共用注册标识。切换部署方式前请先卸载原版本。
+
+按上文将两个架构的产物分别安装到 `out/x64` 和 `out/x86` 后，运行以下命令，在 `out/` 生成 `PinyinMinus-<版本>-portable.zip` 和 `WubiMinus-<版本>-portable.zip`。打包无需 Inno Setup。
+
+```bat
+cmake --build build-msvc-x64 --target portable
+```
+
 ## 生成独立安装包
 
 安装带有简体中文语言文件的 Inno Setup 6.4.3。按上面的步骤构建两个架构，并将最新产物分别安装到 `out/x64` 和 `out/x86`。在本目录执行以下命令。
