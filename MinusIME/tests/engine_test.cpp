@@ -271,7 +271,8 @@ void testWubiSettings(const std::filesystem::path& scratch)
 
 void testWubiDictionaries(const std::filesystem::path& data)
 {
-    for (std::wstring_view file : {L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict"})
+    for (std::wstring_view file :
+         {L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict", L"jidian_wubi86.v1.dict"})
     {
         const auto dictionary = ime::Dictionary::load(data / file, ime::Scheme::Wubi);
         require(dictionary != nullptr, "load vendor Wubi dictionary");
@@ -287,7 +288,7 @@ void testWubiDictionaries(const std::filesystem::path& data)
         first("aa", L"式");
         first("wqiy", L"你");
         first("wqvb", L"你好");
-        first("kkkk", L"口");
+        first("kkkk", file == L"jidian_wubi86.v1.dict" ? L"串口" : L"口");
         if (file == L"baidu_wubi.v1.dict")
         {
             first("ko", L"噗");
@@ -593,6 +594,16 @@ void testCellDictionaries(const std::filesystem::path& scratch, const std::files
                     CellDictionaryResult::InvalidSource &&
                 ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all,
             "a truncated import leaves the publish state unchanged");
+    const auto jidian = ime::BaseDictionarySource::Jidian;
+    require(!ime::selectBaseDictionary(base, merged, ime::Scheme::Pinyin, jidian),
+            "Jidian cannot be selected for Pinyin");
+    require(ime::selectBaseDictionary(data / L"jidian_wubi86.v1.dict", wubiMerged, wubi, jidian) &&
+                ime::selectedBaseDictionary(wubiMerged) == jidian,
+            "switch to Jidian with existing cell dictionaries");
+    const auto jidianMerged = ime::Dictionary::load(wubiMerged, wubi, wubiRemaining);
+    require(jidianMerged && contains(jidianMerged->decode("aauj"), L"工单") &&
+                contains(jidianMerged->decode("hjkb"), L"桌啊"),
+            "Jidian retains imported Wubi words");
     const auto wanxiang = ime::BaseDictionarySource::Wanxiang;
     require(!ime::selectBaseDictionary(wubiBase, wubiMerged, wubi, wanxiang), "Wanxiang cannot be selected for Wubi");
     require(ime::selectBaseDictionary(data / L"wanxiang_pinyin.v1.dict", merged, ime::Scheme::Pinyin, wanxiang) &&

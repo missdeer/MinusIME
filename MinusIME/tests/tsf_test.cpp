@@ -633,9 +633,10 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         require(SetWindowSubclass(status, observe, 1, reinterpret_cast<DWORD_PTR>(&labels)), "observe dictionary menu");
         SendMessageW(status, WM_RBUTTONUP, 0, 0);
         RemoveWindowSubclass(status, observe, 1);
-        const auto expected = profile.scheme == ime::Scheme::Pinyin
-                                  ? Labels{L"Rime拼音", L"QQ拼音", L"搜狗拼音", L"百度拼音", L"万象拼音", L"雾凇拼音"}
-                                  : Labels{L"Rime 86五笔", L"QQ 86五笔", L"搜狗 86五笔", L"百度 86五笔"};
+        const auto expected =
+            profile.scheme == ime::Scheme::Pinyin
+                ? Labels{L"Rime拼音", L"QQ拼音", L"搜狗拼音", L"百度拼音", L"万象拼音", L"雾凇拼音"}
+                : Labels{L"Rime 86五笔", L"QQ 86五笔", L"搜狗 86五笔", L"百度 86五笔", L"极点 86五笔"};
         require(labels == expected, "base dictionary menu shows full names for the active scheme");
     }
     ComPtr<ITfThreadFocusSink> threadFocus;
@@ -754,6 +755,14 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         key('O');
         require(store.text == L"wo", "pinyin updated preedit");
     } else {
+        click(ime::StatusButton::JidianDictionary);
+        for (const char letter : std::string_view("AAUJ"))
+        {
+            key(letter);
+        }
+        require(popupWithText(L"1. 工单"), "select Jidian from the status window and display its candidate");
+        key(VK_ESCAPE);
+        click(ime::StatusButton::RimeDictionary);
         key('Q');
         require(store.text == L"q", "wubi preedit");
     }

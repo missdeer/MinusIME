@@ -674,7 +674,7 @@ try
 {
     const auto lock = lockDictionary(merged);
     if (!lock || selection >= BaseDictionarySource::Count ||
-        (scheme == Scheme::Wubi && selection > BaseDictionarySource::Baidu))
+        !baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(selection)].file)
     {
         return false;
     }

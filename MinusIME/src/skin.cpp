@@ -1052,20 +1052,16 @@ struct SkinWindows::State
                             {
                                 constexpr UINT first =
                                     statusCommandFirst + static_cast<UINT>(StatusButton::RimeDictionary);
-                                constexpr std::array pinyin{L"Rime拼音", L"QQ拼音",   L"搜狗拼音",
-                                                            L"百度拼音", L"万象拼音", L"雾凇拼音"};
-                                constexpr std::array wubi{L"Rime 86五笔", L"QQ 86五笔", L"搜狗 86五笔", L"百度 86五笔"};
-                                static_assert(pinyin.size() == sources.available.size());
-                                using Labels = std::span<const wchar_t* const>;
-                                const auto labels = state.scheme == Scheme::Pinyin ? Labels(pinyin) : Labels(wubi);
-                                for (UINT i = 0; i < labels.size(); ++i)
+                                const auto& dictionaries = baseDictionaries[static_cast<size_t>(state.scheme)];
+                                for (UINT i = 0; i < sources.available.size(); ++i)
                                 {
-                                    if (sources.available[i])
+                                    if (sources.available[i] && dictionaries[i].label)
                                     {
-                                        AppendMenuW(submenu, MF_STRING, first + i, labels[i]);
+                                        AppendMenuW(submenu, MF_STRING, first + i, dictionaries[i].label);
                                     }
                                 }
-                                CheckMenuRadioItem(submenu, first, first + static_cast<UINT>(labels.size()) - 1,
+                                CheckMenuRadioItem(submenu, first,
+                                                   first + static_cast<UINT>(sources.available.size()) - 1,
                                                    first + static_cast<UINT>(sources.selected), MF_BYCOMMAND);
                                 if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(submenu), L"基础码表"))
                                 {
@@ -1087,7 +1083,7 @@ struct SkinWindows::State
         }
         case WM_COMMAND:
             if (key >= statusCommandFirst &&
-                key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::RimeIceDictionary
+                key <= statusCommandFirst + static_cast<UINT>(state.dictionaryMenu ? StatusButton::JidianDictionary
                                                                                    : StatusButton::ResetSkin) &&
                 state.click)
             {

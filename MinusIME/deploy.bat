@@ -66,6 +66,7 @@ set "pinyin=pinyin-aux.txt pinyin.v1.dict qq_pinyin.v1.dict sogou_pinyin.v1.dict
 set "pinyin=%pinyin% wanxiang_pinyin.v1.dict wanxiang-NOTICE.txt wanxiang-LICENSE"
 set "pinyin=%pinyin% rime_ice_pinyin.v1.dict rime_ice_pinyin.txt rime_ice-NOTICE.txt"
 set "wubi=wubi.v1.dict qq_wubi86.v1.dict sogou_wubi86.v1.dict baidu_wubi.v1.dict"
+set "wubi=%wubi% jidian_wubi86.v1.dict jidian-LICENSE"
 if "%product%"=="PinyinMinus" set "wubi="
 if "%product%"=="WubiMinus" set "pinyin="
 call :check "%arch%" "%nativeReg%"

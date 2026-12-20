@@ -91,22 +91,17 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
     return FAILED(hr) ? hr : result;
 }
 
-constexpr const wchar_t* baseNames[][static_cast<size_t>(BaseDictionarySource::Count)]{
-    {L"pinyin.v1.dict", L"qq_pinyin.v1.dict", L"sogou_pinyin.v1.dict", L"baidu_pinyin.v1.dict",
-     L"wanxiang_pinyin.v1.dict", L"rime_ice_pinyin.v1.dict"},
-    {L"wubi.v1.dict", L"qq_wubi86.v1.dict", L"sogou_wubi86.v1.dict", L"baidu_wubi.v1.dict", nullptr, nullptr},
-};
-
 BaseDictionarySource selectedSource(Scheme scheme, const std::filesystem::path& merged)
 {
     const auto source = merged.empty() ? BaseDictionarySource::Rime
                                        : selectedBaseDictionary(merged).value_or(BaseDictionarySource::Rime);
-    return baseNames[static_cast<size_t>(scheme)][static_cast<size_t>(source)] ? source : BaseDictionarySource::Rime;
+    return baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(source)].file ? source
+                                                                                           : BaseDictionarySource::Rime;
 }
 
 std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource source, const std::filesystem::path& data)
 {
-    const auto name = baseNames[static_cast<size_t>(scheme)][static_cast<size_t>(source)];
+    const auto name = baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(source)].file;
     if (!name)
     {
         return {};
@@ -441,7 +436,8 @@ class Service final : public ITfTextInputProcessorEx,
             const auto local = immersive_ ? std::filesystem::path{} : userDirectory();
             if (!local.empty())
             {
-                mergedDictionary_ = local / L"dictionaries" / baseNames[static_cast<size_t>(profile_.scheme)][0];
+                mergedDictionary_ =
+                    local / L"dictionaries" / baseDictionaries[static_cast<size_t>(profile_.scheme)][0].file;
             }
             refreshDictionary();
             if (!dictionary_)
@@ -900,7 +896,7 @@ class Service final : public ITfTextInputProcessorEx,
         {
             return {};
         }
-        auto file = mergedDictionary_.parent_path() / baseNames[1][static_cast<size_t>(source)];
+        auto file = mergedDictionary_.parent_path() / baseDictionaries[1][static_cast<size_t>(source)].file;
         file.replace_extension(L"edits");
         return file;
     }
@@ -2353,6 +2349,7 @@ class Service final : public ITfTextInputProcessorEx,
             case StatusButton::BaiduDictionary:
             case StatusButton::WanxiangDictionary:
             case StatusButton::RimeIceDictionary:
+            case StatusButton::JidianDictionary:
                 if (!service.showingSettings_ && !service.mergedDictionary_.empty())
                 {
                     const auto source = static_cast<BaseDictionarySource>(

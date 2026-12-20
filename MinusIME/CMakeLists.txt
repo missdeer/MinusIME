@@ -69,6 +69,7 @@ compile_dictionary(wubi wubi wubi86.dict.yaml)
 compile_dictionary(qq_wubi86 wubi qq_wubi86.txt tsv)
 compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
 compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
+compile_dictionary(jidian_wubi86 wubi wubi86_jidian.dict.yaml)
 
 # Include the Rime Ice source alongside its compiled dictionary.
 set(common_data association.txt association.bin association-NOTICE.txt)
@@ -77,7 +78,7 @@ set(pinyin_data
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
     wanxiang-NOTICE.txt wanxiang-LICENSE
     rime_ice_pinyin.txt rime_ice-NOTICE.txt)
-set(wubi_data wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0)
+set(wubi_data wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0 jidian-LICENSE)
 set(runtime_data ${common_data} ${pinyin_data} ${wubi_data})
 list(TRANSFORM runtime_data PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/data/")
 add_custom_target(ime_data

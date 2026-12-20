@@ -66,6 +66,8 @@ Source: "out\x64\data\rime_ice-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignore
 Source: "out\x64\data\qq_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\sogou_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\baidu_wubi.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\jidian_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\data\jidian-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
 #endif
 Source: "out\x86\{#Product}.dll"; DestDir: "{app}"; DestName: "{#Product}32.dll"; Flags: 32bit regserver ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\{#Product}.dll"; DestDir: "{app}"; Flags: 64bit regserver ignoreversion restartreplace uninsrestartdelete; Check: IsWin64
