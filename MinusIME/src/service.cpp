@@ -921,6 +921,11 @@ class Service final : public ITfTextInputProcessorEx,
         }
     }
 
+    bool horizontalCandidates() const
+    {
+        return profile_.scheme == Scheme::Pinyin ? settings_.horizontal : settings_.layout != 2;
+    }
+
     void applySettings()
     {
         if (profile_.scheme == Scheme::Pinyin)
@@ -929,12 +934,7 @@ class Service final : public ITfTextInputProcessorEx,
             fullWidth_ = settings_.fullWidth;
             chinesePunctuation_ = settings_.chinesePunctuation;
             punctuationBeforeShift_.reset();
-            horizontal_ = settings_.horizontal;
             auxiliary_.clear();
-        }
-        else
-        {
-            horizontal_ = settings_.layout != 2;
         }
         if (!learning_.empty())
         {
@@ -952,6 +952,9 @@ class Service final : public ITfTextInputProcessorEx,
     void reloadSettings()
     {
         const auto settings = loadSettings(profile_.scheme);
+        // Layout alone does not invalidate a composition or reset temporary input modes.
+        settings_.horizontal = settings.horizontal;
+        settings_.layout = settings.layout;
         if (settings_ != settings)
         {
             boundary();
@@ -2224,7 +2227,7 @@ class Service final : public ITfTextInputProcessorEx,
                         }
                         skin_.load(skinDirectory_);
                         skin_.showStatus(owner, profile_.scheme, profile_.chinese, chinese_, fullWidth_,
-                                         chinesePunctuation_, horizontal_, statusClick, this,
+                                         chinesePunctuation_, horizontalCandidates(), statusClick, this,
                                          mergedDictionary_.empty() ? nullptr : dictionaryMenu);
                         return;
                     }
@@ -2297,7 +2300,11 @@ class Service final : public ITfTextInputProcessorEx,
                 break;
             case StatusButton::Horizontal:
             case StatusButton::Vertical:
-                service.horizontal_ = button == StatusButton::Horizontal;
+                if (!saveCandidateLayout(service.profile_.scheme, button == StatusButton::Horizontal,
+                                         service.settings_))
+                {
+                    MessageBoxW(window, L"无法保存候选窗口布局。", service.profile_.chinese, MB_ICONERROR);
+                }
                 break;
             case StatusButton::Settings:
                 if (!service.showingSettings_)
@@ -2388,7 +2395,8 @@ class Service final : public ITfTextInputProcessorEx,
             }
             service.updateStatus();
             if ((button == StatusButton::Horizontal || button == StatusButton::Vertical ||
-                 button == StatusButton::Skin || button == StatusButton::ResetSkin) &&
+                 button == StatusButton::Settings || button == StatusButton::Skin ||
+                 button == StatusButton::ResetSkin) &&
                 service.context_)
             {
                 auto editContext = service.context_;
@@ -2573,9 +2581,8 @@ class Service final : public ITfTextInputProcessorEx,
             }
             lines.push_back({std::move(label), role});
         }
-        skin_.showCandidates(owner, caret, lines, horizontal_, immersive_ || settings_.followCaret,
-                             !immersive_ && settings_.topmost, horizontal_ && settings_.layout == 0,
-                             settings_.fontSize);
+        skin_.showCandidates(owner, caret, lines, horizontalCandidates(), immersive_ || settings_.followCaret,
+                             !immersive_ && settings_.topmost, settings_.layout == 0, settings_.fontSize);
     }
 
     ModuleReference moduleReference_;
@@ -2615,7 +2622,6 @@ class Service final : public ITfTextInputProcessorEx,
     std::optional<bool> punctuationBeforeShift_;
     bool doubleQuoteOpen_{};
     bool singleQuoteOpen_{};
-    bool horizontal_{};
     bool selectingSkin_{};
     bool showingSettings_{};
     InputSettings settings_;

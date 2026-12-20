@@ -223,6 +223,23 @@ template <bool Pinyin> bool loadConfig(InputSettings& s)
     }
 }
 
+template <bool Pinyin> bool saveConfig(InputSettings& settings)
+{
+    std::conditional_t<Pinyin, PinyinConfig, Config<false>> config;
+    size_t i = 0;
+    fields<Pinyin>(settings,
+                   [&](int, auto value, auto...)
+                   {
+                       config.values[i++] = static_cast<BYTE>(value);
+                   });
+    if constexpr (Pinyin)
+    {
+        wcscpy_s(config.file, settings.auxFile.c_str());
+    }
+    return RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, Pinyin ? L"PinyinV2" : L"WubiV2", REG_BINARY, &config,
+                           sizeof(config)) == ERROR_SUCCESS;
+}
+
 struct SettingsDialog
 {
     InputSettings settings;
@@ -497,6 +514,27 @@ InputSettings loadSettings(Scheme scheme)
     return settings;
 }
 
+bool saveCandidateLayout(Scheme scheme, bool horizontal, InputSettings& current)
+{
+    auto settings = loadSettings(scheme);
+    const bool pinyin = scheme == Scheme::Pinyin;
+    if (pinyin)
+    {
+        settings.horizontal = horizontal;
+    }
+    else if (!horizontal || settings.layout == 2)
+    {
+        settings.layout = horizontal ? 1 : 2;
+    }
+    if (!(pinyin ? saveConfig<true>(settings) : saveConfig<false>(settings)))
+    {
+        return false;
+    }
+    current.horizontal = settings.horizontal;
+    current.layout = settings.layout;
+    return true;
+}
+
 void showSettings(HWND owner, const std::filesystem::path& auxiliary, CellDictionaryPage& dictionaries,
                   WubiTable* table)
 {
@@ -547,38 +585,13 @@ void showSettings(HWND owner, const std::filesystem::path& auxiliary, CellDictio
     const auto result = PropertySheetW(&sheet);
     if (result == IDOK)
     {
-        if (!pinyin)
+        if (!(pinyin ? saveConfig<true>(state.settings) : saveConfig<false>(state.settings)))
         {
-            Config<false> config;
-            size_t i = 0;
-            wubiFields(state.settings,
-                       [&](int, auto value, auto...)
-                       {
-                           config.values[i++] = static_cast<BYTE>(value);
-                       });
-            if (RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, L"WubiV2", REG_BINARY, &config, sizeof(config)) !=
-                ERROR_SUCCESS)
-            {
-                MessageBoxW(owner, L"无法保存五笔设置。", sheet.pszCaption, MB_ICONERROR);
-            }
-            else if (!applySkin(state.wubi))
-            {
-                MessageBoxW(owner, L"无法切换皮肤。", sheet.pszCaption, MB_ICONERROR);
-            }
-            return;
+            MessageBoxW(owner, pinyin ? L"无法保存拼音设置。" : L"无法保存五笔设置。", sheet.pszCaption, MB_ICONERROR);
         }
-        PinyinConfig config;
-        size_t i = 0;
-        pinyinFields(state.settings,
-                     [&](int, auto value, auto...)
-                     {
-                         config.values[i++] = static_cast<BYTE>(value);
-                     });
-        wcscpy_s(config.file, state.settings.auxFile.c_str());
-        if (RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, L"PinyinV2", REG_BINARY, &config, sizeof(config)) !=
-            ERROR_SUCCESS)
+        else if (!pinyin && !applySkin(state.wubi))
         {
-            MessageBoxW(owner, L"无法保存拼音设置。", sheet.pszCaption, MB_ICONERROR);
+            MessageBoxW(owner, L"无法切换皮肤。", sheet.pszCaption, MB_ICONERROR);
         }
     }
     else if (result < 0)

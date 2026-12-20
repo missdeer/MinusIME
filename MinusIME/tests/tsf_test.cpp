@@ -453,6 +453,7 @@ void changeSettings(HWND host, bool wubi, bool apply, bool disableDigits = false
                              GetDlgItemInt(ui, IDC_FIRST_PAGE, nullptr, FALSE) == (action.disableDigits ? 3u : 6u) &&
                              !!IsWindowEnabled(GetDlgItem(ui, IDC_FIRST_PAGE)) != action.disableDigits &&
                              SendDlgItemMessageW(ui, IDC_STYLES, LB_GETCOUNT, 0, 0) > 0;
+                         CheckRadioButton(ui, IDC_LAYOUT, IDC_LAYOUT2, IDC_LAYOUT);
                          PropSheet_SetCurSel(dialog, nullptr, 3);
                          auto table = PropSheet_GetCurrentPageHwnd(dialog);
                          action.observed &= GetDlgItem(table, IDC_ADVANCED) &&
@@ -731,7 +732,26 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     const HWND candidates = popupWithText(L"7. 想");
     require(candidates != nullptr, "horizontal layout shows a prediction after the normal candidates");
     require(!popupWithText(L"\r\n联想\r\n"), "predictions have no heading");
+    constexpr auto settingsKey = L"Software\\MinusIME\\Settings";
+    const auto settingsName = profile.scheme == ime::Scheme::Pinyin ? L"PinyinV2" : L"WubiV2";
+    const auto savedSettings = [&]
+    {
+        DWORD size{};
+        require(RegGetValueW(HKEY_CURRENT_USER, settingsKey, settingsName, RRF_RT_REG_BINARY, nullptr, nullptr,
+                             &size) == ERROR_SUCCESS,
+                "layout menu saves the scheme settings");
+        std::vector<BYTE> data(size);
+        require(RegGetValueW(HKEY_CURRENT_USER, settingsKey, settingsName, RRF_RT_REG_BINARY, nullptr, data.data(),
+                             &size) == ERROR_SUCCESS,
+                "read saved layout");
+        return data;
+    };
+    const auto horizontal = savedSettings();
+    RECT wide{}, tall{};
+    require(GetClientRect(candidates, &wide), "measure horizontal candidates");
     click(ime::StatusButton::Vertical);
+    require(savedSettings() != horizontal && GetClientRect(candidates, &tall) && tall.bottom > wide.bottom,
+            "vertical layout is saved and immediately relayouts the active composition");
     require(popupWithText(L"中  半  。，  皮") == status && popupWithText(L"7. 想") == candidates &&
                 !popupWithText(L"\r\n联想\r\n"),
             "vertical layout preserves the candidates and omits the heading");
@@ -739,10 +759,21 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     require(popupWithText(L"中  全  。，  皮") == status && store.text == L"我a" &&
                 popupWithText(L"7. 想") == candidates,
             "Shift+Space toggles width once without selecting a candidate");
-    shortcut(VK_SHIFT, VK_SPACE);
-    require(popupWithText(L"中  半  。，  皮") == status, "Shift+Space restores half width");
     key(VK_ESCAPE);
     require(store.text == L"我", "cancel removes only the preedit");
+    require(RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, settingsName, REG_BINARY, horizontal.data(),
+                            static_cast<DWORD>(horizontal.size())) == ERROR_SUCCESS,
+            "simulate another host selecting horizontal layout");
+    check(threadFocus->OnSetThreadFocus(), "reload layout on thread focus");
+    require(popupWithText(L"中  全  。，  皮") == status, "reloading only the layout preserves temporary full width");
+    shortcut(VK_SHIFT, VK_SPACE);
+    require(popupWithText(L"中  半  。，  皮") == status, "Shift+Space restores half width");
+    key('A');
+    RECT restored{};
+    require(GetClientRect(popupWithText(L"7. 想"), &restored) && EqualRect(&wide, &restored),
+            "returning to this host picks up the saved horizontal layout");
+    key(VK_ESCAPE);
+    click(ime::StatusButton::Vertical);
     const char* overlap = profile.scheme == ime::Scheme::Pinyin ? "XIANG" : "SHN";
     for (const char* letter = overlap; *letter; ++letter)
     {
@@ -902,6 +933,13 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     }
     changeSettings(host, wubi, true, wubi);
     restoreFocus();
+    const auto configured = savedSettings();
+    click(ime::StatusButton::Horizontal);
+    if (!wubi)
+    {
+        click(ime::StatusButton::Vertical);
+    }
+    require(savedSettings() == configured, "layout menu preserves custom settings and Wubi single-line mode");
     const auto beforeNumbers = store.text;
     for (const auto digit : {'1', '2', '3'})
     {

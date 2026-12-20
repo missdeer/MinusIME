@@ -8,6 +8,7 @@ namespace ime
 {
 
 InputSettings loadSettings(Scheme scheme);
+bool saveCandidateLayout(Scheme scheme, bool horizontal, InputSettings& current);
 struct CellDictionaryPage
 {
     const std::filesystem::path& base;
