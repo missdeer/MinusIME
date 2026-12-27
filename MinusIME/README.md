@@ -15,9 +15,11 @@ ctest --test-dir build-msvc-x64 --output-on-failure
 cmake --install build-msvc-x64 --prefix out/x64
 ```
 
-如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、data 码表、静态联想词库、人工示例和许可声明。
+如需 32 位宿主支持，在 x86 Native Tools Command Prompt 重复执行，将构建和输出目录分别改为 build-msvc-x86 和 out/x86。每个输出目录包含 MinusIME.dll、对应架构的 MinusOnline 浏览程序、data 码表、静态联想词库、人工示例和许可声明。
 
-构建从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表，以及万象拼音、雾凇拼音和极点五笔码表。构建还会读取 `wubi98-codes.txt` 和 `wubixsj-codes.txt`，从五份 86 版词库生成十份转换表。所有源文件均在本地，构建时无需联网。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
+首次配置时，CMake 从 NuGet 下载并校验 Microsoft.Web.WebView2 1.0.3537.50，浏览程序静态链接加载器。离线配置可在上述配置命令中加入 `-DFETCHCONTENT_SOURCE_DIR_WEBVIEW2=D:/SDK/WebView2`，路径指向已解压的同版本 NuGet 包根目录，其中应有 `build/native` 和 `LICENSE.txt`。
+
+构建从本目录下的 `data/` 读取 Rime、QQ、搜狗和百度的拼音及五笔基础码表，以及万象拼音、雾凇拼音和极点五笔码表。构建还会读取 `wubi98-codes.txt` 和 `wubixsj-codes.txt`，从五份 86 版词库生成十份转换表。词库源文件均在本地。编译生成的 `*.v1.dict` 会复制到 DLL 旁的 `data` 目录，并随 `cmake --install` 安装。输入法默认读取 Rime 生成的 `pinyin.v1.dict` 和 `wubi.v1.dict`。转换时将拼音大写字母转成小写，将 `ü` 转成 `v`，跳过包含数字的拼音编码和缺少字母编码的五笔记录。
 
 ## 便携包
 
@@ -95,6 +97,10 @@ cmake --build build-msvc-x64 --target installers
 ## 状态窗口、设置和皮肤
 
 状态窗在输入法取得焦点时显示在当前屏幕工作区右下角。所有皮肤均显示四个按钮，分别用于切换中英文、全角半角、中英文标点和皮肤。状态窗优先保留皮肤指定的位置，自动补齐缺少或隐藏的按钮。默认使用中文输入、半角字符、中文标点和竖排候选。
+
+右键单击状态窗选择「在线皮肤」或「在线细胞词库」，在独立窗口中切换 QQ、搜狗、百度。点击官网的下载、换肤或应用按钮，核对文件名并确认后，减减会下载并自动导入。下载期间可取消。切回输入窗口后即可查看皮肤，词库按打开窗口的输入方案和导入时的基础码表合并，可在设置中移除。皮肤上限 32 MiB，单份词库上限 64 MiB。
+
+在线窗口需要 Microsoft Edge WebView2 运行时，使用独立的浏览数据目录 `%LOCALAPPDATA%\MinusIME\WebView2`。打开窗口时会访问所选厂商的网站。无需安装厂商输入法。离线输入和本地导入不依赖 WebView2。
 
 右键单击状态窗选择「候选窗口横版」或「候选窗口竖版」后，当前候选窗立即切换，选择自动保存到当前输入法的设置。其他应用重新获得焦点或重启后沿用该布局。横排按可用宽度换行。五笔从竖版切换到横版时使用双行，已选单行时再选横版仍保留单行。
 

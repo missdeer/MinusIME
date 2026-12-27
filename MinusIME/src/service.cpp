@@ -1,4 +1,5 @@
 #include "server.h"
+#include "paths.h"
 #include "settings.h"
 #include "skin.h"
 #include "tsf_ui.h"
@@ -6,8 +7,6 @@
 #include <initguid.h>
 #include <inputscope.h>
 #include <mmsystem.h>
-#include <shlobj.h>
-#include <knownfolders.h>
 
 #include <algorithm>
 #include <functional>
@@ -89,38 +88,6 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
     HRESULT result = E_FAIL;
     const HRESULT hr = context->RequestEditSession(client, session.Get(), access | TF_ES_READWRITE, &result);
     return FAILED(hr) ? hr : result;
-}
-
-BaseDictionarySource selectedSource(Scheme scheme, const std::filesystem::path& merged)
-{
-    const auto source = merged.empty() ? BaseDictionarySource::Rime
-                                       : selectedBaseDictionary(merged).value_or(BaseDictionarySource::Rime);
-    return baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(source)].file ? source
-                                                                                           : BaseDictionarySource::Rime;
-}
-
-std::filesystem::path dictionaryPath(const std::filesystem::path& data, const wchar_t* name)
-{
-    if (!name)
-    {
-        return {};
-    }
-    if (data.parent_path().filename() == L"x86")
-    {
-        // Both DLLs in the dual-architecture package map the native package's files.
-        const auto shared = data.parent_path().parent_path() / L"x64" / L"data" / name;
-        std::error_code error;
-        if (std::filesystem::is_regular_file(shared, error))
-        {
-            return shared;
-        }
-    }
-    return data / name;
-}
-
-std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource source, const std::filesystem::path& data)
-{
-    return dictionaryPath(data, baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(source)].file);
 }
 
 std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& data,
@@ -224,17 +191,6 @@ HRESULT cancelPreedit(ITfComposition* composition, TfEditCookie cookie, bool& er
         eraseText = false;
     }
     return composition->EndComposition(cookie);
-}
-
-std::filesystem::path userDirectory()
-{
-    PWSTR raw = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &raw)))
-    {
-        return {};
-    }
-    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> local(raw, CoTaskMemFree);
-    return std::filesystem::path(local.get()) / L"MinusIME";
 }
 
 ComPtr<ITfRange> selection(ITfContext* context, TfEditCookie cookie)
@@ -2321,6 +2277,25 @@ class Service final : public ITfTextInputProcessorEx,
                     MessageBoxW(window, L"无法保存候选窗口布局。", service.profile_.chinese, MB_ICONERROR);
                 }
                 break;
+            case StatusButton::OnlineSkin:
+            case StatusButton::OnlineDictionary:
+            {
+                const auto exe = service.dataDirectory_.parent_path() / browserExecutable;
+                auto command = std::format(L"\"{}\" {} {}", exe.native(),
+                                           service.profile_.scheme == Scheme::Pinyin ? L"pinyin" : L"wubi",
+                                           button == StatusButton::OnlineSkin ? L"skin" : L"dict");
+                STARTUPINFOW startup{sizeof(startup)};
+                PROCESS_INFORMATION process{};
+                if (!exe.is_absolute() || !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+                                                          nullptr, exe.parent_path().c_str(), &startup, &process))
+                {
+                    MessageBoxW(window, L"无法启动在线资源窗口。请检查安装文件。", service.profile_.chinese, MB_ICONERROR);
+                    break;
+                }
+                CloseHandle(process.hThread);
+                CloseHandle(process.hProcess);
+                break;
+            }
             case StatusButton::Settings:
                 if (!service.showingSettings_)
                 {

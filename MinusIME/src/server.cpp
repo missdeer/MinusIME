@@ -10,18 +10,6 @@ using Microsoft::WRL::ComPtr;
 namespace ime
 {
 
-std::filesystem::path modulePath()
-{
-    std::wstring path(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
-    if (!length || length == path.size())
-    {
-        return {};
-    }
-    path.resize(length);
-    return path;
-}
-
 namespace
 {
 

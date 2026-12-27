@@ -298,15 +298,23 @@ void checkNarrowStatus(const fs::path& root)
                         GetMenuStringW(menu, 3, settings, ARRAYSIZE(settings), MF_BYPOSITION);
                         wchar_t reset[32]{};
                         GetMenuStringW(menu, 4, reset, ARRAYSIZE(reset), MF_BYPOSITION);
-                        GetMenuStringW(menu, 5, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
-                        const auto submenu = GetSubMenu(menu, 5);
+                        wchar_t skins[32]{}, cells[32]{};
+                        GetMenuStringW(menu, 5, skins, ARRAYSIZE(skins), MF_BYPOSITION);
+                        GetMenuStringW(menu, 6, cells, ARRAYSIZE(cells), MF_BYPOSITION);
+                        GetMenuStringW(menu, 7, dictionary, ARRAYSIZE(dictionary), MF_BYPOSITION);
+                        const auto submenu = GetSubMenu(menu, 7);
                         wchar_t wanxiang[32]{}, ice[32]{};
                         GetMenuStringW(submenu, 2, wanxiang, ARRAYSIZE(wanxiang), MF_BYPOSITION);
                         GetMenuStringW(submenu, 3, ice, ARRAYSIZE(ice), MF_BYPOSITION);
                         MENUITEMINFOW selected{sizeof(selected)};
                         selected.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID;
                         *reinterpret_cast<bool*>(data) =
-                            GetMenuItemCount(menu) == 6 && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                            GetMenuItemCount(menu) == 8 &&
+                            std::wstring_view(skins) == L"在线皮肤" && std::wstring_view(cells) == L"在线细胞词库" &&
+                            GetMenuItemID(menu, 5) ==
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::OnlineSkin) &&
+                            GetMenuItemID(menu, 6) ==
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::OnlineDictionary) && std::wstring_view(horizontal) == L"候选窗口横版" &&
                             std::wstring_view(reset) == L"恢复默认皮肤" &&
                             GetMenuItemID(menu, 4) ==
                                 ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::ResetSkin) &&
@@ -336,6 +344,11 @@ void checkNarrowStatus(const fs::path& root)
             "status menu lists and checks installed base dictionaries");
     SendMessageW(popup, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::ResetSkin), 0);
     require(clicked == ime::StatusButton::ResetSkin, "reset skin is independent of the skin picker");
+    for (auto button : {ime::StatusButton::OnlineSkin, ime::StatusButton::OnlineDictionary})
+    {
+        SendMessageW(popup, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(button), 0);
+        require(clicked == button, "dispatch online resource command");
+    }
 }
 
 void checkStatus(const fs::path& source, const fs::path& root, SIZE size, const std::array<POINT, 4>& points)

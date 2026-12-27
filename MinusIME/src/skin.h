@@ -38,6 +38,8 @@ enum class StatusButton
     Vertical,
     Settings,
     ResetSkin,
+    OnlineSkin,
+    OnlineDictionary,
     FirstDictionary
 };
 constexpr StatusButton dictionaryButton(BaseDictionarySource source)

@@ -116,6 +116,10 @@ if not exist "%package%\%dll%" (
     exit /b 1
 )
 if /i not "%action%"=="uninstall" (
+    if not exist "%package%\MinusOnline-%~1.exe" (
+        echo Missing "%package%\MinusOnline-%~1.exe"
+        exit /b 1
+    )
     if not exist "%package%\LICENSE" (
         echo Missing "%package%\LICENSE"
         exit /b 1

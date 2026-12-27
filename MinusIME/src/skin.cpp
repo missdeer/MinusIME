@@ -1028,13 +1028,17 @@ struct SkinWindows::State
             constexpr UINT vertical = statusCommandFirst + static_cast<UINT>(StatusButton::Vertical);
             constexpr UINT settings = statusCommandFirst + static_cast<UINT>(StatusButton::Settings);
             constexpr UINT resetSkin = statusCommandFirst + static_cast<UINT>(StatusButton::ResetSkin);
+            constexpr UINT onlineSkin = statusCommandFirst + static_cast<UINT>(StatusButton::OnlineSkin);
+            constexpr UINT onlineDictionary = statusCommandFirst + static_cast<UINT>(StatusButton::OnlineDictionary);
             if (const HMENU menu = CreatePopupMenu())
             {
                 UINT command = 0;
                 if (AppendMenuW(menu, MF_STRING, horizontal, L"候选窗口横版") &&
                     AppendMenuW(menu, MF_STRING, vertical, L"候选窗口竖版") &&
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr) && AppendMenuW(menu, MF_STRING, settings, L"设置") &&
-                    AppendMenuW(menu, MF_STRING, resetSkin, L"恢复默认皮肤"))
+                    AppendMenuW(menu, MF_STRING, resetSkin, L"恢复默认皮肤") &&
+                    AppendMenuW(menu, MF_STRING, onlineSkin, L"在线皮肤") &&
+                    AppendMenuW(menu, MF_STRING, onlineDictionary, L"在线细胞词库"))
                 {
                     CheckMenuRadioItem(menu, horizontal, vertical, state.horizontalCandidates ? horizontal : vertical,
                                        MF_BYCOMMAND);

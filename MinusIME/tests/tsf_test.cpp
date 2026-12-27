@@ -1,4 +1,5 @@
 #include "server.h"
+#include "online.h"
 #include "settings_ids.h"
 #include "skin.h"
 
@@ -30,6 +31,48 @@ void check(HRESULT hr, const char* operation) {
 
 void require(bool condition, const char* operation) {
     if (!condition) throw std::runtime_error(operation);
+}
+
+void checkOnlineResources()
+{
+    using namespace ime::online;
+    const auto page = [](View url, bool dict) { return site(url, dict) >= 0; };
+    for (bool dict : {false, true})
+    {
+        for (const auto* url : home[dict])
+        {
+            require(page(url, dict) && !page(url, !dict), "resource home matches window");
+        }
+    }
+    require(page(L"https://skin.qq.pinyin.cn/skin_detail?skin_id=2685789779", false) &&
+                page(L"https://pinyin.sogou.com/dict/search/search_list/%B1%B1/normal", true) &&
+                page(L"https://shurufa.baidu.com/dict_list?cid=157&page=2", true), "allow catalog navigation");
+    const auto checkFile = [&](View url, bool dict, View name)
+    {
+        const auto item = package(url, dict);
+        require(item && item->url == url && item->name == name && !package(url, !dict) && !page(url, dict),
+                "intercept only matching resource with a stable name");
+    };
+    checkFile(L"https://dl.qqpy.sogou.com/skin//160/21/2685789779.qpys", false, L"qq-2685789779.qpys");
+    checkFile(L"https://cdict.qq.pinyin.cn/download?dict_id=s332", true, L"qq-s332.qcel");
+    checkFile(L"https://cdict.qq.pinyin.cn/download?dict_id=q676", true, L"qq-q676.qcel");
+    checkFile(L"https://pinyin.sogou.com/d/skins/download.php?skin_id=636332&rf=detail", false, L"sogou-636332.ssf");
+    checkFile(L"https://pinyin.sogou.com/d/dict/download_cell.php?id=6&name=%E8%82%A1&f=detail", true, L"sogou-6.scel");
+    checkFile(L"https://shurufa.baidu.com/skin_download?id=42921", false, L"baidu-42921.bps");
+    checkFile(L"https://shurufa.baidu.com/dict_innerid_download?innerid=4206107664", true, L"baidu-4206107664.bdict");
+    require(qqRedirect(L"http://dl.qqpy.sogou.com/dict/package/74/%E6%88%90%E8%AF%AD.qcel") ==
+                L"https://dl.qqpy.sogou.com/dict/package/74/%E6%88%90%E8%AF%AD.qcel", "upgrade QQ dictionary to HTTPS");
+    for (View url : {L"http://dl.qqpy.sogou.com:8080/dict/package/74/a.qcel",
+                     L"http://dl.qqpy.sogou.com/dict/package/74/../a.qcel",
+                     L"http://dl.qqpy.sogou.com/dict/package/74/%2e%2e%2fa.qcel",
+                     L"https://shurufa.baidu.com.evil.example/skin_download?id=12",
+                     L"https://pinyin.sogou.com/d/dict/download_cell.php?id=1&id=2",
+                     L"https://cdict.qq.pinyin.cn/download?dict_id=q../test",
+                     L"https://dl.qqpy.sogou.com/tools/SkinEditor.exe", L"file:///C:/a.ssf", L"imeconfig:install"})
+    {
+        require(!page(url, true) && !page(url, false) && !package(url, true) && !package(url, false) &&
+                    qqRedirect(url).empty(), "block unrelated or malformed downloads");
+    }
 }
 
 class TextStore final : public ITextStoreACP {
@@ -618,7 +661,8 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         {
             if (message == WM_INITMENUPOPUP)
             {
-                const auto submenu = GetSubMenu(reinterpret_cast<HMENU>(key), 5);
+                const auto menu = reinterpret_cast<HMENU>(key);
+                const auto submenu = GetSubMenu(menu, GetMenuItemCount(menu) - 1);
                 for (int i = 0; i < GetMenuItemCount(submenu); ++i)
                 {
                     wchar_t label[32]{};
@@ -1101,6 +1145,7 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     }
     try {
+        checkOnlineResources();
         SettingsRegistry registry;
         registry.isolateLearning();
         check(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "CoInitializeEx");

@@ -33,6 +33,23 @@ target_link_libraries(ime_engine PRIVATE miniz)
 add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp)
 target_include_directories(ime_skin PUBLIC src)
 target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32)
+
+include(FetchContent)
+FetchContent_Declare(webview2
+    URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3537.50/microsoft.web.webview2.1.0.3537.50.nupkg
+    URL_HASH SHA256=5ea526bbd728adda0da4d31219267e96460494a427e4894c4e09d9f320f4b9aa)
+FetchContent_MakeAvailable(webview2)
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(online_arch x64)
+else()
+    set(online_arch x86)
+endif()
+add_executable(MinusOnline WIN32 src/online.cpp src/online.rc src/download.cpp)
+set_target_properties(MinusOnline PROPERTIES OUTPUT_NAME MinusOnline-${online_arch})
+target_include_directories(MinusOnline SYSTEM PRIVATE "${webview2_SOURCE_DIR}/build/native/include")
+target_link_libraries(MinusOnline PRIVATE ime_engine ime_skin winhttp shell32 ole32 shlwapi version
+    "${webview2_SOURCE_DIR}/build/native/${online_arch}/WebView2LoaderStatic.lib")
+add_dependencies(ime_service MinusOnline)
 target_link_libraries(ime_service PUBLIC ime_engine ime_skin ole32 oleaut32 uuid advapi32 user32 gdi32 shell32 gdiplus
     d2d1 dwrite comctl32 winmm comdlg32)
 foreach(target IN ITEMS MinusIME PinyinMinus WubiMinus)
@@ -107,7 +124,8 @@ add_custom_target(ime_data
     DEPENDS ${dictionaries}
     VERBATIM)
 add_dependencies(ime_service ime_data)
-install(TARGETS MinusIME PinyinMinus WubiMinus dict_convert RUNTIME DESTINATION .)
+install(TARGETS MinusIME PinyinMinus WubiMinus MinusOnline dict_convert RUNTIME DESTINATION .)
+install(FILES "${webview2_SOURCE_DIR}/LICENSE.txt" DESTINATION . RENAME WebView2-LICENSE)
 install(FILES ${runtime_data} ${dictionaries} DESTINATION data)
 install(FILES ../LICENSE DESTINATION .)
 install(FILES third_party/miniz/LICENSE DESTINATION . RENAME miniz-LICENSE)
@@ -125,13 +143,15 @@ function(portable_package scheme product title example)
             "${CMAKE_CURRENT_SOURCE_DIR}/uninstall.bat" "${CMAKE_CURRENT_SOURCE_DIR}/deploy.bat" ${product}/
         COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x64/${product}.dll" ${product}/bin/${product}-x64.dll
         COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x86/${product}.dll" ${product}/bin/${product}-x86.dll
-        COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x64/LICENSE" "${staged}/x64/miniz-LICENSE" ${product}/bin/
+        COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x64/MinusOnline-x64.exe" "${staged}/x86/MinusOnline-x86.exe"
+            "${staged}/x64/LICENSE" "${staged}/x64/miniz-LICENSE" "${staged}/x64/WebView2-LICENSE" ${product}/bin/
         COMMAND ${CMAKE_COMMAND} -E copy ${sources} ${product}/bin/data/
         # Ninja may put long command lists in a batch file. Return to it for the ZIP step.
         COMMAND call "${product}\\deploy.bat" check
         COMMAND ${CMAKE_COMMAND} -E tar cf "${staged}/${product}-${PROJECT_VERSION}-portable.zip" --format=zip --
             ${product}/install.bat ${product}/uninstall.bat ${product}/deploy.bat ${product}/README.txt
             ${product}/bin/${product}-x64.dll ${product}/bin/${product}-x86.dll
+            ${product}/bin/MinusOnline-x64.exe ${product}/bin/MinusOnline-x86.exe ${product}/bin/WebView2-LICENSE
             ${product}/bin/LICENSE ${product}/bin/miniz-LICENSE ${files}
         COMMENT "Packaging ${product} portable ZIP"
         VERBATIM)

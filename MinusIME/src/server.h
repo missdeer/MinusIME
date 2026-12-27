@@ -51,7 +51,17 @@ struct ModuleReference
     }
 };
 
-std::filesystem::path modulePath();
+inline std::filesystem::path modulePath()
+{
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    if (!length || length == path.size())
+    {
+        return {};
+    }
+    path.resize(length);
+    return path;
+}
 HRESULT createService(const Profile& profile, REFIID iid, void** result);
 
 } // namespace ime

@@ -38,6 +38,9 @@ FinishedLabelNoIcons=已安装 [name]。请重新打开应用，按 Win+空格�
 [Files]
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\miniz-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "out\x64\WebView2-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "out\x86\MinusOnline-x86.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
+Source: "out\x64\MinusOnline-x64.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete; Check: IsWin64
 Source: "out\x64\data\{#Scheme}-AUTHORS"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\{#Scheme}-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
 #if Scheme == "pinyin"
