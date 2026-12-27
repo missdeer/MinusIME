@@ -80,10 +80,14 @@ template <class T> T field(std::span<const char> data, size_t offset)
     return Reader(data.subspan(offset)).number<T>();
 }
 
-void addEntry(Entries& entries, const std::string& pinyin, std::wstring word)
+bool tryAddEntry(Entries& entries, const std::string& pinyin, std::wstring word)
 {
+    if (entries.size() >= maxEntries)
+    {
+        throw InvalidData{};
+    }
     const auto spaces = std::ranges::count(pinyin, ' ');
-    if (entries.size() >= maxEntries || pinyin.empty() || pinyin.size() - spaces > 64 || word.size() > 64 ||
+    if (pinyin.empty() || pinyin.size() - spaces > 64 || word.size() > 64 ||
         std::ranges::any_of(word,
                             [](wchar_t ch)
                             {
@@ -92,9 +96,18 @@ void addEntry(Entries& entries, const std::string& pinyin, std::wstring word)
         !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, word.data(), static_cast<int>(word.size()), nullptr, 0,
                              nullptr, nullptr))
     {
-        throw InvalidData{};
+        return false;
     }
     entries.emplace_back(pinyin, std::move(word));
+    return true;
+}
+
+void addEntry(Entries& entries, const std::string& pinyin, std::wstring word)
+{
+    if (!tryAddEntry(entries, pinyin, std::move(word)))
+    {
+        throw InvalidData{};
+    }
 }
 
 void parseDcs(std::span<const char> data, Entries& entries)
@@ -205,8 +218,8 @@ void parseBaidu(std::span<const char> data, Entries& entries)
     constexpr std::string_view finals[]{"uang", "iang", "iong", "ang", "eng", "ian", "iao", "ing", "ong", "uai", "uan",
                                         "ai",   "an",   "ao",   "ei",  "en",  "ie",  "in",  "iu",  "",    "",    "ou",
                                         "ia",   "ue",   "ui",   "un",  "uo",  "a",   "e",   "i",   "o",   "u",   "v"};
-    if (data.size() < headerSize || field<uint32_t>(data, 8) != 1 || field<uint32_t>(data, 12) != 0x01335052 ||
-        field<uint32_t>(data, 0x10) < 0x1e8480)
+    // The field at 0x0C varies by dictionary date.
+    if (data.size() < headerSize || field<uint32_t>(data, 8) != 1 || field<uint32_t>(data, 0x10) < 0x1e8480)
     {
         throw InvalidData{};
     }
@@ -217,21 +230,37 @@ void parseBaidu(std::span<const char> data, Entries& entries)
     }
     size_t offset = field<uint32_t>(data, 0x40);
     size_t size = field<uint32_t>(data, 0x44);
-    if (!offset || !size)
+    const size_t textOffset = field<uint32_t>(data, 0x60);
+    const size_t textSize = field<uint32_t>(data, 0x64);
+    const auto mainCount = field<uint32_t>(data, 0x70);
+    const auto textCount = field<uint32_t>(data, 0x78);
+    if (textOffset || textSize || textCount)
+    {
+        if (textOffset < headerSize || textOffset > data.size() || !textSize || textSize > data.size() - textOffset ||
+            !textCount || textCount > maxEntries - entries.size())
+        {
+            throw InvalidData{};
+        }
+    }
+    const auto mainEnd = textOffset ? textOffset : data.size();
+    if (!offset && !size)
     {
         offset = headerSize;
-        size = data.size() - offset;
+        size = mainEnd - offset;
     }
-    if (offset < headerSize || offset > data.size() || !size || size > data.size() - offset)
+    if (offset < headerSize || offset > mainEnd || size > mainEnd - offset)
     {
         throw InvalidData{};
     }
 
     Reader reader(data.subspan(offset, size));
+    const auto mainLimit = maxEntries - entries.size() - textCount;
+    size_t records = 0;
     while (!reader.empty())
     {
         const auto count = reader.number<uint8_t>();
-        if (!count || (count & 0xc0))
+        ++records;
+        if (!count || (count & 0xc0) || records > mainLimit)
         {
             throw InvalidData{};
         }
@@ -254,7 +283,59 @@ void parseBaidu(std::span<const char> data, Entries& entries)
             // The two codes denote ua and er. Only er can occur without an initial.
             pinyin += (final == 19 || final == 20) ? (onset.empty() ? "er" : "ua") : finals[final];
         }
-        addEntry(entries, pinyin, reader.text(count * sizeof(wchar_t)));
+        // A complete record can contain an unusable word without invalidating the next record.
+        tryAddEntry(entries, pinyin, reader.text(count * sizeof(wchar_t)));
+    }
+    if (mainCount && records != mainCount)
+    {
+        throw InvalidData{};
+    }
+    Reader text(data.subspan(textOffset, textSize));
+    for (uint32_t i = 0; i < textCount; ++i)
+    {
+        const auto plain = text.number<uint16_t>();
+        const auto reserved = text.number<uint16_t>();
+        const auto separated = text.number<uint16_t>();
+        const auto length = text.number<uint16_t>();
+        if (reserved || (plain == 0) == (separated == 0))
+        {
+            throw InvalidData{};
+        }
+        const auto spelling = text.text((plain + separated) * sizeof(wchar_t));
+        if (!length)
+        {
+            continue;
+        }
+        auto word = text.text(length * sizeof(wchar_t));
+        std::string pinyin;
+        for (const auto ch : spelling)
+        {
+            if (ch >= L'A' && ch <= L'Z')
+            {
+                pinyin += static_cast<char>(ch - L'A' + 'a');
+            }
+            else if (ch >= L'a' && ch <= L'z')
+            {
+                pinyin += static_cast<char>(ch);
+            }
+            else if (ch == L'\'' && !pinyin.empty() && pinyin.back() != ' ')
+            {
+                pinyin += ' ';
+            }
+            else
+            {
+                pinyin.clear();
+                break;
+            }
+        }
+        if (!pinyin.empty() && pinyin.back() != ' ')
+        {
+            tryAddEntry(entries, pinyin, std::move(word));
+        }
+    }
+    if (!text.empty())
+    {
+        throw InvalidData{};
     }
 }
 

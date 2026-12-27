@@ -640,16 +640,28 @@ void testCellDictionaries(const std::filesystem::path& scratch, const std::files
     writeDcs(qq, true);
     {
         std::ofstream output(baidu, std::ios::binary);
-        const uint32_t header[]{0x74706962, 0x77736462, 1, 0x01335052, 0x1e8480};
-        const uint16_t words[]{0x8002, 100,    0x1313, 0x140c, L'爪', L'饵',  0x8003, 100,    0x1313,
-                               0x140c, 0x1a13, L'爪',  L'饵',  L'桌', 0x8005, 100,    0x1313, 0x140c,
-                               0x1a13, 0x1b0c, 0x1b03, L'爪',  L'饵', L'桌',  L'阿',  L'法'};
-        const uint32_t section[]{0x350, sizeof(words)};
+        const uint32_t header[]{0x74706962, 0x77736462, 1, 20170119, 0x1e8480};
+        const uint16_t words[]{2,      0,      0x1313, 0x140c, L'爪',  0,      0x8002, 100,   0x1313, 0x140c, L'爪',
+                               L'饵',  0x8003, 100,    0x1313, 0x140c, 0x1a13, L'爪',  L'饵', L'桌',  0x8005, 100,
+                               0x1313, 0x140c, 0x1a13, 0x1b0c, 0x1b03, L'爪',  L'饵',  L'桌', L'阿',  L'法'};
+        // Thirteen "zhuang" syllables exceed the engine's 64-letter limit.
+        uint16_t longWord[28]{13, 0};
+        std::fill_n(longWord + 2, 13, uint16_t{0x0013});
+        std::fill_n(longWord + 15, 13, L'庄');
+        const uint32_t section[]{0x350, sizeof(words) + sizeof(longWord)};
+        const uint16_t text[]{0, 0, 2, 0,    L'n', L'i', 2,    0,     0,    1,     L'X', L'0', L'错',
+                              4, 0, 0, 4,    L'Q', L'i', L'M', L'E',  L'Q', L'i',  L'M', L'E', 0,
+                              0, 6, 2, L'Z', L'h', L'u', L'o', L'\'', L'A', L'桌', L'A'};
+        const uint32_t tail[]{section[0] + section[1], sizeof(text), 0, sizeof(text), 5, 0, 4};
         output.write(reinterpret_cast<const char*>(header), sizeof(header));
         output.seekp(0x40);
         output.write(reinterpret_cast<const char*>(section), sizeof(section));
+        output.seekp(0x60);
+        output.write(reinterpret_cast<const char*>(tail), sizeof(tail));
         output.seekp(0x350);
+        output.write(reinterpret_cast<const char*>(longWord), sizeof(longWord));
         output.write(reinterpret_cast<const char*>(words), sizeof(words));
+        output.write(reinterpret_cast<const char*>(text), sizeof(text));
     }
 
     require(ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, sogou) == CellDictionaryResult::Saved,
@@ -665,6 +677,36 @@ void testCellDictionaries(const std::filesystem::path& scratch, const std::files
     require(all && all != first && ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all &&
                 contains(first->decode("zhuoa"), L"桌啊") && contains(all->decode("zhuaer"), L"爪饵"),
             "reload a new file identity while the old mapping remains usable");
+    require(contains(all->decode("qime"), L"QiME") && contains(all->decode("zhuoa"), L"桌A"),
+            "read both Baidu text layouts after skipping empty, invalid and overlong entries");
+    const auto badBaidu = scratch / L"broken.bdict";
+    const auto rejectBaidu = [&]
+    {
+        require(ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, badBaidu) ==
+                        CellDictionaryResult::InvalidSource &&
+                    ime::Dictionary::load(merged, ime::Scheme::Pinyin, all) == all,
+                "reject malformed Baidu sections without replacing the current dictionary");
+    };
+    for (const auto& [offset, value] : {std::pair{0x60, 0x350u}, {0x70, 4u}, {0x78, 3u}, {0x78, 5u}})
+    {
+        std::filesystem::copy_file(baidu, badBaidu, std::filesystem::copy_options::overwrite_existing);
+        std::ofstream(badBaidu, std::ios::binary | std::ios::in)
+            .seekp(offset)
+            .write(reinterpret_cast<const char*>(&value), sizeof(value));
+        rejectBaidu();
+    }
+    std::filesystem::copy_file(baidu, badBaidu, std::filesystem::copy_options::overwrite_existing);
+    std::filesystem::resize_file(badBaidu, std::filesystem::file_size(baidu) - 1);
+    rejectBaidu();
+    {
+        std::ofstream output(badBaidu, std::ios::binary);
+        const uint32_t header[]{0x74706962, 0x77736462, 1, 20140114, 0x1e8480};
+        const uint16_t emptyWord[]{1, 0, 0x1313, 0};
+        output.write(reinterpret_cast<const char*>(header), sizeof(header));
+        output.seekp(0x350);
+        output.write(reinterpret_cast<const char*>(emptyWord), sizeof(emptyWord));
+    }
+    rejectBaidu();
     require(ime::listCellDictionaries(merged) ==
                     std::vector<std::wstring>{L"sample.scel", L"sample.qcel", L"sample.bdict"} &&
                 ime::importCellDictionary(base, merged, ime::Scheme::Pinyin, sogou) == CellDictionaryResult::Duplicate,
