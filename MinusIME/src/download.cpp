@@ -88,8 +88,16 @@ DownloadResult apply(const std::filesystem::path& file, const std::filesystem::p
 {
     if (!dict)
     {
-        return skin::importFile(file, local / L"skins") ? DownloadResult{L"皮肤已应用，切回输入窗口即可查看。", true}
-                                                        : DownloadResult{L"无法导入皮肤，请检查文件格式和内容。"};
+        const auto root = local / L"skins";
+        if (!skin::importFile(file, root))
+        {
+            return {L"无法导入皮肤，请检查文件格式和内容。"};
+        }
+        if (!skin::missingFonts(skin::activeFolder(root)).empty())
+        {
+            return {L"皮肤已应用，缺少字体。请右键单击状态栏，选择「补全皮肤字体」。", true};
+        }
+        return {L"皮肤已应用，切回输入窗口即可查看。", true};
     }
     const auto merged = local / L"dictionaries" / baseDictionaries[static_cast<size_t>(scheme)][0].file;
     const auto source = selectedSource(scheme, merged);

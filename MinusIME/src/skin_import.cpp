@@ -59,6 +59,18 @@ void selectSkin(HWND window, const std::filesystem::path& root, StatusButton act
     if (!skin::importFile(file.get(), root))
     {
         MessageBoxW(owner, L"无法导入皮肤。请检查文件格式和内容。", L"减减输入法皮肤", MB_OK | MB_ICONERROR);
+        return;
+    }
+    const auto missing = skin::missingFonts(skin::activeFolder(root));
+    if (!missing.empty())
+    {
+        std::wstring message = L"皮肤已应用，以下字体暂用替代字体显示。\n";
+        for (const auto& family : missing)
+        {
+            message += L"\n" + family;
+        }
+        message += L"\n\n右键单击状态栏，选择「补全皮肤字体」查看获取方式。";
+        MessageBoxW(owner, message.c_str(), L"减减输入法皮肤", MB_OK | MB_ICONINFORMATION);
     }
 }
 

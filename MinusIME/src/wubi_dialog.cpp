@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "settings_ids.h"
 #include "skin.h"
+#include "skin_convert.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -126,7 +127,12 @@ void preview(HWND page, WubiDialog& state)
     }
     state.selected = state.ids[i];
     const auto author = state.selected.empty() ? L"五笔减减" : metadata(state.skins / state.selected, L"author");
-    SetDlgItemTextW(page, IDC_AUTHOR, author.empty() ? L"" : (L"制作：" + author).c_str());
+    auto caption = author.empty() ? std::wstring{} : L"制作：" + author;
+    if (!state.selected.empty() && !skin::missingFonts(state.skins / state.selected).empty())
+    {
+        caption += L"\r\n缺字体，可右键状态栏补全";
+    }
+    SetDlgItemTextW(page, IDC_AUTHOR, caption.c_str());
     InvalidateRect(GetDlgItem(page, IDC_PREVIEW), nullptr, TRUE);
 }
 

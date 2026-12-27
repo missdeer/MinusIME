@@ -30,9 +30,9 @@ target_include_directories(miniz PUBLIC third_party/miniz)
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_link_libraries(ime_engine PRIVATE miniz)
 
-add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp)
+add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp src/skin_fonts.cpp)
 target_include_directories(ime_skin PUBLIC src)
-target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32)
+target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32 dwrite shell32)
 
 include(FetchContent)
 FetchContent_Declare(webview2

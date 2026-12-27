@@ -174,16 +174,21 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
     }
 }
 
-void checkQQAnimation(const fs::path& root)
+void checkAnimation(const fs::path& root, bool baidu)
 {
     const auto folder = root / selected(root);
     const auto ini = folder / L"skin.ini";
     wchar_t value[64]{};
-    GetPrivateProfileStringW(L"status", L"animation0", L"", value, ARRAYSIZE(value), ini.c_str());
-    require(std::wstring_view(value) == L"46,100", "preserve QQ animation length and frame duration");
-    GetPrivateProfileStringW(L"vertical", L"code_latin_font", L"", value, ARRAYSIZE(value), ini.c_str());
-    require(std::wstring_view(value) == L"Arial" && GetPrivateProfileIntW(L"horizontal", L"latin_bold", 0, ini.c_str()),
-            "import both composition and candidate fonts");
+    GetPrivateProfileStringW(L"status", baidu ? L"animation" : L"animation0", L"", value, ARRAYSIZE(value),
+                             ini.c_str());
+    require(std::wstring_view(value) == (baidu ? L"2,28" : L"46,100"), "preserve frame count and duration");
+    if (!baidu)
+    {
+        GetPrivateProfileStringW(L"vertical", L"code_latin_font", L"", value, ARRAYSIZE(value), ini.c_str());
+        require(std::wstring_view(value) == L"Arial" &&
+                    GetPrivateProfileIntW(L"horizontal", L"latin_bold", 0, ini.c_str()),
+                "import both composition and candidate fonts");
+    }
     Host host;
     ime::SkinWindows skin;
     skin.load(root);
@@ -223,10 +228,70 @@ void checkQQAnimation(const fs::path& root)
             }
         }
         ime::inspectLayer = {};
-        require(changed, "QQ animation advances on a timer without input");
+        require(changed, "each animated window advances on a timer without input");
         skin.hideCandidates();
         skin.hideStatus();
     }
+}
+
+void checkBaiduText(const fs::path& root)
+{
+    Host host;
+    ime::SkinWindows skin;
+    skin.load(root);
+    const ime::SkinLine lines[]{{L"五", ime::SkinText::Code}, {L"五", ime::SkinText::Selected}};
+    const int dpi = GetDpiForWindow(host.window);
+    for (const bool single : {false, true})
+    {
+        bool checked = false;
+        ime::inspectLayer = [&](HDC dc, std::span<const DWORD> pixels, HICON)
+        {
+            BITMAP bitmap{};
+            require(GetObjectW(GetCurrentObject(dc, OBJ_BITMAP), sizeof(bitmap), &bitmap), "BPS candidate surface");
+            const auto firstRow = [&](bool blue)
+            {
+                const auto it = std::ranges::find_if(pixels,
+                                                     [blue](DWORD pixel)
+                                                     {
+                                                         const int difference =
+                                                             int(pixel & 255) - int((pixel >> 16) & 255);
+                                                         return blue ? difference > 64 : difference < -64;
+                                                     });
+                require(it != pixels.end(), "BPS text is visible");
+                return MulDiv(int(it - pixels.begin()) / bitmap.bmWidth, 96, dpi);
+            };
+            const int code = firstRow(true);
+            const int candidate = firstRow(false);
+            // 85 + 20 px measured height + 6 px below code + 6 px above candidates.
+            require(single ? code >= 100 && code <= 107 && candidate == code
+                           : code >= 84 && code <= 91 && std::abs(candidate - code - 32) <= 1,
+                    "BPS uses the shared font height and places both layouts inside the text panel");
+            checked = true;
+        };
+        skin.showCandidates(host.window, {20, 20, 22, 40}, lines, true, true, true, single);
+        ime::inspectLayer = {};
+        require(checked, "inspect BPS text placement");
+    }
+}
+
+void checkSkinFonts(const fs::path& root)
+{
+    const auto folder = ime::skin::activeFolder(root);
+    const auto ini = folder / L"skin.ini";
+    for (const auto section : {L"horizontal", L"vertical"})
+    {
+        require(WritePrivateProfileStringW(section, L"font", L"Arial", ini.c_str()) &&
+                    WritePrivateProfileStringW(section, L"code_font", L"Missing Test Family", ini.c_str()) &&
+                    WritePrivateProfileStringW(section, L"latin_font", L"missing test family", ini.c_str()) &&
+                    WritePrivateProfileStringW(section, L"code_latin_font", L"Test Latin Missing", ini.c_str()),
+                "prepare missing skin fonts");
+    }
+    const auto missing = ime::skin::missingFonts(folder);
+    require(missing == std::vector<std::wstring>{L"Missing Test Family", L"Test Latin Missing"},
+            "skip installed fonts and report each missing family once across layouts");
+    require(ime::skin::fontSource(L"851TegakiZatsu") && ime::skin::fontSource(L"汉仪细圆简") &&
+                !ime::skin::fontSource(L"https://example.org/font.ttf"),
+            "only trusted font sources are available");
 }
 
 void checkQQAnchors(const fs::path& root)
@@ -539,6 +604,10 @@ int wmain(int argc, wchar_t** argv) {
             }
         } cleanup{root};
         checkStatusLogo(argv[2], root);
+        require(ime::skin::importFile(fs::path(argv[2]).parent_path() / L"animated.bps", root), "animated BPS");
+        checkAnimation(root, true);
+        checkBaiduText(root);
+        checkSkinFonts(root);
         size_t imported = 0;
         for (const auto& sample : fs::directory_iterator(argv[1])) {
             const auto& path = sample.path();
@@ -598,7 +667,7 @@ int wmain(int argc, wchar_t** argv) {
                 if (path.stem() == L"1041976275")
                 {
                     require(fs::exists(active / L"status-overlay0.png"), "QQ status illustration is imported");
-                    checkQQAnimation(root);
+                    checkAnimation(root, false);
                     checkQQAnchors(root);
                 }
             }

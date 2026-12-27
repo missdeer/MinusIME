@@ -1,4 +1,5 @@
 #include "skin.h"
+#include "skin_convert.h"
 #include "skin_text.h"
 #include "server.h"
 #include "settings_ids.h"
@@ -6,6 +7,7 @@
 #include <commctrl.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <shellapi.h>
 #include <windowsx.h>
 #include <wrl/implements.h>
 
@@ -104,6 +106,15 @@ TextRenderer::TextRenderer()
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                         reinterpret_cast<IUnknown**>(write_.GetAddressOf()));
     D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d_.GetAddressOf());
+}
+
+void TextRenderer::refreshFonts() const
+{
+    if (write_)
+    {
+        ComPtr<IDWriteFontCollection> fonts;
+        write_->GetSystemFontCollection(&fonts, TRUE);
+    }
 }
 
 ComPtr<IDWriteTextFormat> TextRenderer::format(const wchar_t* family, float pixels, bool bold) const
@@ -227,13 +238,30 @@ using namespace Gdiplus;
 
 struct Style
 {
+    struct Animation
+    {
+        std::unique_ptr<Bitmap> sheet;
+        UINT count{}, delay{};
+
+        Point offset(Bitmap& image, ULONGLONG started) const
+        {
+            if (!sheet || !started)
+            {
+                return {};
+            }
+            const auto frame = static_cast<UINT>(((GetTickCount64() - started) / delay) % count);
+            const auto w = image.GetWidth(), h = image.GetHeight();
+            const auto columns = sheet->GetWidth() / w;
+            return Point(frame % columns * w, frame / columns * h);
+        }
+    };
+
     struct Overlay
     {
         std::unique_ptr<Bitmap> image;
         int anchorX, anchorY, x, y, width, height;
         RECT ink;
-        std::unique_ptr<Bitmap> sheet;
-        UINT count{}, delay{};
+        Animation animation;
     };
 
     struct StatusIcon
@@ -243,12 +271,14 @@ struct Style
     };
 
     std::unique_ptr<Bitmap> image;
+    Animation background;
     std::array<int, 4> slices{};
     bool tileX{};
     bool tileY{};
     std::array<int, 4> margins{12, 7, 12, 7};
     std::optional<std::array<int, 4>> codeMargins;
     int candidateGap{};
+    int spaceX = -1, spaceY = 4;
     struct Font
     {
         std::wstring name = L"Microsoft YaHei UI";
@@ -402,7 +432,11 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
         {
             fallback.name = std::move(family);
         }
-        if (size >= (source == L"qpys" ? 6u : 9u) && size <= 32)
+        if (source == L"bps" && size)
+        {
+            fallback.size = float(std::clamp(size, 12u, 48u));
+        }
+        else if (size >= (source == L"qpys" ? 6u : 9u) && size <= 32)
         {
             fallback.size = source == L"qpys" ? size * (96.f / 72) : float(size);
         }
@@ -413,19 +447,15 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
         return fallback;
     };
     style.font = readFont(L"", {}).value_or(Style::Font{});
-    if (source == L"qpys")
+    style.codeFont = readFont(L"code_", style.font).value_or(style.font);
+    if (source == L"qpys" || source == L"ssf")
     {
-        style.codeFont = readFont(L"code_", style.font).value_or(style.font);
         style.latin = readFont(L"latin_", style.font);
         style.codeLatin = readFont(L"code_latin_", style.codeFont);
         if (!style.codeLatin)
         {
             style.codeLatin = style.latin;
         }
-    }
-    else
-    {
-        style.codeFont = style.font;
     }
     style.text = readColor(setting(name, L"text", ini), style.text);
     style.selected = readColor(setting(name, L"selected", ini), style.selected);
@@ -434,6 +464,16 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
     style.compact = setting(name, L"compact", ini) == L"1";
     const bool statusWindow = std::wstring_view(name) == L"status";
     style.baiduCandidate = !statusWindow && source == L"bps";
+    if (style.baiduCandidate)
+    {
+        const auto space = setting(name, L"candidate_space", ini);
+        int x{}, y{};
+        if (swscanf_s(space.c_str(), L"%d,%d", &x, &y) == 2)
+        {
+            style.spaceX = std::clamp(x, -1, 30);
+            style.spaceY = y < 0 ? 5 : std::min(y, 30);
+        }
+    }
     if (statusWindow && source != L"bps")
     {
         style.slices = {};
@@ -456,10 +496,39 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
         toInsets(left, right, static_cast<int>(style.image->GetWidth()));
         toInsets(top, bottom, static_cast<int>(style.image->GetHeight()));
     }
+    UINT remaining = animationSheetLimit * animationSheetLimit;
+    const auto loadAnimation = [&](const wchar_t* key, Bitmap& image, Style::Animation& animation)
+    {
+        const auto info = setting(name, key, ini);
+        UINT count{}, delay{};
+        if (swscanf_s(info.c_str(), L"%u,%u", &count, &delay) != 2 || count < 2 || count > maxAnimationFrames ||
+            delay < 20 || delay > 60000)
+        {
+            return;
+        }
+        const auto w = image.GetWidth(), h = image.GetHeight();
+        const auto columns = std::min(count, animationSheetLimit / w);
+        const auto sheetWidth = columns * w;
+        const auto sheetHeight = ((count + columns - 1) / columns) * h;
+        if (sheetHeight > animationSheetLimit || sheetWidth * sheetHeight > remaining)
+        {
+            return;
+        }
+        auto sheet = loadPng(folder / std::format(L"{}-{}.png", name, key));
+        if (sheet && sheet->GetWidth() == sheetWidth && sheet->GetHeight() == sheetHeight)
+        {
+            animation = {std::move(sheet), count, delay};
+            remaining -= sheetWidth * sheetHeight;
+            style.interval = style.interval ? std::min(style.interval, delay) : delay;
+        }
+    };
+    if (style.image && source == L"bps")
+    {
+        loadAnimation(L"animation", *style.image, style.background);
+    }
     if (style.image && (style.compact || statusWindow))
     {
         int rightMargin = 0;
-        UINT remaining = animationSheetLimit * animationSheetLimit;
         for (size_t index = 0; index < maxCandidateOverlays; ++index)
         {
             const auto key = std::format(L"overlay{}", index);
@@ -497,35 +566,10 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
                 MulDiv(bounds.left, width, image->GetWidth()), MulDiv(bounds.top, height, image->GetHeight()),
                 MulDiv(bounds.right, width, image->GetWidth()), MulDiv(bounds.bottom, height, image->GetHeight())};
             style.overlays.push_back({std::move(image), anchorX, anchorY, x, y, width, height, ink});
-            if (source != L"qpys")
+            if (source == L"qpys")
             {
-                continue;
-            }
-            auto& art = style.overlays.back();
-            const auto animation = std::format(L"animation{}", index);
-            const auto info = setting(name, animation.c_str(), ini);
-            UINT count{}, delay{};
-            if (swscanf_s(info.c_str(), L"%u,%u", &count, &delay) != 2 || count < 2 || count > maxAnimationFrames ||
-                delay < 20 || delay > 60000)
-            {
-                continue;
-            }
-            const auto w = art.image->GetWidth(), h = art.image->GetHeight();
-            const auto columns = std::min(count, animationSheetLimit / w);
-            const auto sheetWidth = columns * w;
-            const auto sheetHeight = ((count + columns - 1) / columns) * h;
-            if (sheetHeight > animationSheetLimit || sheetWidth * sheetHeight > remaining)
-            {
-                continue;
-            }
-            auto sheet = loadPng(folder / std::format(L"{}-{}.png", name, animation));
-            if (sheet && sheet->GetWidth() == sheetWidth && sheet->GetHeight() == sheetHeight)
-            {
-                art.sheet = std::move(sheet);
-                art.count = count;
-                art.delay = delay;
-                remaining -= sheetWidth * sheetHeight;
-                style.interval = style.interval ? std::min(style.interval, delay) : delay;
+                auto& art = style.overlays.back();
+                loadAnimation(std::format(L"animation{}", index).c_str(), *art.image, art.animation);
             }
         }
         if (rightMargin)
@@ -745,7 +789,8 @@ std::array<int, 4> verticalCuts(const Style& style, int imageHeight, int firstCa
     return cuts;
 }
 
-void drawFrame(Graphics& graphics, const Style& style, int width, int height, float scale, int firstCandidate = 0)
+void drawFrame(Graphics& graphics, const Style& style, int width, int height, float scale, ULONGLONG started,
+               int firstCandidate = 0)
 {
     if (!style.image)
     {
@@ -755,6 +800,8 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
         graphics.DrawRectangle(&border, 0, 0, width - 1, height - 1);
         return;
     }
+    const auto offset = style.background.offset(*style.image, started);
+    auto* image = style.background.sheet ? style.background.sheet.get() : style.image.get();
     const auto x = frameCuts(static_cast<int>(style.image->GetWidth()), style.slices[0], style.slices[2]);
     const auto y = verticalCuts(style, static_cast<int>(style.image->GetHeight()), firstCandidate);
     const auto dx = scaledCuts(width, x, scale);
@@ -767,7 +814,7 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
     {
         for (int col = 0; col < 3; ++col)
         {
-            const Rect source(x[col], y[row], x[col + 1] - x[col], y[row + 1] - y[row]);
+            const Rect source(offset.X + x[col], offset.Y + y[row], x[col + 1] - x[col], y[row + 1] - y[row]);
             const Rect dest(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
             if (source.IsEmptyArea() || dest.IsEmptyArea())
             {
@@ -777,7 +824,7 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
             const bool tileY = row == 1 && style.tileY && dest.Height > std::lround(source.Height * scale);
             if (tileX || tileY)
             {
-                TextureBrush tile(style.image.get(), WrapModeTile, source);
+                TextureBrush tile(image, WrapModeTile, source);
                 Matrix transform(tileX ? scale : float(dest.Width) / source.Width, 0, 0,
                                  tileY ? scale : float(dest.Height) / source.Height, float(dest.X), float(dest.Y));
                 if (tile.SetTransform(&transform) == Ok && graphics.FillRectangle(&tile, dest) == Ok)
@@ -785,7 +832,7 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
                     continue;
                 }
             }
-            graphics.DrawImage(style.image.get(), dest, source.X, source.Y, source.Width, source.Height, UnitPixel);
+            graphics.DrawImage(image, dest, source.X, source.Y, source.Width, source.Height, UnitPixel);
         }
     }
     graphics.Restore(saved);
@@ -803,14 +850,11 @@ void drawOverlays(Graphics& graphics, const Style& style, LONG width, LONG heigh
         const float h = art.height * scale;
         const float x = offset(art.anchorX, width - w, art.x * scale);
         const float y = offset(art.anchorY, height - h, art.y * scale);
-        if (art.sheet && started)
+        if (art.animation.sheet && started)
         {
-            const auto frame = static_cast<UINT>(((GetTickCount64() - started) / art.delay) % art.count);
-            const auto fw = art.image->GetWidth(), fh = art.image->GetHeight();
-            const auto columns = art.sheet->GetWidth() / fw;
-            const auto row = frame / columns;
-            graphics.DrawImage(art.sheet.get(), RectF(x, y, w, h), float(frame % columns * fw), float(row * fh),
-                               float(fw), float(fh), UnitPixel);
+            const auto origin = art.animation.offset(*art.image, started);
+            graphics.DrawImage(art.animation.sheet.get(), RectF(x, y, w, h), float(origin.X), float(origin.Y),
+                               float(art.image->GetWidth()), float(art.image->GetHeight()), UnitPixel);
         }
         else
         {
@@ -891,6 +935,41 @@ float windowScale(HWND window)
 {
     const auto dpi = GetDpiForWindow(window);
     return std::clamp(float(dpi) / 96.0f, 1.0f, 3.0f);
+}
+
+// Match the BPS editor's font substitution and TEXTMETRIC measurements before drawing with DirectWrite.
+struct BaiduFont
+{
+    TEXTMETRICW metrics{};
+    wchar_t family[LF_FACESIZE]{};
+};
+
+BaiduFont measureBaiduFont(const Style::Font& font, int pixels)
+{
+    BaiduFont result;
+    const auto dc = CreateCompatibleDC(nullptr);
+    if (!dc)
+    {
+        return result;
+    }
+    LOGFONTW request{};
+    request.lfHeight = -pixels;
+    request.lfWeight = font.bold ? FW_BOLD : FW_NORMAL;
+    request.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy_s(request.lfFaceName, font.name.c_str(), _TRUNCATE);
+    const auto handle = CreateFontIndirectW(&request);
+    if (handle)
+    {
+        if (const auto old = SelectObject(dc, handle))
+        {
+            GetTextMetricsW(dc, &result.metrics);
+            GetTextFaceW(dc, LF_FACESIZE, result.family);
+            SelectObject(dc, old);
+        }
+        DeleteObject(handle);
+    }
+    DeleteDC(dc);
+    return result;
 }
 
 const Color statusIconColor(255, 0, 113, 196);
@@ -996,13 +1075,9 @@ struct SkinWindows::State
         {
             RemoveWindowSubclass(status.window, statusEvents, 1);
         }
-        horizontal.image.reset();
-        horizontal.overlays.clear();
-        vertical.image.reset();
-        vertical.overlays.clear();
-        bar.image.reset();
-        bar.overlays.clear();
-        bar.statusIcons = {};
+        horizontal = {};
+        vertical = {};
+        bar = {};
         if (gdiplus)
         {
             GdiplusShutdown(gdiplus);
@@ -1109,6 +1184,12 @@ struct SkinWindows::State
         auto& state = *reinterpret_cast<State*>(data);
         switch (message)
         {
+        case WM_FONTCHANGE:
+            if (!state.folder.empty())
+            {
+                state.renderer.refreshFonts();
+            }
+            break;
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
         case WM_NCHITTEST:
@@ -1193,6 +1274,9 @@ struct SkinWindows::State
             constexpr UINT resetSkin = statusCommandFirst + static_cast<UINT>(StatusButton::ResetSkin);
             constexpr UINT onlineSkin = statusCommandFirst + static_cast<UINT>(StatusButton::OnlineSkin);
             constexpr UINT onlineDictionary = statusCommandFirst + static_cast<UINT>(StatusButton::OnlineDictionary);
+            constexpr UINT firstFont =
+                statusCommandFirst + static_cast<UINT>(dictionaryButton(BaseDictionarySource::Count));
+            const auto missing = skin::missingFonts(state.folder);
             if (const HMENU menu = CreatePopupMenu())
             {
                 UINT command = 0;
@@ -1206,6 +1290,24 @@ struct SkinWindows::State
                     CheckMenuRadioItem(menu, horizontal, vertical, state.horizontalCandidates ? horizontal : vertical,
                                        MF_BYCOMMAND);
 
+                    if (!missing.empty())
+                    {
+                        if (const HMENU fonts = CreatePopupMenu())
+                        {
+                            for (UINT i = 0; i < missing.size(); ++i)
+                            {
+                                auto label = missing[i];
+                                std::ranges::replace(label, L'&', L'＆');
+                                std::ranges::replace(label, L'\t', L' ');
+                                label += skin::fontSource(missing[i]) ? L"\t字体官网" : L"\tWindows 字体设置";
+                                AppendMenuW(fonts, MF_STRING, firstFont + i, label.c_str());
+                            }
+                            if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fonts), L"补全皮肤字体"))
+                            {
+                                DestroyMenu(fonts);
+                            }
+                        }
+                    }
                     if (state.dictionaryMenu)
                     {
                         const auto sources = state.dictionaryMenu(state.context);
@@ -1241,7 +1343,17 @@ struct SkinWindows::State
                         TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, window, nullptr);
                 }
                 DestroyMenu(menu);
-                if (command)
+                if (command >= firstFont && command - firstFont < missing.size())
+                {
+                    const auto url = skin::fontSource(missing[command - firstFont]);
+                    if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", url ? url : L"ms-settings:fonts",
+                                                                nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                    {
+                        MessageBoxW(window, L"无法打开字体页面，请检查默认浏览器或系统设置。", L"补全皮肤字体",
+                                    MB_ICONERROR);
+                    }
+                }
+                else if (command)
                 {
                     SendMessageW(window, WM_COMMAND, command, 0);
                 }
@@ -1316,22 +1428,7 @@ void SkinWindows::load(const std::filesystem::path& root)
     {
         return;
     }
-    std::array<char, 33> raw{};
-    std::filesystem::path folder;
-    if (!root.empty())
-    {
-        std::ifstream active(root / L"active.txt", std::ios::binary);
-        active.read(raw.data(), raw.size());
-        const std::string_view id(raw.data(), static_cast<size_t>(active.gcount()));
-        if (id.size() == 32 && id.find_first_not_of("0123456789abcdef") == id.npos)
-        {
-            const auto selected = root / id;
-            if (setting(L"skin", L"version", selected / L"skin.ini") == skinCacheVersion)
-            {
-                folder = selected;
-            }
-        }
-    }
+    auto folder = skin::activeFolder(root);
     if (folder == state_->folder)
     {
         return;
@@ -1365,20 +1462,47 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     {
         return renderer.format(font.name.c_str(), font.size * fontScale, font.bold);
     };
-    const auto format = makeFormat(style.font);
-    const auto code = style.codeFont == style.font ? format : makeFormat(style.codeFont);
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> format, code;
+    int lineHeight = 0;
+    int candidateFontHeight = 0;
+    if (style.baiduCandidate)
+    {
+        const int pixels = int(std::round(style.font.size * fontScale));
+        const auto cand = measureBaiduFont(style.font, pixels);
+        const auto comp = style.codeFont == style.font ? cand : measureBaiduFont(style.codeFont, pixels);
+        if (cand.metrics.tmHeight && comp.metrics.tmHeight)
+        {
+            candidateFontHeight = cand.metrics.tmHeight;
+            lineHeight = std::max(cand.metrics.tmHeight, comp.metrics.tmHeight);
+            const auto baseline = float(std::max(cand.metrics.tmAscent, comp.metrics.tmAscent));
+            format = renderer.format(cand.family, float(pixels), style.font.bold);
+            code = style.codeFont == style.font ? format
+                                                : renderer.format(comp.family, float(pixels), style.codeFont.bold);
+            if (!format || !code ||
+                FAILED(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline)) ||
+                FAILED(code->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline)))
+            {
+                return;
+            }
+        }
+    }
+    if (!format)
+    {
+        format = makeFormat(style.font);
+        code = style.codeFont == style.font ? format : makeFormat(style.codeFont);
+    }
     const auto latin = style.latin ? makeFormat(*style.latin) : nullptr;
     const auto codeLatin = style.codeLatin == style.latin ? latin
                            : style.codeLatin              ? makeFormat(*style.codeLatin)
                                                           : nullptr;
     const int limit = std::clamp(int((horizontal ? 880 : 720) * scale), 1, availableWidth);
     // Preserve the side bearings previously added by GDI+ MeasureString.
-    const float padding = style.font.size * fontScale / 6;
+    const float padding = style.baiduCandidate ? 0 : style.font.size * fontScale / 6;
+    const bool hasCode = !singleLine && !lines.empty() && lines.front().role == SkinText::Code;
     std::vector<skin::TextRun> runs;
     std::vector<float> widths;
     runs.reserve(lines.size());
     widths.reserve(lines.size());
-    int lineHeight = 0;
     for (const auto& line : lines)
     {
         const bool isCode = line.role == SkinText::Code;
@@ -1389,8 +1513,12 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         {
             return;
         }
-        lineHeight = std::max(lineHeight, int(std::ceil(metrics.height)) + int(4 * scale));
-        widths.push_back(std::ceil(metrics.widthIncludingTrailingWhitespace + 2 * padding) + 2 * scale);
+        if (!candidateFontHeight)
+        {
+            lineHeight = std::max(lineHeight, int(std::ceil(metrics.height)) + int(4 * scale));
+        }
+        widths.push_back(std::ceil(metrics.widthIncludingTrailingWhitespace + 2 * padding) +
+                         (style.baiduCandidate ? 0 : 2 * scale));
         Color color = style.text;
         if (line.role == SkinText::Selected)
         {
@@ -1418,8 +1546,12 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         const int reducedLeft = left * budget / (left + right);
         return std::pair{reducedLeft, budget - reducedLeft};
     };
-    const bool hasCode = !singleLine && !lines.empty() && lines.front().role == SkinText::Code;
-    const float gap = 6 * scale;
+    const int rowStep = lineHeight + (style.baiduCandidate ? int(std::round(style.spaceY * scale)) : 0);
+    float gap = 6 * scale;
+    if (style.baiduCandidate)
+    {
+        gap = style.spaceX < 0 ? std::min(30.f, std::floor(candidateFontHeight * 0.7f)) : style.spaceX * scale;
+    }
     float widest = 0;
     int textBottom = 0;
     int firstCandidate = 0;
@@ -1428,10 +1560,14 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         const auto candidateInsets = horizontalInsets(frame.margins);
         const auto codeInsets = frame.codeMargins ? horizontalInsets(*frame.codeMargins) : candidateInsets;
         const auto& codeMargins = frame.codeMargins ? *frame.codeMargins : frame.margins;
-        const bool baiduWithoutCode = frame.baiduCandidate && !hasCode;
-        const int topPadding = baiduWithoutCode ? frame.margins[1] : codeMargins[1];
-        const int top = std::min(availableHeight / 5, int(topPadding * scale));
-        const int candidateGap = baiduWithoutCode ? 0 : std::min(availableHeight / 5, int(frame.candidateGap * scale));
+        const int top = std::min(availableHeight / 5, int(codeMargins[1] * scale));
+        const int candidateGap = std::min(availableHeight / 5, int(frame.candidateGap * scale));
+        int candidateTop = top + candidateGap + (hasCode ? lineHeight : 0);
+        if (frame.baiduCandidate && frame.codeMargins && !hasCode)
+        {
+            // Center MinusIME's single row between the two BPS text rows.
+            candidateTop = top + (lineHeight + candidateGap) / 2;
+        }
         float rowWidth = 0;
         widest = 0;
         int row = 0;
@@ -1450,7 +1586,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
                 rowWidth = 0;
             }
             const float x = rowWidth ? rowWidth + gap : 0;
-            const int y = top + row * lineHeight + (isCode ? 0 : candidateGap);
+            const int y = isCode ? top : candidateTop + (row - int(hasCode)) * rowStep;
             if (!isCode && firstCandidate == 0)
             {
                 firstCandidate = y;
@@ -1542,7 +1678,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         return showLayer(popup, location, {width, height}, label, renderer, content,
                          [&](Graphics& graphics)
                          {
-                             drawFrame(graphics, frame, width, height, scale, header);
+                             drawFrame(graphics, frame, width, height, scale, popup.started, header);
                              drawOverlays(graphics, frame, width, height, scale, popup.started);
                          });
     };
@@ -1813,7 +1949,7 @@ void SkinWindows::State::drawStatus(bool tick)
         showLayer(status, location, {width, height}, tick ? nullptr : &text, renderer, runs,
                   [&](Graphics& graphics)
                   {
-                      drawFrame(graphics, style, width, height, scale);
+                      drawFrame(graphics, style, width, height, scale, status.started);
                       drawOverlays(graphics, style, width, height, scale, status.started);
                       Pen border(Color(255, 172, 187, 205));
                       SolidBrush hitArea(Color(1, 0, 0, 0));

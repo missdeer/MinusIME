@@ -41,12 +41,14 @@ struct Style
     };
 
     const Bytes* image{};
+    std::wstring animation;
     std::optional<Insets> slice;
     bool tileX{};
     bool tileY{};
     std::optional<Insets> margin;
     std::optional<Insets> codeMargin;
     std::optional<int> candidateGap;
+    std::optional<std::array<int, 2>> candidateSpace;
     struct Font
     {
         std::wstring name, size, bold;
@@ -283,6 +285,7 @@ Skin sogou(const Entries& entries)
             style.codeMargin = Insets{pin[2], pin[0], pin[3], 7};
             style.candidateGap = std::max(0, pin[1]) + std::max(0, words[0]);
             style.font.name = get(display, L"font_ch");
+            style.latin.name = get(display, L"font_en");
             style.font.size = get(display, L"font_size");
             style.text = color(get(display, L"zhongwen_color"));
             style.selected = color(get(display, L"zhongwen_first_color"));
@@ -644,17 +647,39 @@ Skin baidu(const Entries& entries)
         const auto comp = numbers<4>(get(props, horizontal ? L"compMarginH" : L"compMarginV"));
         style.margin = pad;
         style.codeMargin = comp ? comp : numbers<4>(get(props, L"compMargin"));
+        style.candidateSpace = numbers<2>(get(props, L"CandSpace"));
         if (style.codeMargin)
         {
             style.candidateGap = std::max(0, (*style.codeMargin)[3]) + std::max(0, pad[1]);
+            for (const auto& child : candidate.child(L"Children").children)
+            {
+                if (get(child.attributes, L"name") == (horizontal ? L"H_BtnLine" : L"V_BtnLine") &&
+                    get(child.attributes, L"unseen") != L"true")
+                {
+                    ++*style.candidateGap;
+                    break;
+                }
+            }
         }
-        const auto font = get(props, L"fontCand");
-        const auto delimiter = font.find(L',');
-        style.font.name = font.substr(0, delimiter);
-        if (delimiter != font.npos)
+        const auto readFont = [](View value)
         {
-            const auto tail = font.substr(delimiter + 1);
-            style.font.size = tail.substr(0, tail.find(L','));
+            Style::Font font;
+            const auto delimiter = value.find(L',');
+            font.name = value.substr(0, delimiter);
+            if (delimiter != value.npos)
+            {
+                const auto tail = value.substr(delimiter + 1);
+                font.size = tail.substr(0, tail.find(L','));
+            }
+            return font;
+        };
+        style.font = readFont(get(props, L"fontCand"));
+        style.codeFont = readFont(get(props, L"fontComp"));
+        // The editor loads fontComp last and applies one pixel size to both faces.
+        if (!style.codeFont.size.empty())
+        {
+            style.font.size = style.codeFont.size;
+            style.codeFont.size.clear();
         }
         style.text = color(get(props, L"clrCand"));
         style.selected = color(get(props, L"clrHilightCand"));
@@ -792,7 +817,7 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
     return {static_cast<LONG>(width), static_cast<LONG>(height)};
 }
 
-// WIC reads the default PNG only. QQ's looping RGBA overlays store independent full-canvas frames.
+// WIC reads the default PNG only. Decode independent full-canvas APNG frames into one sheet.
 std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* factory,
                             const std::filesystem::path& target, size_t& budget)
 {
@@ -922,6 +947,7 @@ std::wstring manifest(const Skin& skin, View file)
             }
         };
         addInsets(L"slice", style.slice);
+        add(L"animation", style.animation);
         if (style.compact)
         {
             add(L"compact", L"1");
@@ -946,6 +972,11 @@ std::wstring manifest(const Skin& skin, View file)
         if (style.candidateGap)
         {
             add(L"candidate_gap", std::to_wstring(*style.candidateGap));
+        }
+        if (style.candidateSpace)
+        {
+            const auto [x, y] = *style.candidateSpace;
+            add(L"candidate_space", std::format(L"{},{}", x, y));
         }
         const auto addFont = [&](const std::wstring& prefix, const Style::Font& font)
         {
@@ -1015,9 +1046,27 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
     {
         auto& style = skin.windows[i];
         size_t budget = maxImage;
+        const auto saveAnimation = [&](const Bytes& image, SIZE size, View key)
+        {
+            const auto target = folder / std::format(L"{}-{}.png", names[i], key);
+            try
+            {
+                return writeAnimation(image, size, factory.Get(), target, budget);
+            }
+            catch (const std::runtime_error&)
+            {
+                DeleteFileW(target.c_str());
+                return std::wstring{};
+            }
+        };
         if (style.image)
         {
-            writePng(*style.image, style.key, factory.Get(), folder / (std::wstring(names[i]) + L".png"));
+            const auto size =
+                writePng(*style.image, style.key, factory.Get(), folder / (std::wstring(names[i]) + L".png"));
+            if (skin.source == L"bps")
+            {
+                style.animation = saveAnimation(*style.image, size, L"animation");
+            }
         }
         for (size_t index = 0; index < style.overlays.size(); ++index)
         {
@@ -1035,15 +1084,7 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
             }
             if (skin.source == L"qpys")
             {
-                const auto animation = folder / std::format(L"{}-animation{}.png", names[i], index);
-                try
-                {
-                    overlay.animation = writeAnimation(*overlay.image, size, factory.Get(), animation, budget);
-                }
-                catch (const std::runtime_error&)
-                {
-                    DeleteFileW(animation.c_str());
-                }
+                overlay.animation = saveAnimation(*overlay.image, size, std::format(L"animation{}", index));
             }
         }
     }
@@ -1089,6 +1130,26 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
 }
 
 } // namespace
+
+std::filesystem::path activeFolder(const std::filesystem::path& root)
+{
+    if (root.empty())
+    {
+        return {};
+    }
+    std::array<char, 33> raw{};
+    std::ifstream active(root / L"active.txt", std::ios::binary);
+    active.read(raw.data(), raw.size());
+    const std::string_view id(raw.data(), static_cast<size_t>(active.gcount()));
+    if (id.size() != 32 || id.find_first_not_of("0123456789abcdef") != id.npos)
+    {
+        return {};
+    }
+    const auto folder = root / id;
+    wchar_t version[16]{};
+    GetPrivateProfileStringW(L"skin", L"version", L"", version, ARRAYSIZE(version), (folder / L"skin.ini").c_str());
+    return View(version) == skinCacheVersion ? folder : std::filesystem::path{};
+}
 
 bool importFile(const std::filesystem::path& source, const std::filesystem::path& root)
 {
