@@ -50,6 +50,8 @@ constexpr StatusButton dictionaryButton(BaseDictionarySource source)
 inline constexpr UINT statusCommandFirst = 100;
 inline constexpr wchar_t skinCacheVersion[] = L"2";
 inline constexpr size_t maxCandidateOverlays = 16;
+inline constexpr UINT maxAnimationFrames = 128;
+inline constexpr UINT animationSheetLimit = 2048;
 inline constexpr std::array statusFramePrefixes{L"", L"hover-", L"down-"};
 inline constexpr std::array statusButtonPositions{L"button_language", L"button_width", L"button_punctuation",
                                                   L"button_skin"};

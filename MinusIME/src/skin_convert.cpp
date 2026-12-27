@@ -1,5 +1,6 @@
 #include "skin_convert.h"
 #include "skin.h"
+#include "miniz.h"
 
 #include <shlwapi.h>
 #include <wincodec.h>
@@ -8,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstring>
 #include <fstream>
 #include <format>
 #include <optional>
@@ -34,6 +37,7 @@ struct Style
     {
         const Bytes* image;
         int align, x, y, width, height;
+        std::wstring animation;
     };
 
     const Bytes* image{};
@@ -43,7 +47,12 @@ struct Style
     std::optional<Insets> margin;
     std::optional<Insets> codeMargin;
     std::optional<int> candidateGap;
-    std::wstring font, size, text, selected, code, key;
+    struct Font
+    {
+        std::wstring name, size, bold;
+    };
+    Font font, latin, codeFont, codeLatin;
+    std::wstring text, selected, code, key;
     std::vector<Overlay> overlays;
     bool compact{};
 };
@@ -273,8 +282,8 @@ Skin sogou(const Entries& entries)
             style.margin = Insets{words[2], pin[0], words[3], 7};
             style.codeMargin = Insets{pin[2], pin[0], pin[3], 7};
             style.candidateGap = std::max(0, pin[1]) + std::max(0, words[0]);
-            style.font = get(display, L"font_ch");
-            style.size = get(display, L"font_size");
+            style.font.name = get(display, L"font_ch");
+            style.font.size = get(display, L"font_size");
             style.text = color(get(display, L"zhongwen_color"));
             style.selected = color(get(display, L"zhongwen_first_color"));
             style.code = color(get(display, L"pinyin_color"));
@@ -450,7 +459,14 @@ Properties qqMember(const Node& node, View name)
     return props;
 }
 
-Style qqStyle(const Entries& entries, const Node* node, bool candidateWindow = false)
+Style::Font qqFont(const Properties& props, bool latin)
+{
+    return {std::wstring(trim(get(props, latin ? L"enfont_name" : L"chfont_name"))),
+            std::wstring(get(props, latin ? L"enfont_size" : L"chfont_size")),
+            std::wstring(get(props, latin ? L"enfont_bold" : L"chfont_bold"))};
+}
+
+Style qqStyle(const Entries& entries, const Node* node, const Node* composition = nullptr)
 {
     if (!node)
     {
@@ -474,12 +490,17 @@ Style qqStyle(const Entries& entries, const Node* node, bool candidateWindow = f
     style.image = image(entries, get(member(L"PY_DIALOG_BKGROUND"), L"PYCS_NORMAL"));
     style.slice = sides(member(L"Stretch"));
     style.margin = sides(member(L"TextOutMargin"));
-    style.font = get(candidate, L"chfont_name");
-    style.size = get(candidate, L"chfont_size");
+    style.font = qqFont(candidate, false);
+    style.latin = qqFont(candidate, true);
     style.text = color(get(candidate, L"normal_color"), true);
     style.selected = color(get(candidate, L"hot_color"), true);
-    style.code = color(get(member(L"CompFont"), L"english_color"), true);
-    style.compact = candidateWindow;
+    if (composition)
+    {
+        const auto props = qqMember(*composition, L"CompFont");
+        style.codeFont = qqFont(props, false);
+        style.codeLatin = qqFont(props, true);
+        style.code = color(get(props, L"english_color"), true);
+    }
     for (const auto& child : node->child(L"CTRL_CHILD").children)
     {
         if (get(child.attributes, L"class") != L"ImageBox")
@@ -517,8 +538,10 @@ Skin qq(const Entries& entries)
     const auto metadata = xml(entries, L"skininfo-ver2.0.xml");
     const auto united = xml(entries, L"skinConfig-unite-ver2.0.xml");
     const auto divided = xml(entries, L"skinConfig-divide-ver2.0.xml");
-    auto horizontal = qqStyle(entries, control(united, L"UniteDialog"), true);
-    auto vertical = qqStyle(entries, control(divided, L"CandDialog"), true);
+    const auto* dialog = control(united, L"UniteDialog");
+    auto horizontal = qqStyle(entries, dialog, dialog);
+    auto vertical = qqStyle(entries, control(divided, L"CandDialog"), control(divided, L"CompDialog"));
+    horizontal.compact = vertical.compact = true;
     if (!horizontal.image)
     {
         horizontal = vertical;
@@ -527,7 +550,10 @@ Skin qq(const Entries& entries)
     {
         vertical = horizontal;
     }
-    vertical.code = horizontal.code;
+    if (vertical.code.empty())
+    {
+        vertical.code = horizontal.code;
+    }
     const auto bar = xml(entries, L"skinConfig-status-ver2.0.xml");
     const auto* status = control(bar, L"StatusDialog");
     Skin skin{std::wstring(get(metadata.child(L"FILE").attributes, L"name")),
@@ -624,11 +650,11 @@ Skin baidu(const Entries& entries)
         }
         const auto font = get(props, L"fontCand");
         const auto delimiter = font.find(L',');
-        style.font = font.substr(0, delimiter);
+        style.font.name = font.substr(0, delimiter);
         if (delimiter != font.npos)
         {
             const auto tail = font.substr(delimiter + 1);
-            style.size = tail.substr(0, tail.find(L','));
+            style.font.size = tail.substr(0, tail.find(L','));
         }
         style.text = color(get(props, L"clrCand"));
         style.selected = color(get(props, L"clrHilightCand"));
@@ -694,8 +720,8 @@ Skin baidu(const Entries& entries)
     return skin;
 }
 
-SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, const std::filesystem::path& target,
-              int stripFrame = -1)
+ComPtr<IWICFormatConverter> decodeImage(const Bytes& bytes, IWICImagingFactory* factory, GUID& format, UINT& width,
+                                        UINT& height)
 {
     require(!bytes.empty() && bytes.size() <= maxImage);
     ComPtr<IStream> stream;
@@ -703,18 +729,42 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
     ComPtr<IWICBitmapDecoder> decoder;
     require(stream && SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand,
                                                                  &decoder)));
-    GUID format{};
     require(SUCCEEDED(decoder->GetContainerFormat(&format)) &&
             (format == GUID_ContainerFormatBmp || format == GUID_ContainerFormatPng ||
              format == GUID_ContainerFormatGif || format == GUID_ContainerFormatJpeg));
     ComPtr<IWICBitmapFrameDecode> frame;
-    UINT width = 0, height = 0;
     require(SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&width, &height)) && width && height &&
             width <= 2048 && height <= 2048);
     ComPtr<IWICFormatConverter> converter;
     require(SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
             SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr,
                                             0, WICBitmapPaletteTypeCustom)));
+    return converter;
+}
+
+void encodePng(IWICImagingFactory* factory, const std::filesystem::path& target, UINT width, UINT height, Bytes& pixels)
+{
+    ComPtr<IWICStream> output;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> outputFrame;
+    require(SUCCEEDED(factory->CreateStream(&output)) &&
+            SUCCEEDED(output->InitializeFromFilename(target.c_str(), GENERIC_WRITE)) &&
+            SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
+            SUCCEEDED(encoder->Initialize(output.Get(), WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(encoder->CreateNewFrame(&outputFrame, nullptr)) && SUCCEEDED(outputFrame->Initialize(nullptr)) &&
+            SUCCEEDED(outputFrame->SetSize(width, height)));
+    auto pixelFormat = GUID_WICPixelFormat32bppBGRA;
+    require(SUCCEEDED(outputFrame->SetPixelFormat(&pixelFormat)) && pixelFormat == GUID_WICPixelFormat32bppBGRA &&
+            SUCCEEDED(outputFrame->WritePixels(height, width * 4, static_cast<UINT>(pixels.size()), pixels.data())) &&
+            SUCCEEDED(outputFrame->Commit()) && SUCCEEDED(encoder->Commit()));
+}
+
+SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, const std::filesystem::path& target,
+              int stripFrame = -1)
+{
+    GUID format{};
+    UINT width{}, height{};
+    const auto converter = decodeImage(bytes, factory, format, width, height);
     if (stripFrame >= 0)
     {
         require(width % 4 == 0);
@@ -738,20 +788,110 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
             }
         }
     }
-    ComPtr<IWICStream> output;
-    ComPtr<IWICBitmapEncoder> encoder;
-    ComPtr<IWICBitmapFrameEncode> outputFrame;
-    require(SUCCEEDED(factory->CreateStream(&output)) &&
-            SUCCEEDED(output->InitializeFromFilename(target.c_str(), GENERIC_WRITE)) &&
-            SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
-            SUCCEEDED(encoder->Initialize(output.Get(), WICBitmapEncoderNoCache)) &&
-            SUCCEEDED(encoder->CreateNewFrame(&outputFrame, nullptr)) && SUCCEEDED(outputFrame->Initialize(nullptr)) &&
-            SUCCEEDED(outputFrame->SetSize(width, height)));
-    auto pixelFormat = GUID_WICPixelFormat32bppBGRA;
-    require(SUCCEEDED(outputFrame->SetPixelFormat(&pixelFormat)) && pixelFormat == GUID_WICPixelFormat32bppBGRA &&
-            SUCCEEDED(outputFrame->WritePixels(height, stride, pixelBytes, pixels.data())) &&
-            SUCCEEDED(outputFrame->Commit()) && SUCCEEDED(encoder->Commit()));
+    encodePng(factory, target, width, height, pixels);
     return {static_cast<LONG>(width), static_cast<LONG>(height)};
+}
+
+// WIC reads the default PNG only. QQ's looping RGBA overlays store independent full-canvas frames.
+std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* factory,
+                            const std::filesystem::path& target, size_t& budget)
+{
+    if (bytes.size() < 53 || std::memcmp(bytes.data(), "\x89PNG\r\n\x1a\n", 8) != 0 || bytes[24] != 8 || bytes[25] != 6)
+    {
+        return {};
+    }
+    const auto read = [](const BYTE* p)
+    {
+        uint32_t value;
+        std::memcpy(&value, p, sizeof(value));
+        return std::byteswap(value);
+    };
+    const UINT w = size.cx, h = size.cy;
+    require(w && h && w <= animationSheetLimit && h <= animationSheetLimit);
+    UINT count{}, columns{}, width{}, height{}, delay{}, sequence{}, index{};
+    Bytes sheet, frame;
+    std::span<const BYTE> chunks(bytes);
+    chunks = chunks.subspan(33);
+    while (chunks.size() >= 12)
+    {
+        const UINT length = read(chunks.data());
+        require(length <= chunks.size() - 12);
+        const std::string_view type(reinterpret_cast<const char*>(chunks.data() + 4), 4);
+        const auto* data = chunks.data() + 8;
+        if (type == "IDAT" && !count)
+        {
+            return {};
+        }
+        require(mz_crc32(0, data - 4, length + 4) == read(data + length));
+        if (type == "acTL")
+        {
+            require(!count && length == 8 && !read(data + 4));
+            count = read(data);
+            require(count >= 2 && count <= maxAnimationFrames);
+            columns = std::min(count, animationSheetLimit / w);
+            width = columns * w;
+            height = ((count + columns - 1) / columns) * h;
+            const auto sheetBytes = size_t(width) * height * 4;
+            require(height <= animationSheetLimit && sheetBytes <= budget);
+            sheet.resize(sheetBytes);
+        }
+        else if (type == "fcTL" || type == "IEND")
+        {
+            require(columns != 0 && index < count);
+            if (!frame.empty())
+            {
+                constexpr BYTE end[]{0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82};
+                frame.append_range(end);
+                GUID format{};
+                UINT fw{}, fh{};
+                const auto decoder = decodeImage(frame, factory, format, fw, fh);
+                const UINT offset = ((index / columns) * h * width + (index % columns) * w) * 4;
+                require(fw == w && fh == h &&
+                        SUCCEEDED(decoder->CopyPixels(nullptr, width * 4, static_cast<UINT>(sheet.size()) - offset,
+                                                      sheet.data() + offset)));
+                ++index;
+            }
+            if (type == "IEND")
+            {
+                require(length == 0 && count && index == count);
+                encodePng(factory, target, width, height, sheet);
+                budget -= sheet.size();
+                return std::format(L"{},{}", count, delay);
+            }
+            // shortcut: retain the static preview for delta frames or variable timing until a skin needs compositing.
+            require(index < count && length == 26 && read(data) == sequence++ && read(data + 4) == w &&
+                    read(data + 8) == h && !read(data + 12) && !read(data + 16) && data[24] <= 2 && !data[25]);
+            const auto timing = read(data + 20);
+            const UINT divisor = timing & 0xffff;
+            const UINT ms = std::clamp((timing >> 16) * 1000 / (divisor ? divisor : 100), 20u, 60000u);
+            require(!delay || ms == delay);
+            delay = ms;
+            frame.assign(bytes.begin(), bytes.begin() + 33);
+        }
+        else if (type == "IDAT" || type == "fdAT")
+        {
+            require(!frame.empty() && (index ? type == "fdAT" : type == "IDAT"));
+            if (!index)
+            {
+                frame.append_range(chunks.first(length + 12));
+            }
+            else
+            {
+                require(length >= 4 && read(data) == sequence++);
+                const auto start = frame.size();
+                frame.resize(start + length + 8);
+                auto* chunk = frame.data() + start;
+                const auto n = std::byteswap(length - 4);
+                std::memcpy(chunk, &n, 4);
+                std::copy_n("IDAT", 4, chunk + 4);
+                std::memcpy(chunk + 8, data + 4, length - 4);
+                const auto crc = std::byteswap(static_cast<UINT>(mz_crc32(0, chunk + 4, length)));
+                std::memcpy(chunk + length + 4, &crc, 4);
+            }
+        }
+        chunks = chunks.subspan(length + 12);
+    }
+    return {};
 }
 
 std::wstring manifest(const Skin& skin, View file)
@@ -791,6 +931,7 @@ std::wstring manifest(const Skin& skin, View file)
             const auto& art = style.overlays[index];
             add(std::format(L"overlay{}", index),
                 std::format(L"{},{},{},{},{}", art.align, art.x, art.y, art.width, art.height));
+            add(std::format(L"animation{}", index), art.animation);
         }
         if (style.tileX)
         {
@@ -806,8 +947,16 @@ std::wstring manifest(const Skin& skin, View file)
         {
             add(L"candidate_gap", std::to_wstring(*style.candidateGap));
         }
-        add(L"font", style.font);
-        add(L"size", style.size);
+        const auto addFont = [&](const std::wstring& prefix, const Style::Font& font)
+        {
+            add(prefix + L"font", font.name);
+            add(prefix + L"size", font.size);
+            add(prefix + L"bold", font.bold);
+        };
+        addFont(L"", style.font);
+        addFont(L"latin_", style.latin);
+        addFont(L"code_", style.codeFont);
+        addFont(L"code_latin_", style.codeLatin);
         add(L"text", style.text);
         add(L"selected", style.selected);
         add(L"code", style.code);
@@ -864,21 +1013,37 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
         SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))));
     for (size_t i = 0; i < names.size(); ++i)
     {
-        const auto& style = skin.windows[i];
-        if (skin.windows[i].image)
+        auto& style = skin.windows[i];
+        size_t budget = maxImage;
+        if (style.image)
         {
             writePng(*style.image, style.key, factory.Get(), folder / (std::wstring(names[i]) + L".png"));
         }
         for (size_t index = 0; index < style.overlays.size(); ++index)
         {
             const auto target = folder / std::format(L"{}-overlay{}.png", names[i], index);
+            auto& overlay = style.overlays[index];
+            SIZE size{};
             try
             {
-                writePng(*style.overlays[index].image, style.key, factory.Get(), target);
+                size = writePng(*overlay.image, style.key, factory.Get(), target);
             }
             catch (const std::runtime_error&)
             {
                 DeleteFileW(target.c_str());
+                continue;
+            }
+            if (skin.source == L"qpys")
+            {
+                const auto animation = folder / std::format(L"{}-animation{}.png", names[i], index);
+                try
+                {
+                    overlay.animation = writeAnimation(*overlay.image, size, factory.Get(), animation, budget);
+                }
+                catch (const std::runtime_error&)
+                {
+                    DeleteFileW(animation.c_str());
+                }
             }
         }
     }

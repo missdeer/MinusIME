@@ -64,6 +64,17 @@ void checkGrayscaleText()
     require(runs[0].layout && runs[1].layout, "skin font or system fallback");
     wchar_t family[LF_FACESIZE]{};
     require(SUCCEEDED(format->GetFontFamilyName(family, ARRAYSIZE(family))), "resolved skin font");
+    const auto latin = renderer.format(L"Arial", 14, true);
+    const auto mixed = renderer.layout(format.Get(), L"1. 五笔 wb", 128, 32, latin.Get());
+    wchar_t name[LF_FACESIZE]{};
+    DWRITE_FONT_WEIGHT weight{};
+    float sizePx{};
+    require(mixed && SUCCEEDED(mixed->GetFontFamilyName(0, name, ARRAYSIZE(name))) &&
+                std::wstring_view(name) == L"Arial" && SUCCEEDED(mixed->GetFontWeight(7, &weight)) &&
+                weight == DWRITE_FONT_WEIGHT_BOLD && SUCCEEDED(mixed->GetFontSize(0, &sizePx)) && sizePx == 14 &&
+                SUCCEEDED(mixed->GetFontFamilyName(3, name, ARRAYSIZE(name))) && std::wstring_view(name) == family &&
+                SUCCEEDED(mixed->GetFontWeight(3, &weight)) && weight == DWRITE_FONT_WEIGHT_NORMAL,
+            "QQ Latin labels and hints do not override Chinese candidates");
 
     BITMAPINFO info{{sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB}};
     void* bits{};
@@ -160,6 +171,61 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
         skin.showCandidates(host.window, caret, shortList, horizontal);
         require(GetClientRect(popup, &restored) && EqualRect(&shortWindow, &restored),
                 "candidate window contracts as the list shrinks");
+    }
+}
+
+void checkQQAnimation(const fs::path& root)
+{
+    const auto folder = root / selected(root);
+    const auto ini = folder / L"skin.ini";
+    wchar_t value[64]{};
+    GetPrivateProfileStringW(L"status", L"animation0", L"", value, ARRAYSIZE(value), ini.c_str());
+    require(std::wstring_view(value) == L"46,100", "preserve QQ animation length and frame duration");
+    GetPrivateProfileStringW(L"vertical", L"code_latin_font", L"", value, ARRAYSIZE(value), ini.c_str());
+    require(std::wstring_view(value) == L"Arial" && GetPrivateProfileIntW(L"horizontal", L"latin_bold", 0, ini.c_str()),
+            "import both composition and candidate fonts");
+    Host host;
+    ime::SkinWindows skin;
+    skin.load(root);
+    for (int window = 0; window < 3; ++window)
+    {
+        std::vector<DWORD> first;
+        bool changed = false;
+        ime::inspectLayer = [&](HDC, std::span<const DWORD> pixels, HICON)
+        {
+            if (first.empty())
+            {
+                first.assign_range(pixels);
+            }
+            else
+            {
+                changed = pixels.size() == first.size() && !std::ranges::equal(first, pixels);
+            }
+        };
+        if (window == 0)
+        {
+            skin.showStatus(host.window, ime::Scheme::Pinyin, L"Animation", true, false, false, false, nullptr,
+                            nullptr);
+        }
+        else
+        {
+            const ime::SkinLine lines[]{{L"ni", ime::SkinText::Code}, {L"1. 你", ime::SkinText::Selected}};
+            skin.showCandidates(host.window, {20, 20, 22, 40}, lines, window == 1);
+        }
+        MSG msg{};
+        const auto deadline = GetTickCount64() + 2000;
+        while (!changed && GetTickCount64() < deadline)
+        {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 120, QS_TIMER);
+            if (PeekMessageW(&msg, nullptr, WM_TIMER, WM_TIMER, PM_REMOVE))
+            {
+                DispatchMessageW(&msg);
+            }
+        }
+        ime::inspectLayer = {};
+        require(changed, "QQ animation advances on a timer without input");
+        skin.hideCandidates();
+        skin.hideStatus();
     }
 }
 
@@ -532,6 +598,7 @@ int wmain(int argc, wchar_t** argv) {
                 if (path.stem() == L"1041976275")
                 {
                     require(fs::exists(active / L"status-overlay0.png"), "QQ status illustration is imported");
+                    checkQQAnimation(root);
                     checkQQAnchors(root);
                 }
             }
