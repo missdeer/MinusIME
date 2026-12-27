@@ -44,6 +44,22 @@ struct Package
 {
     std::wstring url;
     std::wstring name;
+    std::wstring title;
+
+    std::wstring label() const
+    {
+        if (title.empty() || title.size() > 100 ||
+            std::ranges::any_of(title,
+                                [](wchar_t c)
+                                {
+                                    return c < L' ' || (c >= 0x7f && c <= 0x9f) || (c >= 0x2028 && c <= 0x202e) ||
+                                           (c >= 0x2066 && c <= 0x2069);
+                                }))
+        {
+            return name;
+        }
+        return L"「" + title + L"」";
+    }
 };
 
 inline bool digits(View id)

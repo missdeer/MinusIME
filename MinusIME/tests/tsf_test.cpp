@@ -64,6 +64,16 @@ void checkOnlineResources()
     checkFile(L"https://pinyin.sogou.com/d/dict/download_cell.php?id=6&name=%E8%82%A1&f=detail", true, L"sogou-6.scel");
     checkFile(L"https://shurufa.baidu.com/skin_download?id=42921", false, L"baidu-42921.bps");
     checkFile(L"https://shurufa.baidu.com/dict_innerid_download?innerid=4206107664", true, L"baidu-4206107664.bdict");
+    auto skin = package(L"https://dl.qqpy.sogou.com/skin//187/131/3145926533.qpys", false).value_or(Package{});
+    require(skin.label() == L"qq-3145926533.qpys", "fall back to the generated filename without a title");
+    skin.title = L"霜降";
+    require(skin.label() == L"「霜降」" && skin.name == L"qq-3145926533.qpys",
+            "show the skin title without changing the download path");
+    for (const auto& title : {std::wstring(L"霜\n降"), std::wstring(L"霜\u202e降"), std::wstring(101, L'霜')})
+    {
+        skin.title = title;
+        require(skin.label() == skin.name, "reject misleading or oversized titles");
+    }
     require(qqRedirect(L"http://dl.qqpy.sogou.com/dict/package/74/%E6%88%90%E8%AF%AD.qcel") ==
                 L"https://dl.qqpy.sogou.com/dict/package/74/%E6%88%90%E8%AF%AD.qcel", "upgrade QQ dictionary to HTTPS");
     for (View url : {L"http://dl.qqpy.sogou.com:8080/dict/package/74/a.qcel",

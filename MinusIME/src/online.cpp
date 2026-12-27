@@ -32,6 +32,29 @@ if (window === top && location.origin === 'https://shurufa.baidu.com') {
 }
 )JS";
 
+// Only interpolate the vendor and numeric ID from package()'s generated filename.
+std::wstring skinTitleScript(const Package& item)
+{
+    return L"(() => { const [vendor, id] = '" + item.name + LR"JS('.split(/[.-]/);
+    const find = selector => document.querySelector(selector);
+    let title;
+    if (vendor === 'qq' && location.origin === 'https://skin.qq.pinyin.cn') {
+        const button = find(`.download-link-btn[skinid="${id}"]`);
+        title = button?.closest('.skin-item, .skin-basic-info')
+            ?.querySelector('.skin-name-link, .item-right-author, .sdb-title')?.textContent;
+    } else if (vendor === 'sogou' && location.origin === 'https://pinyin.sogou.com') {
+        const path = `/d/skins/download.php?skin_id=${id}`;
+        const button = find(`a[href*="${path}&"], a[href$="${path}"]`);
+        const link = button?.closest('.skin_dl, .skin_down')?.querySelector('.skindl1, .skin_name');
+        title = link?.title || link?.textContent || (button?.closest('#skin_dl_btn') && find('#skin_title')?.textContent);
+    } else if (vendor === 'baidu' && location.origin === 'https://shurufa.baidu.com') {
+        title = find(`a[skinid="${id}"][skinname]`)?.getAttribute('skinname');
+    }
+    return title?.replace(/\s+/g, ' ').trim();
+})()
+)JS";
+}
+
 struct Browser
 {
     Scheme scheme;
@@ -64,6 +87,33 @@ struct Browser
         }
     }
 
+    void requestConfirmation(const Package& item)
+    {
+        ComPtr<ICoreWebView2_21> scripts;
+        if (!dict && SUCCEEDED(view.As(&scripts)) &&
+            SUCCEEDED(scripts->ExecuteScriptWithResult(
+                skinTitleScript(item).c_str(),
+                Callback<ICoreWebView2ExecuteScriptWithResultCompletedHandler>(
+                    [this](HRESULT hr, ICoreWebView2ExecuteScriptResult* value) -> HRESULT
+                    {
+                        PWSTR title{};
+                        BOOL isString{};
+                        if (SUCCEEDED(hr) && value && SUCCEEDED(value->TryGetResultAsString(&title, &isString)) &&
+                            isString && title && pending)
+                        {
+                            pending->title = title;
+                        }
+                        CoTaskMemFree(title);
+                        PostMessageW(window, confirm, 0, 0);
+                        return S_OK;
+                    })
+                    .Get())))
+        {
+            return;
+        }
+        PostMessageW(window, confirm, 0, 0);
+    }
+
     bool navigate(const wchar_t* uri, bool popup)
     {
         if (!uri)
@@ -89,7 +139,7 @@ struct Browser
             if (pending)
             {
                 // Leave the WebView event before displaying a modal confirmation.
-                PostMessageW(window, confirm, 0, 0);
+                requestConfirmation(*pending);
             }
             else
             {
@@ -225,7 +275,7 @@ struct Browser
 
     void begin(Package item)
     {
-        downloadText = L"正在下载  " + item.name;
+        downloadText = L"正在下载  " + item.label();
         worker = std::jthread(
             [this, item = std::move(item)](const std::stop_token& stop)
             {
@@ -334,7 +384,7 @@ struct Browser
         case confirm:
             if (pending)
             {
-                const auto question = L"下载并应用 " + pending->name + L"？";
+                const auto question = L"下载并应用 " + pending->label() + L"？";
                 if (MessageBoxW(window, question.c_str(), dict ? L"在线细胞词库" : L"在线皮肤",
                                 MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
                 {
