@@ -117,7 +117,8 @@ void TextRenderer::refreshFonts() const
     }
 }
 
-ComPtr<IDWriteTextFormat> TextRenderer::format(const wchar_t* family, float pixels, bool bold) const
+ComPtr<IDWriteTextFormat> TextRenderer::format(const wchar_t* family, float pixels, bool bold,
+                                               DWRITE_FONT_METRICS* metrics) const
 {
     ComPtr<IDWriteFontCollection> fonts;
     UINT32 index{};
@@ -129,11 +130,25 @@ ComPtr<IDWriteTextFormat> TextRenderer::format(const wchar_t* family, float pixe
     if (FAILED(fonts->FindFamilyName(family, &index, &found)) || !found)
     {
         family = L"Microsoft YaHei UI";
+        if (metrics && FAILED(fonts->FindFamilyName(family, &index, &found)))
+        {
+            found = FALSE;
+        }
     }
     ComPtr<IDWriteTextFormat> result;
     ComPtr<IDWriteInlineObject> ellipsis;
     const DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER};
     const auto weight = bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+    if (metrics && found)
+    {
+        ComPtr<IDWriteFontFamily> group;
+        ComPtr<IDWriteFont> font;
+        if (SUCCEEDED(fonts->GetFontFamily(index, &group)) &&
+            SUCCEEDED(group->GetFirstMatchingFont(weight, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)))
+        {
+            font->GetMetrics(metrics);
+        }
+    }
     if (FAILED(write_->CreateTextFormat(family, fonts.Get(), weight, DWRITE_FONT_STYLE_NORMAL,
                                         DWRITE_FONT_STRETCH_NORMAL, pixels, L"zh-CN", &result)) ||
         FAILED(result->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)) ||
@@ -293,7 +308,7 @@ struct Style
     Color code{255, 73, 86, 106};
     SIZE statusSize{};
     BYTE opacity = 255;
-    bool sogouStatus{};
+    bool sogou{};
     bool qqStatus{};
     std::vector<Overlay> overlays;
     UINT interval{};
@@ -419,6 +434,7 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
     style.candidateGap =
         static_cast<int>(std::clamp(wcstol(setting(name, L"candidate_gap", ini).c_str(), nullptr, 10), 0L, 2048L));
     const auto source = setting(L"skin", L"source", ini);
+    style.sogou = source == L"ssf";
     const auto readFont = [&](const std::wstring& prefix, Style::Font fallback) -> std::optional<Style::Font>
     {
         auto family = setting(name, (prefix + L"font").c_str(), ini);
@@ -522,11 +538,11 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             style.interval = style.interval ? std::min(style.interval, delay) : delay;
         }
     };
-    if (style.image && source == L"bps")
+    if (style.image && (source == L"bps" || source == L"ssf"))
     {
         loadAnimation(L"animation", *style.image, style.background);
     }
-    if (style.image && (style.compact || statusWindow))
+    if (style.image && (style.sogou || style.compact || statusWindow))
     {
         int rightMargin = 0;
         for (size_t index = 0; index < maxCandidateOverlays; ++index)
@@ -549,13 +565,25 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             {
                 continue;
             }
+            width = width ? width : static_cast<int>(image->GetWidth());
+            height = height ? height : static_cast<int>(image->GetHeight());
+            Style::Animation animation;
+            loadAnimation(std::format(L"animation{}", index).c_str(), *image, animation);
+            // Keep SSF text margins intact and allow a fully transparent first frame.
+            if (style.sogou)
+            {
+                if (statusWindow || animation.sheet)
+                {
+                    style.overlays.push_back(
+                        {std::move(image), align / 3, align % 3, x, y, width, height, {}, std::move(animation)});
+                }
+                continue;
+            }
             const auto bounds = artworkBounds(*image);
             if (IsRectEmpty(&bounds))
             {
                 continue;
             }
-            width = width ? width : static_cast<int>(image->GetWidth());
-            height = height ? height : static_cast<int>(image->GetHeight());
             // QPYS stores Location.Align by column, from top to bottom.
             const int anchorX = align / 3, anchorY = align % 3;
             if (anchorX == 2)
@@ -565,12 +593,8 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             const RECT ink{
                 MulDiv(bounds.left, width, image->GetWidth()), MulDiv(bounds.top, height, image->GetHeight()),
                 MulDiv(bounds.right, width, image->GetWidth()), MulDiv(bounds.bottom, height, image->GetHeight())};
-            style.overlays.push_back({std::move(image), anchorX, anchorY, x, y, width, height, ink});
-            if (source == L"qpys")
-            {
-                auto& art = style.overlays.back();
-                loadAnimation(std::format(L"animation{}", index).c_str(), *art.image, art.animation);
-            }
+            style.overlays.push_back(
+                {std::move(image), anchorX, anchorY, x, y, width, height, ink, std::move(animation)});
         }
         if (rightMargin)
         {
@@ -579,7 +603,6 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
     }
     if (statusWindow && style.image)
     {
-        style.sogouStatus = source == L"ssf";
         style.qqStatus = source == L"qpys";
         const auto dimension = [&](const wchar_t* key, UINT fallback)
         {
@@ -594,7 +617,7 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
         {
             style.statusButtons[i] = insets(setting(name, statusButtonPositions[i], ini), {}, 2048);
             // Disabled SSF widgets often carry opaque editor placeholders.
-            if (style.sogouStatus && !style.statusButtons[i][2])
+            if (style.sogou && !style.statusButtons[i][2])
             {
                 continue;
             }
@@ -1458,13 +1481,24 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const int availableHeight = std::max(1L, area.bottom - area.top);
     const auto& renderer = state_->renderer;
     const float fontScale = scale * (fontSize == 0 ? 0.8f : fontSize == 2 ? 1.25f : 1.f);
-    const auto makeFormat = [&](const Style::Font& font)
-    {
-        return renderer.format(font.name.c_str(), font.size * fontScale, font.bold);
-    };
     Microsoft::WRL::ComPtr<IDWriteTextFormat> format, code;
     int lineHeight = 0;
     int candidateFontHeight = 0;
+    float baseline = 0;
+    const auto makeFormat = [&](const Style::Font& font)
+    {
+        const float pixels = font.size * fontScale;
+        DWRITE_FONT_METRICS metrics{};
+        auto result = renderer.format(font.name.c_str(), pixels, font.bold, style.sogou ? &metrics : nullptr);
+        if (metrics.designUnitsPerEm)
+        {
+            // SSF truncates height and ascent separately, before fallback glyphs can expand the line.
+            const float unit = pixels / metrics.designUnitsPerEm;
+            lineHeight = std::max(lineHeight, int((metrics.ascent + metrics.descent) * unit));
+            baseline = std::max(baseline, std::floor(metrics.ascent * unit));
+        }
+        return result;
+    };
     if (style.baiduCandidate)
     {
         const int pixels = int(std::round(style.font.size * fontScale));
@@ -1474,19 +1508,13 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         {
             candidateFontHeight = cand.metrics.tmHeight;
             lineHeight = std::max(cand.metrics.tmHeight, comp.metrics.tmHeight);
-            const auto baseline = float(std::max(cand.metrics.tmAscent, comp.metrics.tmAscent));
+            baseline = float(std::max(cand.metrics.tmAscent, comp.metrics.tmAscent));
             format = renderer.format(cand.family, float(pixels), style.font.bold);
             code = style.codeFont == style.font ? format
                                                 : renderer.format(comp.family, float(pixels), style.codeFont.bold);
-            if (!format || !code ||
-                FAILED(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline)) ||
-                FAILED(code->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline)))
-            {
-                return;
-            }
         }
     }
-    if (!format)
+    if (!candidateFontHeight)
     {
         format = makeFormat(style.font);
         code = style.codeFont == style.font ? format : makeFormat(style.codeFont);
@@ -1495,6 +1523,13 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const auto codeLatin = style.codeLatin == style.latin ? latin
                            : style.codeLatin              ? makeFormat(*style.codeLatin)
                                                           : nullptr;
+    const bool uniform = lineHeight > 0;
+    if (uniform && (!format || !code ||
+                    FAILED(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline)) ||
+                    FAILED(code->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline))))
+    {
+        return;
+    }
     const int limit = std::clamp(int((horizontal ? 880 : 720) * scale), 1, availableWidth);
     // Preserve the side bearings previously added by GDI+ MeasureString.
     const float padding = style.baiduCandidate ? 0 : style.font.size * fontScale / 6;
@@ -1513,7 +1548,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         {
             return;
         }
-        if (!candidateFontHeight)
+        if (!uniform)
         {
             lineHeight = std::max(lineHeight, int(std::ceil(metrics.height)) + int(4 * scale));
         }
@@ -1613,9 +1648,10 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         return std::min(availableHeight / 5, int(margin * scale));
     };
     const auto& vertical = state_->vertical;
-    // The horizontal BPS artwork is designed for a single candidate row.
+    // BPS and SSF horizontal artwork is designed for a single candidate row.
     const bool useVerticalFrame =
-        horizontal && style.baiduCandidate && style.image && vertical.image && lastRow > int(hasCode) &&
+        horizontal && (style.baiduCandidate || style.codeMargins) && style.image && vertical.image &&
+        lastRow > int(hasCode) &&
         textBottom + bottomPadding(style.margins[3]) > std::lround(style.image->GetHeight() * scale);
     const auto& frame = useVerticalFrame ? vertical : style;
     if (useVerticalFrame && layout(frame) < 0)
@@ -1635,15 +1671,12 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const int imageHeight = frame.image ? static_cast<int>(frame.image->GetHeight()) : 0;
     int minHeight = useVerticalFrame ? std::max(imageHeight, static_cast<int>(style.image->GetHeight())) : imageHeight;
     const int header = int(std::ceil(firstCandidate / scale));
-    int fixedBottom =
-        imageHeight && !frame.baiduCandidate ? imageHeight - verticalCuts(frame, imageHeight, header)[2] : 0;
     if (frame.compact && frame.image)
     {
         const auto x = frameCuts(minWidth, frame.slices[0], frame.slices[2]);
         const auto y = frameCuts(minHeight, frame.slices[1], frame.slices[3]);
         minWidth = x[1] + x[3] - x[2] + 1;
         minHeight = y[1] + y[3] - y[2] + 1;
-        fixedBottom = 0;
         for (const auto& art : frame.overlays)
         {
             const int imageSpaceX = art.anchorX == 2 ? art.width - art.ink.left : art.ink.right;
@@ -1652,7 +1685,8 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             minHeight = std::max(minHeight, imageSpaceY + std::abs(art.y));
         }
     }
-    const int bottom = bottomPadding(std::max(frame.margins[3], fixedBottom));
+    // The fixed bottom slice can contain text as well as artwork.
+    const int bottom = bottomPadding(frame.margins[3]);
     const LONG width = std::clamp(std::max(std::lround(minWidth * scale), long(std::ceil(widest))), 1L, long(limit));
     const LONG height =
         std::clamp(std::max(std::lround(minHeight * scale), long(textBottom + bottom)), 1L, long(availableHeight));
@@ -1740,7 +1774,7 @@ void SkinWindows::State::drawStatus(bool tick)
     const auto area = workArea(anchor);
     const auto dpi = GetDpiForWindow(statusPosition ? window : owner);
     float scale = std::clamp(float(dpi) / 96, 1.0f, 4.0f);
-    if (bar.sogouStatus)
+    if (bar.sogou)
     {
         scale = 1;
     }

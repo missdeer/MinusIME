@@ -281,8 +281,8 @@ Skin sogou(const Entries& entries)
             style.slice = Insets{h[1], v[1], h[2], v[2]};
             style.tileX = h[0] == 1;
             style.tileY = v[0] == 1;
-            style.margin = Insets{words[2], pin[0], words[3], 7};
-            style.codeMargin = Insets{pin[2], pin[0], pin[3], 7};
+            style.margin = Insets{words[2], pin[0], words[3], words[1]};
+            style.codeMargin = Insets{pin[2], pin[0], pin[3], pin[1]};
             style.candidateGap = std::max(0, pin[1]) + std::max(0, words[0]);
             style.font.name = get(display, L"font_ch");
             style.latin.name = get(display, L"font_en");
@@ -291,6 +291,32 @@ Skin sogou(const Entries& entries)
             style.selected = color(get(display, L"zhongwen_first_color"));
             style.code = color(get(display, L"pinyin_color"));
             style.key = colorKey(props);
+            // Some SSFs store the animated decoration in the menu button instead of the background.
+            const std::wstring part = united ? L"" : L"cand_";
+            const int count =
+                std::clamp<int>(integer(get(props, part + L"custom_cnt")).value_or(0), 0, maxCandidateOverlays);
+            for (int i = -1; i < count && style.overlays.size() < maxCandidateOverlays; ++i)
+            {
+                const auto key = part + (i < 0 ? L"menu" : std::format(L"custom{}", i));
+                const auto align = numbers<10>(get(props, key + L"_align"));
+                if (!align || get(props, key + L"_display") != L"1")
+                {
+                    continue;
+                }
+                const auto& [top, bottom, left, right, t, b, l, r, target, flags] = *align;
+                const auto anchored = [](int start, int end)
+                {
+                    return (start == 1 && end == 0) || (start == 0 && end == 2);
+                };
+                if (!anchored(t, b) || !anchored(l, r))
+                {
+                    continue;
+                }
+                if (const auto* art = image(entries, get(props, key), parent))
+                {
+                    style.overlays.push_back({art, r * 3 + b, r ? right : left, b ? bottom : top, 0, 0});
+                }
+            }
             break;
         }
     }
@@ -817,11 +843,17 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
     return {static_cast<LONG>(width), static_cast<LONG>(height)};
 }
 
-// WIC reads the default PNG only. Decode independent full-canvas APNG frames into one sheet.
+// WIC reads the default PNG only. Composite APNG source rectangles into one sheet.
 std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* factory,
                             const std::filesystem::path& target, size_t& budget)
 {
-    if (bytes.size() < 53 || std::memcmp(bytes.data(), "\x89PNG\r\n\x1a\n", 8) != 0 || bytes[24] != 8 || bytes[25] != 6)
+    if (bytes.size() < 53 || std::memcmp(bytes.data(), "\x89PNG\r\n\x1a\n", 8) != 0)
+    {
+        return {};
+    }
+    const auto depth = bytes[24];
+    const bool indexed = bytes[25] == 3 && (depth == 1 || depth == 2 || depth == 4 || depth == 8);
+    if (!indexed && (bytes[25] != 6 || depth != 8))
     {
         return {};
     }
@@ -833,8 +865,11 @@ std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* f
     };
     const UINT w = size.cx, h = size.cy;
     require(w && h && w <= animationSheetLimit && h <= animationSheetLimit);
+    const size_t canvasStride = size_t(w) * 4;
     UINT count{}, columns{}, width{}, height{}, delay{}, sequence{}, index{};
-    Bytes sheet, frame;
+    Bytes sheet, frame, canvas;
+    std::span<const BYTE> palette, transparency;
+    UINT x{}, y{}, frameWidth{}, frameHeight{}, dispose{};
     std::span<const BYTE> chunks(bytes);
     chunks = chunks.subspan(33);
     while (chunks.size() >= 12)
@@ -848,7 +883,18 @@ std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* f
             return {};
         }
         require(mz_crc32(0, data - 4, length + 4) == read(data + length));
-        if (type == "acTL")
+        if (indexed && type == "PLTE")
+        {
+            require(palette.empty() && frame.size() <= 33 && length && length % 3 == 0 && length / 3 <= (1u << depth));
+            palette = chunks.first(length + 12);
+        }
+        else if (indexed && type == "tRNS")
+        {
+            require(!palette.empty() && transparency.empty() && frame.size() <= 33 &&
+                    length <= (palette.size() - 12) / 3);
+            transparency = chunks.first(length + 12);
+        }
+        else if (type == "acTL")
         {
             require(!count && length == 8 && !read(data + 4));
             count = read(data);
@@ -859,6 +905,7 @@ std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* f
             const auto sheetBytes = size_t(width) * height * 4;
             require(height <= animationSheetLimit && sheetBytes <= budget);
             sheet.resize(sheetBytes);
+            canvas.resize(canvasStride * h);
         }
         else if (type == "fcTL" || type == "IEND")
         {
@@ -871,9 +918,29 @@ std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* f
                 UINT fw{}, fh{};
                 const auto decoder = decodeImage(frame, factory, format, fw, fh);
                 const UINT offset = ((index / columns) * h * width + (index % columns) * w) * 4;
-                require(fw == w && fh == h &&
-                        SUCCEEDED(decoder->CopyPixels(nullptr, width * 4, static_cast<UINT>(sheet.size()) - offset,
-                                                      sheet.data() + offset)));
+                for (size_t row = 0; row < h; ++row)
+                {
+                    std::memcpy(sheet.data() + offset + row * width * 4, canvas.data() + row * canvasStride,
+                                canvasStride);
+                }
+                const UINT start = offset + (y * width + x) * 4;
+                require(fw == frameWidth && fh == frameHeight &&
+                        SUCCEEDED(decoder->CopyPixels(nullptr, width * 4, static_cast<UINT>(sheet.size()) - start,
+                                                      sheet.data() + start)));
+                // PREVIOUS leaves the canvas untouched. NONE keeps the patch and BACKGROUND clears it.
+                const size_t patchStride = size_t(fw) * 4;
+                for (size_t row = 0; dispose != 2 && row < fh; ++row)
+                {
+                    auto* patch = canvas.data() + (y + row) * canvasStride + size_t(x) * 4;
+                    if (dispose == 0)
+                    {
+                        std::memcpy(patch, sheet.data() + start + row * width * 4, patchStride);
+                    }
+                    else
+                    {
+                        std::memset(patch, 0, patchStride);
+                    }
+                }
                 ++index;
             }
             if (type == "IEND")
@@ -883,19 +950,35 @@ std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* f
                 budget -= sheet.size();
                 return std::format(L"{},{}", count, delay);
             }
-            // shortcut: retain the static preview for delta frames or variable timing until a skin needs compositing.
-            require(index < count && length == 26 && read(data) == sequence++ && read(data + 4) == w &&
-                    read(data + 8) == h && !read(data + 12) && !read(data + 16) && data[24] <= 2 && !data[25]);
+            require(index < count && length == 26 && read(data) == sequence++ && data[24] <= 2 && !data[25]);
+            frameWidth = read(data + 4);
+            frameHeight = read(data + 8);
+            x = read(data + 12);
+            y = read(data + 16);
+            dispose = data[24];
+            require(frameWidth && frameWidth <= w && frameHeight && frameHeight <= h && x <= w - frameWidth &&
+                    y <= h - frameHeight && (index || (frameWidth == w && frameHeight == h)));
             const auto timing = read(data + 20);
             const UINT divisor = timing & 0xffff;
             const UINT ms = std::clamp((timing >> 16) * 1000 / (divisor ? divisor : 100), 20u, 60000u);
             require(!delay || ms == delay);
             delay = ms;
             frame.assign(bytes.begin(), bytes.begin() + 33);
+            // Each fdAT stream is a PNG of the patch size, not the canvas size.
+            std::memcpy(frame.data() + 16, data + 4, 8);
+            const auto crc = std::byteswap(static_cast<UINT>(mz_crc32(0, frame.data() + 12, 17)));
+            std::memcpy(frame.data() + 29, &crc, 4);
         }
         else if (type == "IDAT" || type == "fdAT")
         {
             require(!frame.empty() && (index ? type == "fdAT" : type == "IDAT"));
+            // Indexed APNG frames share the palette and optional alpha table before the first IDAT.
+            if (indexed && frame.size() == 33)
+            {
+                require(!palette.empty());
+                frame.append_range(palette);
+                frame.append_range(transparency);
+            }
             if (!index)
             {
                 frame.append_range(chunks.first(length + 12));
@@ -1063,7 +1146,7 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
         {
             const auto size =
                 writePng(*style.image, style.key, factory.Get(), folder / (std::wstring(names[i]) + L".png"));
-            if (skin.source == L"bps")
+            if (skin.source == L"bps" || skin.source == L"ssf")
             {
                 style.animation = saveAnimation(*style.image, size, L"animation");
             }
@@ -1082,10 +1165,7 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
                 DeleteFileW(target.c_str());
                 continue;
             }
-            if (skin.source == L"qpys")
-            {
-                overlay.animation = saveAnimation(*overlay.image, size, std::format(L"animation{}", index));
-            }
+            overlay.animation = saveAnimation(*overlay.image, size, std::format(L"animation{}", index));
         }
     }
     for (size_t i = 0; i < skin.icons.size(); ++i)

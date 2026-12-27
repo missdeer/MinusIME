@@ -174,21 +174,14 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
     }
 }
 
-void checkAnimation(const fs::path& root, bool baidu)
+void checkAnimation(const fs::path& root, std::wstring_view expected, bool overlay = false)
 {
     const auto folder = root / selected(root);
     const auto ini = folder / L"skin.ini";
     wchar_t value[64]{};
-    GetPrivateProfileStringW(L"status", baidu ? L"animation" : L"animation0", L"", value, ARRAYSIZE(value),
+    GetPrivateProfileStringW(L"status", overlay ? L"animation0" : L"animation", L"", value, ARRAYSIZE(value),
                              ini.c_str());
-    require(std::wstring_view(value) == (baidu ? L"2,28" : L"46,100"), "preserve frame count and duration");
-    if (!baidu)
-    {
-        GetPrivateProfileStringW(L"vertical", L"code_latin_font", L"", value, ARRAYSIZE(value), ini.c_str());
-        require(std::wstring_view(value) == L"Arial" &&
-                    GetPrivateProfileIntW(L"horizontal", L"latin_bold", 0, ini.c_str()),
-                "import both composition and candidate fonts");
-    }
+    require(std::wstring_view(value) == expected, "preserve frame count and duration");
     Host host;
     ime::SkinWindows skin;
     skin.load(root);
@@ -232,6 +225,48 @@ void checkAnimation(const fs::path& root, bool baidu)
         skin.hideCandidates();
         skin.hideStatus();
     }
+}
+
+void checkSogouText(const fs::path& root)
+{
+    constexpr auto id = "22222222222222222222222222222222";
+    const auto folder = root / id;
+    fs::create_directory(folder);
+    std::ofstream(root / L"active.txt", std::ios::binary) << id;
+    // SSF 620864 places the selected row at y=81..101 on its 96 DPI canvas.
+    std::ofstream(folder / L"skin.ini")
+        << "[skin]\nversion=2\nsource=ssf\n[horizontal]\n"
+           "font=Microsoft YaHei\nlatin_font=Microsoft YaHei\nsize=16\n"
+           "margin=60,44,54,5\ncode_margin=60,44,30,6\ncandidate_gap=16\nselected=191919\n";
+    Host host;
+    ime::SkinWindows skin;
+    skin.load(root);
+    const ime::SkinLine lines[]{{L"dd  1/12", ime::SkinText::Code}, {L"▶ 1. 大 ◆", ime::SkinText::Selected}};
+    int first = -1, last = -1;
+    ime::inspectLayer = [&](HDC dc, std::span<const DWORD> pixels, HICON)
+    {
+        BITMAP bitmap{};
+        require(GetObjectW(GetCurrentObject(dc, OBJ_BITMAP), sizeof(bitmap), &bitmap), "SSF candidate surface");
+        for (int y = 73; y < bitmap.bmHeight; ++y)
+        {
+            const auto row = pixels.subspan(size_t(y) * bitmap.bmWidth, bitmap.bmWidth);
+            if (std::ranges::any_of(row,
+                                    [](DWORD pixel)
+                                    {
+                                        return (pixel & 255) < 170;
+                                    }))
+            {
+                if (first < 0)
+                {
+                    first = y;
+                }
+                last = y;
+            }
+        }
+    };
+    skin.showCandidates(host.window, {20, 20, 22, 40}, lines, true);
+    ime::inspectLayer = {};
+    require(first == 84 && last == 98, "SSF candidate ink matches the preview with selection and short-code markers");
 }
 
 void checkBaiduText(const fs::path& root)
@@ -603,11 +638,22 @@ int wmain(int argc, wchar_t** argv) {
                 fs::remove_all(root, error);
             }
         } cleanup{root};
+        checkSogouText(root);
         checkStatusLogo(argv[2], root);
         require(ime::skin::importFile(fs::path(argv[2]).parent_path() / L"animated.bps", root), "animated BPS");
-        checkAnimation(root, true);
+        checkAnimation(root, L"2,28");
         checkBaiduText(root);
         checkSkinFonts(root);
+        require(ime::skin::importFile(fs::path(argv[2]).parent_path() / L"indexed.ssf", root), "indexed SSF");
+        checkAnimation(root, L"2,40");
+        require(transparentPixels(ime::skin::activeFolder(root) / L"horizontal-animation.png") == 2 * 8 * 72,
+                "preserve the transparent palette entry in both APNG frames");
+        require(ime::skin::importFile(fs::path(argv[2]).parent_path() / L"animated.ssf", root), "animated SSF");
+        checkAnimation(root, L"2,100", true);
+        const auto ssf = ime::skin::activeFolder(root) / L"skin.ini";
+        wchar_t anchor[32]{};
+        GetPrivateProfileStringW(L"horizontal", L"overlay0", L"", anchor, ARRAYSIZE(anchor), ssf.c_str());
+        require(std::wstring_view(anchor) == L"8,7,3,0,0", "anchor the SSF menu animation to the bottom right");
         size_t imported = 0;
         for (const auto& sample : fs::directory_iterator(argv[1])) {
             const auto& path = sample.path();
@@ -667,9 +713,32 @@ int wmain(int argc, wchar_t** argv) {
                 if (path.stem() == L"1041976275")
                 {
                     require(fs::exists(active / L"status-overlay0.png"), "QQ status illustration is imported");
-                    checkAnimation(root, false);
+                    wchar_t latin[64]{};
+                    GetPrivateProfileStringW(L"vertical", L"code_latin_font", L"", latin, ARRAYSIZE(latin),
+                                             manifest.c_str());
+                    require(std::wstring_view(latin) == L"Arial" &&
+                                GetPrivateProfileIntW(L"horizontal", L"latin_bold", 0, manifest.c_str()),
+                            "import both composition and candidate fonts");
+                    checkAnimation(root, L"46,100", true);
                     checkQQAnchors(root);
                 }
+            }
+            if (path.stem() == L"像素青苹果喵")
+            {
+                checkAnimation(root, L"4,125");
+                Host host;
+                ime::SkinWindows skin;
+                skin.load(root);
+                const ime::SkinLine lines[]{{L"ni", ime::SkinText::Code},
+                                            {L"1. 你", ime::SkinText::Selected},
+                                            {L"2. 泥", ime::SkinText::Normal},
+                                            {L"3. 拟", ime::SkinText::Normal}};
+                skin.showCandidates(host.window, {20, 20, 22, 40}, lines, false);
+                RECT rect{};
+                const auto popup = FindWindowW(L"STATIC", L"ni\r\n1. 你\r\n2. 泥\r\n3. 拟");
+                require(popup && GetClientRect(popup, &rect) &&
+                            rect.bottom == MulDiv(230, GetDpiForWindow(host.window), 96),
+                        "SSF candidates fit inside the fixed bottom slice without stretching the artwork");
             }
             if (extension == L".bps" || path.stem() == L"像素青苹果喵")
             {
@@ -704,9 +773,9 @@ int wmain(int argc, wchar_t** argv) {
             const auto manifest = root / selected(root) / L"skin.ini";
             wchar_t value[64]{};
             GetPrivateProfileStringW(L"horizontal", L"margin", L"", value, ARRAYSIZE(value), manifest.c_str());
-            require(std::wstring_view(value) == L"57,88,160,7", "SSF candidate left and right margins");
+            require(std::wstring_view(value) == L"57,88,160,3", "SSF candidate margins");
             GetPrivateProfileStringW(L"vertical", L"code_margin", L"", value, ARRAYSIZE(value), manifest.c_str());
-            require(std::wstring_view(value) == L"26,17,30,7", "independent SSF code margins");
+            require(std::wstring_view(value) == L"26,17,30,3", "independent SSF code margins");
             GetPrivateProfileStringW(L"horizontal", L"candidate_gap", L"", value, ARRAYSIZE(value), manifest.c_str());
             require(std::wstring_view(value) == L"18", "space between the code and candidate rows");
             GetPrivateProfileStringW(L"status", L"button_language", L"", value, ARRAYSIZE(value), manifest.c_str());

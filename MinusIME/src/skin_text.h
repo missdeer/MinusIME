@@ -23,7 +23,8 @@ class TextRenderer
   public:
     TextRenderer();
     void refreshFonts() const;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> format(const wchar_t* family, float pixels, bool bold = false) const;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> format(const wchar_t* family, float pixels, bool bold = false,
+                                                     DWRITE_FONT_METRICS* metrics = nullptr) const;
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout(IDWriteTextFormat* format, std::wstring_view text, float width,
                                                      float height, IDWriteTextFormat* latin = nullptr) const;
     bool draw(HDC dc, SIZE size, std::span<const TextRun> runs) const;
