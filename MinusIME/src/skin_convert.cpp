@@ -570,8 +570,8 @@ Skin qq(const Entries& entries)
                 {
                     return anchor == 2 ? remaining - inset : remaining * anchor / 2 + inset;
                 };
-                skin.buttons[slot] = Insets{offset(align % 3, skin.statusSize.cx - w, *x),
-                                            offset(align / 3, skin.statusSize.cy - h, *y), w, h};
+                skin.buttons[slot] = Insets{offset(align / 3, skin.statusSize.cx - w, *x),
+                                            offset(align % 3, skin.statusSize.cy - h, *y), w, h};
             }
         }
     }

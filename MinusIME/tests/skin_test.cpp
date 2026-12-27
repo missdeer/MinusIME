@@ -163,6 +163,33 @@ void checkCandidateResize(const fs::path& source, const fs::path& root)
     }
 }
 
+void checkQQAnchors(const fs::path& root)
+{
+    const auto manifest = root / selected(root) / L"skin.ini";
+    Host host;
+    const ime::SkinLine lines[]{{L"awx", ime::SkinText::Code}, {L"1. 花", ime::SkinText::Selected}};
+    // Place a small illustration in the transparent corners of the horizontal frame.
+    for (const auto position : {L"2,0,0,16,16", L"6,0,0,16,16"})
+    {
+        require(WritePrivateProfileStringW(L"horizontal", L"overlay1", position, manifest.c_str()), "set QQ anchor");
+        ime::SkinWindows skin;
+        skin.load(root);
+        bool bottomLeft = false, topRight = false;
+        ime::inspectLayer = [&](HDC dc, std::span<const DWORD> pixels, HICON)
+        {
+            BITMAP bitmap{};
+            require(GetObjectW(GetCurrentObject(dc, OBJ_BITMAP), sizeof(bitmap), &bitmap), "QQ candidate surface");
+            const int inset = MulDiv(8, std::clamp(GetDpiForWindow(host.window), 96u, 288u), 96);
+            const auto width = bitmap.bmWidth;
+            bottomLeft = (pixels[(bitmap.bmHeight - 1 - inset) * width + inset] >> 24) != 0;
+            topRight = (pixels[inset * width + width - 1 - inset] >> 24) != 0;
+        };
+        skin.showCandidates(host.window, {20, 20, 22, 40}, lines, true);
+        ime::inspectLayer = {};
+        require(bottomLeft == (*position == L'2') && topRight == (*position == L'6'), "QQ anchors 2 and 6");
+    }
+}
+
 void checkStatusLogo(const fs::path& source, const fs::path& root)
 {
     require(ime::skin::importFile(source, root), "import the single-row BPS fixture");
@@ -505,6 +532,7 @@ int wmain(int argc, wchar_t** argv) {
                 if (path.stem() == L"1041976275")
                 {
                     require(fs::exists(active / L"status-overlay0.png"), "QQ status illustration is imported");
+                    checkQQAnchors(root);
                 }
             }
             if (extension == L".bps" || path.stem() == L"像素青苹果喵")

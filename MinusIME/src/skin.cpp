@@ -200,7 +200,7 @@ struct Style
     struct Overlay
     {
         std::unique_ptr<Bitmap> image;
-        int align, x, y, width, height;
+        int anchorX, anchorY, x, y, width, height;
         RECT ink;
     };
 
@@ -420,20 +420,16 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
             }
             width = width ? width : static_cast<int>(image->GetWidth());
             height = height ? height : static_cast<int>(image->GetHeight());
-            // A window-sized picture may contain only a right-side illustration.
-            if (!statusWindow && align % 3 == 0 && x == 0 && width == static_cast<int>(style.image->GetWidth()) &&
-                bounds.left + bounds.right > static_cast<LONG>(image->GetWidth()))
-            {
-                align += 2;
-            }
-            if (align % 3 == 2)
+            // QPYS stores Location.Align by column, from top to bottom.
+            const int anchorX = align / 3, anchorY = align % 3;
+            if (anchorX == 2)
             {
                 rightMargin = std::max(rightMargin, x + width - MulDiv(bounds.left, width, image->GetWidth()) + 5);
             }
             const RECT ink{
                 MulDiv(bounds.left, width, image->GetWidth()), MulDiv(bounds.top, height, image->GetHeight()),
                 MulDiv(bounds.right, width, image->GetWidth()), MulDiv(bounds.bottom, height, image->GetHeight())};
-            style.overlays.push_back({std::move(image), align, x, y, width, height, ink});
+            style.overlays.push_back({std::move(image), anchorX, anchorY, x, y, width, height, ink});
         }
         if (rightMargin)
         {
@@ -650,8 +646,8 @@ void drawOverlays(Graphics& graphics, const Style& style, LONG width, LONG heigh
     {
         const float w = art.width * scale;
         const float h = art.height * scale;
-        const float x = offset(art.align % 3, width - w, art.x * scale);
-        const float y = offset(art.align / 3, height - h, art.y * scale);
+        const float x = offset(art.anchorX, width - w, art.x * scale);
+        const float y = offset(art.anchorY, height - h, art.y * scale);
         graphics.DrawImage(art.image.get(), RectF(x, y, w, h));
     }
 }
@@ -1334,8 +1330,8 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         fixedBottom = 0;
         for (const auto& art : frame.overlays)
         {
-            const int imageSpaceX = art.align % 3 == 2 ? art.width - art.ink.left : art.ink.right;
-            const int imageSpaceY = art.align / 3 == 2 ? art.height - art.ink.top : art.ink.bottom;
+            const int imageSpaceX = art.anchorX == 2 ? art.width - art.ink.left : art.ink.right;
+            const int imageSpaceY = art.anchorY == 2 ? art.height - art.ink.top : art.ink.bottom;
             minWidth = std::max(minWidth, imageSpaceX + std::abs(art.x));
             minHeight = std::max(minHeight, imageSpaceY + std::abs(art.y));
         }
