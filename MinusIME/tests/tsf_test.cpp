@@ -36,6 +36,10 @@ void require(bool condition, const char* operation) {
 void checkOnlineResources()
 {
     using namespace ime::online;
+    constexpr DWORD limit = 64U * 1024 * 1024;
+    require(downloadPercent(512, 0) == -1 && downloadPercent(0, limit) == 0 &&
+                downloadPercent(limit - 1, limit) == 99 && downloadPercent(limit, limit) == 100,
+            "show indeterminate progress or exact percentage up to the dictionary size limit");
     const auto page = [](View url, bool dict) { return site(url, dict) >= 0; };
     for (bool dict : {false, true})
     {

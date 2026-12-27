@@ -14,7 +14,7 @@ namespace
 using Internet = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
 bool fetch(HINTERNET session, const std::wstring& url, const std::filesystem::path& file, DWORD limit,
-           const std::stop_token& stop, bool redirect)
+           const std::stop_token& stop, bool redirect, HWND window)
 {
     const auto slash = url.find(L'/', 8);
     const auto host = url.substr(8, slash - 8);
@@ -45,7 +45,7 @@ bool fetch(HINTERNET session, const std::wstring& url, const std::filesystem::pa
             return false;
         }
         const auto next = qqRedirect(location);
-        return !next.empty() && fetch(session, next, file, limit, stop, false);
+        return !next.empty() && fetch(session, next, file, limit, stop, false, window);
     }
     DWORD expected{};
     size = sizeof(expected);
@@ -57,12 +57,13 @@ bool fetch(HINTERNET session, const std::wstring& url, const std::filesystem::pa
     }
     std::ofstream output(file, std::ios::binary);
     DWORD total{};
+    int percent = -1;
     std::array<char, 32768> buffer;
     while (output && !stop.stop_requested())
     {
         DWORD count{};
         if (!WinHttpReadData(request.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &count) ||
-            count > limit - total)
+            count > (known ? expected : limit) - total)
         {
             return false;
         }
@@ -73,16 +74,22 @@ bool fetch(HINTERNET session, const std::wstring& url, const std::filesystem::pa
         }
         total += count;
         output.write(buffer.data(), count);
+        const int next = downloadPercent(total, known ? expected : 0);
+        if (output && next > percent)
+        {
+            percent = next;
+            PostMessageW(window, progress, percent, 0);
+        }
     }
     return false;
 }
 
-const wchar_t* apply(const std::filesystem::path& file, const std::filesystem::path& local, Scheme scheme, bool dict)
+DownloadResult apply(const std::filesystem::path& file, const std::filesystem::path& local, Scheme scheme, bool dict)
 {
     if (!dict)
     {
-        return skin::importFile(file, local / L"skins") ? L"皮肤已应用，切回输入窗口即可查看。"
-                                                        : L"无法导入皮肤，请检查文件格式和内容。";
+        return skin::importFile(file, local / L"skins") ? DownloadResult{L"皮肤已应用，切回输入窗口即可查看。", true}
+                                                        : DownloadResult{L"无法导入皮肤，请检查文件格式和内容。"};
     }
     const auto merged = local / L"dictionaries" / baseDictionaries[static_cast<size_t>(scheme)][0].file;
     const auto source = selectedSource(scheme, merged);
@@ -90,30 +97,30 @@ const wchar_t* apply(const std::filesystem::path& file, const std::filesystem::p
     switch (importCellDictionary(base, merged, scheme, file, source))
     {
     case CellDictionaryResult::Saved:
-        return L"词库已应用，可在设置中管理。";
+        return {L"词库已应用，可在设置中管理。", true};
     case CellDictionaryResult::Duplicate:
-        return L"已导入同名词库，请先在设置中移除。";
+        return {L"已导入同名词库，请先在设置中移除。"};
     case CellDictionaryResult::InvalidSource:
-        return L"无法导入词库，请检查文件格式和内容。";
+        return {L"无法导入词库，请检查文件格式和内容。"};
     default:
-        return L"无法保存词库，请检查基础码表或稍后重试。";
+        return {L"无法保存词库，请检查基础码表或稍后重试。"};
     }
 }
 
-const wchar_t* run(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict)
+DownloadResult run(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict)
 {
     const auto local = userDirectory();
     GUID guid{};
     wchar_t id[39]{};
     if (local.empty() || FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, id, ARRAYSIZE(id)))
     {
-        return L"无法创建下载目录。";
+        return {L"无法创建下载目录。"};
     }
     const auto folder = local / L"Downloads" / id;
     const auto file = folder / item.name;
     if (!std::filesystem::create_directories(folder))
     {
-        return L"无法创建下载目录。";
+        return {L"无法创建下载目录。"};
     }
     struct Cleanup
     {
@@ -128,22 +135,23 @@ const wchar_t* run(const std::stop_token& stop, HWND window, const Package& item
     Internet session(WinHttpOpen(L"MinusIME", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0),
                      WinHttpCloseHandle);
     if (!session || !WinHttpSetTimeouts(session.get(), 10000, 10000, 15000, 15000) ||
-        !fetch(session.get(), item.url, file, (dict ? 64u : 32u) * 1024 * 1024, stop, item.name.ends_with(L".qcel")))
+        !fetch(session.get(), item.url, file, (dict ? 64u : 32u) * 1024 * 1024, stop, item.name.ends_with(L".qcel"),
+               window))
     {
-        return L"下载失败，请检查网络或文件大小。";
+        return {L"下载失败，请检查网络或文件大小。"};
     }
     // Complete the cancel handshake on the UI thread before changing the user's files.
     if (!SendMessageW(window, applying, 0, 0))
     {
-        return L"已取消下载。";
+        return {L"已取消下载。"};
     }
     return apply(file, local, scheme, dict);
 }
 } // namespace
 
-const wchar_t* download(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict)
+DownloadResult download(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict)
 {
-    const wchar_t* result = L"下载或应用失败，请检查磁盘空间和目录权限。";
+    DownloadResult result{L"下载或应用失败，请检查磁盘空间和目录权限。"};
     if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
     {
         try
@@ -155,6 +163,6 @@ const wchar_t* download(const std::stop_token& stop, HWND window, const Package&
         }
         CoUninitialize();
     }
-    return stop.stop_requested() ? L"已取消下载。" : result;
+    return stop.stop_requested() ? DownloadResult{L"已取消下载。"} : result;
 }
 } // namespace ime::online

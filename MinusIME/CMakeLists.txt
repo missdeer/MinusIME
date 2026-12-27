@@ -44,10 +44,11 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 else()
     set(online_arch x86)
 endif()
-add_executable(MinusOnline WIN32 src/online.cpp src/online.rc src/download.cpp)
+add_executable(MinusOnline WIN32 src/online.cpp src/online_toolbar.cpp src/online.rc src/online.manifest src/download.cpp)
 set_target_properties(MinusOnline PROPERTIES OUTPUT_NAME MinusOnline-${online_arch})
 target_include_directories(MinusOnline SYSTEM PRIVATE "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(MinusOnline PRIVATE ime_engine ime_skin winhttp shell32 ole32 shlwapi version
+    comctl32 gdiplus dwmapi
     "${webview2_SOURCE_DIR}/build/native/${online_arch}/WebView2LoaderStatic.lib")
 add_dependencies(ime_service MinusOnline)
 target_link_libraries(ime_service PUBLIC ime_engine ime_skin ole32 oleaut32 uuid advapi32 user32 gdi32 shell32 gdiplus

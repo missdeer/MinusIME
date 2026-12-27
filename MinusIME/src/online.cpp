@@ -1,10 +1,12 @@
 #include "online.h"
 #include "online_ids.h"
+#include "online_toolbar.h"
 #include "paths.h"
 #include "server.h"
 
 #include <WebView2.h>
 #include <wrl/event.h>
+#include <gdiplus.h>
 
 #include <thread>
 
@@ -38,28 +40,28 @@ struct Browser
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2_18> view;
     std::optional<Package> pending;
-    std::atomic<const wchar_t*> result{};
+    Toolbar toolbar;
+    std::wstring downloadText;
+    std::atomic<DownloadResult> result{};
     std::jthread worker;
     bool closing{};
 
-    void status(const wchar_t* text) const
+    void hint()
     {
-        SetDlgItemTextW(window, IDC_PROGRESS, text);
+        toolbar.status(dict ? L"在官网点击「下载」，确认后即可导入词库"
+                            : L"在官网点击「下载」或「应用」，确认后即可换肤");
     }
 
-    void resize() const
+    void resize()
     {
-        RECT bar{0, 0, 292, 27};
-        MapDialogRect(window, &bar);
+        toolbar.layout();
         RECT area{};
         GetClientRect(window, &area);
-        area.top = bar.bottom;
+        area.top = toolbar.bar.bottom;
         if (controller)
         {
             controller->put_Bounds(area);
         }
-        SetWindowPos(GetDlgItem(window, IDC_PROGRESS), nullptr, 0, 0, std::max(0L, area.right - bar.right - 6),
-                     bar.bottom / 2, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     bool navigate(const wchar_t* uri, bool popup)
@@ -70,6 +72,10 @@ struct Browser
         }
         if (const int index = site(uri, dict); index >= 0)
         {
+            if (!worker.joinable())
+            {
+                hint();
+            }
             CheckRadioButton(window, IDC_QQ, IDC_BAIDU, IDC_QQ + index);
             if (popup)
             {
@@ -87,7 +93,7 @@ struct Browser
             }
             else
             {
-                status(L"仅支持当前类型的官网资源。");
+                toolbar.status(L"仅支持当前类型的官网资源。", State::Error);
             }
         }
         return false;
@@ -105,6 +111,16 @@ struct Browser
             FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE)) ||
             FAILED(settings->put_AreDevToolsEnabled(FALSE)) ||
             FAILED(settings->put_AreDefaultScriptDialogsEnabled(FALSE)) ||
+            FAILED(view->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>(
+                                                [this](ICoreWebView2* sender, IUnknown*) -> HRESULT
+                                                {
+                                                    BOOL back{};
+                                                    sender->get_CanGoBack(&back);
+                                                    EnableWindow(GetDlgItem(window, IDC_BACK), back);
+                                                    return S_OK;
+                                                })
+                                                .Get(),
+                                            &token)) ||
             FAILED(view->add_NavigationStarting(
                 Callback<ICoreWebView2NavigationStartingEventHandler>(
                     [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT
@@ -164,17 +180,19 @@ struct Browser
             FAILED(view->AddScriptToExecuteOnDocumentCreated(baiduClicks, nullptr)))
         {
             view.Reset();
-            status(L"无法初始化浏览器，请更新 Microsoft Edge WebView2 运行时。");
+            toolbar.status(L"无法初始化浏览器，请更新 Microsoft Edge WebView2 运行时。", State::Error);
             return E_FAIL;
         }
         resize();
-        status(L"点击官网的下载或应用按钮，确认后即可应用到减减。");
+        hint();
         const auto index = IsDlgButtonChecked(window, IDC_SOGOU) ? 1 : IsDlgButtonChecked(window, IDC_BAIDU) ? 2 : 0;
         return view->Navigate(home[dict][index]);
     }
 
     void open()
     {
+        toolbar.init(window, scheme == Scheme::Pinyin ? 1 : 2);
+        resize();
         const auto local = userDirectory();
         SetWindowTextW(window,
                        dict ? (scheme == Scheme::Pinyin ? L"在线细胞词库 - 拼音减减" : L"在线细胞词库 - 五笔减减")
@@ -195,39 +213,38 @@ struct Browser
                                             })
                                             .Get())))
                         {
-                            status(L"无法打开 WebView2，请检查运行时和用户目录权限。");
+                            toolbar.status(L"无法打开 WebView2，请检查运行时和用户目录权限。", State::Error);
                         }
                         return S_OK;
                     })
                     .Get())))
         {
-            status(L"无法启动，请安装 Microsoft Edge WebView2 运行时。");
+            toolbar.status(L"无法启动，请安装 Microsoft Edge WebView2 运行时。", State::Error);
         }
     }
 
     void begin(Package item)
     {
-        status((L"正在下载 " + item.name + L"…").c_str());
+        downloadText = L"正在下载  " + item.name;
         worker = std::jthread(
             [this, item = std::move(item)](const std::stop_token& stop)
             {
                 result = download(stop, window, item, scheme, dict);
                 PostMessageW(window, finished, 0, 0);
             });
-        EnableWindow(GetDlgItem(window, IDC_STOP), TRUE);
+        toolbar.status(downloadText.c_str(), State::Download);
     }
 
     void cancel()
     {
-        if (IsWindowEnabled(GetDlgItem(window, IDC_STOP)))
+        if (toolbar.state == State::Download)
         {
             worker.request_stop();
-            EnableWindow(GetDlgItem(window, IDC_STOP), FALSE);
-            status(L"正在取消下载…");
+            toolbar.status(L"正在取消下载…");
         }
     }
 
-    INT_PTR handle(UINT message, WPARAM command)
+    INT_PTR handle(UINT message, WPARAM command, LPARAM param)
     {
         switch (message)
         {
@@ -235,8 +252,54 @@ struct Browser
             open();
             return TRUE;
         case WM_SIZE:
-            resize();
+            if (command != SIZE_MINIMIZED && toolbar.window)
+            {
+                resize();
+            }
             return TRUE;
+        case WM_GETMINMAXINFO:
+            reinterpret_cast<MINMAXINFO*>(param)->ptMinTrackSize = {toolbar.px(480), toolbar.px(420)};
+            return TRUE;
+        case WM_SETTINGCHANGE:
+        case WM_THEMECHANGED:
+            toolbar.theme();
+            resize();
+            break;
+        case WM_NOTIFY:
+            if (reinterpret_cast<NMHDR*>(param)->code == TTN_GETDISPINFOW)
+            {
+                auto* tip = reinterpret_cast<NMTTDISPINFOW*>(param);
+                GetWindowTextW(reinterpret_cast<HWND>(tip->hdr.idFrom), tip->szText, ARRAYSIZE(tip->szText));
+                return TRUE;
+            }
+            if (reinterpret_cast<NMHDR*>(param)->code == NM_CUSTOMDRAW &&
+                toolbar.drawButton(*reinterpret_cast<NMCUSTOMDRAW*>(param)))
+            {
+                SetWindowLongPtrW(window, DWLP_MSGRESULT, CDRF_SKIPDEFAULT);
+                return TRUE;
+            }
+            break;
+        case WM_CTLCOLORSTATIC:
+            if (!toolbar.contrast && reinterpret_cast<HWND>(param) == GetDlgItem(window, IDC_PROGRESS))
+            {
+                return reinterpret_cast<INT_PTR>(toolbar.textColor(reinterpret_cast<HDC>(command)));
+            }
+            break;
+        case WM_PAINT:
+        {
+            PAINTSTRUCT paint{};
+            const auto dc = BeginPaint(window, &paint);
+            toolbar.paint(dc);
+            EndPaint(window, &paint);
+            return TRUE;
+        }
+        case WM_TIMER:
+            if (command == IDC_PROGRESS)
+            {
+                toolbar.refreshLine();
+                return TRUE;
+            }
+            break;
         case WM_COMMAND:
             switch (LOWORD(command))
             {
@@ -280,28 +343,37 @@ struct Browser
                 pending.reset();
             }
             return TRUE;
+        case progress:
+            if (toolbar.state == State::Download && command <= 100)
+            {
+                toolbar.status((downloadText + L"    " + std::to_wstring(command) + L"%").c_str(), State::Download,
+                               static_cast<int>(command));
+            }
+            return TRUE;
         case applying:
             if (!worker.joinable() || worker.get_stop_token().stop_requested())
             {
                 return TRUE;
             }
-            EnableWindow(GetDlgItem(window, IDC_STOP), FALSE);
-            status(dict ? L"下载完成，正在合并词库…" : L"下载完成，正在应用皮肤…");
+            toolbar.status(dict ? L"正在合并词库…" : L"正在应用皮肤…", State::Applying);
             SetWindowLongPtrW(window, DWLP_MSGRESULT, TRUE);
             return TRUE;
         case finished:
-            if (!result.load())
+        {
+            const auto outcome = result.exchange({});
+            if (!outcome.message)
             {
                 return TRUE;
             }
+            const bool cancelled = worker.get_stop_token().stop_requested();
             worker.join();
-            EnableWindow(GetDlgItem(window, IDC_STOP), FALSE);
-            status(result.exchange(nullptr));
+            toolbar.status(outcome.message, cancelled ? State::Info : outcome.success ? State::Success : State::Error);
             if (closing)
             {
                 EndDialog(window, 0);
             }
             return TRUE;
+        }
         case WM_CLOSE:
             if (worker.joinable())
             {
@@ -337,7 +409,7 @@ try
     {
         return FALSE;
     }
-    return browser->handle(message, command);
+    return browser->handle(message, command, param);
 }
 catch (...)
 {
@@ -354,11 +426,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     {
         return 1;
     }
-    SetProcessDPIAware();
+    ULONG_PTR token{};
+    Gdiplus::GdiplusStartupInput input;
+    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
+    {
+        CoUninitialize();
+        return 1;
+    }
     {
         Browser browser{View(__wargv[1]) == L"pinyin" ? Scheme::Pinyin : Scheme::Wubi, View(__wargv[2]) == L"dict"};
         DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_ONLINE), nullptr, dialog, reinterpret_cast<LPARAM>(&browser));
     }
+    Gdiplus::GdiplusShutdown(token);
     CoUninitialize();
     return 0;
 }

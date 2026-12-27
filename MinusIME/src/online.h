@@ -157,5 +157,17 @@ inline std::wstring qqRedirect(View url)
 
 inline constexpr UINT applying = WM_APP + 1;
 inline constexpr UINT finished = WM_APP + 2;
-const wchar_t* download(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict);
+inline constexpr UINT progress = WM_APP + 4;
+
+constexpr int downloadPercent(DWORD total, DWORD expected)
+{
+    return expected ? static_cast<int>(100ULL * total / expected) : -1;
+}
+
+struct DownloadResult
+{
+    const wchar_t* message{};
+    bool success{};
+};
+DownloadResult download(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict);
 } // namespace ime::online
