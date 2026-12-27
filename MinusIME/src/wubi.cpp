@@ -373,17 +373,19 @@ bool WubiTable::promote(std::string_view code, const std::vector<Candidate>& can
     return save(std::move(next));
 }
 
-template <class F> void WubiTable::visit(std::string_view prefix, bool complete, F action) const
+template <class F>
+void WubiTable::visit(std::string_view prefix, bool complete, F action, const Dictionary* extension) const
 {
-    const auto indices = std::views::iota(size_t{}, dictionary_.count_);
+    const auto& dictionary = extension ? *extension : dictionary_;
+    const auto indices = std::views::iota(size_t{}, dictionary.count_);
     const auto begin = std::ranges::lower_bound(indices, prefix, {},
                                                 [&](size_t i)
                                                 {
-                                                    return dictionary_.entryAt(i).code;
+                                                    return dictionary.entryAt(i).code;
                                                 });
     for (auto it = begin; it != indices.end(); ++it)
     {
-        const auto row = dictionary_.entryAt(*it);
+        const auto row = dictionary.entryAt(*it);
         if (complete ? !row.code.starts_with(prefix) : row.code != prefix)
         {
             break;
@@ -393,6 +395,10 @@ template <class F> void WubiTable::visit(std::string_view prefix, bool complete,
             continue;
         }
         action(row.code, row.word, row.score, false);
+    }
+    if (extension)
+    {
+        return;
     }
     for (auto it = changes_.words.lower_bound(prefix); it != changes_.words.end(); ++it)
     {
@@ -545,8 +551,8 @@ WubiStats WubiTable::stats(CharacterSet charset) const
     return s;
 }
 
-std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet charset,
-                                         const InputSettings& options) const
+std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet charset, const InputSettings& options,
+                                         const Dictionary* extension) const
 {
     if (code.empty() || !valid(code))
     {
@@ -558,6 +564,7 @@ std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet cha
         std::wstring_view word;
         double score;
         bool custom;
+        bool extension{};
     };
     std::vector<Match> matches;
     const bool triple = options.triple && code.size() == 2;
@@ -573,40 +580,50 @@ std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet cha
             }
         }
     }
-    visit(code, options.incomplete,
-          [&](std::string_view spelling, std::wstring_view word, double score, bool custom)
-          {
-              if (custom && options.noUserDictionary)
-              {
-                  return;
-              }
-              if (symbol(word))
-              {
-                  if (!options.symbols)
-                  {
-                      return;
-                  }
-              }
-              else if (single(word))
-              {
-                  if (!included(word, charset) || (triple && spelling == code && replacement != table.end()))
-                  {
-                      return;
-                  }
-              }
-              else if (!options.phrases || (options.fullPhrases && code.size() < 4))
-              {
-                  return;
-              }
-              if (spelling != code)
-              {
-                  score *= 0.01 / (1 + double(spelling.size() - code.size()));
-              }
-              matches.push_back({spelling, word, score, custom});
-          });
+    bool supplement = false;
+    const auto collect = [&](std::string_view spelling, std::wstring_view word, double score, bool custom)
+    {
+        if (custom && options.noUserDictionary)
+        {
+            return;
+        }
+        if (symbol(word))
+        {
+            if (!options.symbols)
+            {
+                return;
+            }
+        }
+        else if (single(word))
+        {
+            if (!included(word, charset) || (triple && spelling == code && replacement != table.end()))
+            {
+                return;
+            }
+        }
+        else if (!options.phrases || (options.fullPhrases && code.size() < 4))
+        {
+            return;
+        }
+        if (spelling != code)
+        {
+            score *= 0.01 / (1 + double(spelling.size() - code.size()));
+        }
+        matches.push_back({spelling, word, score, custom, supplement});
+    };
+    visit(code, options.incomplete, collect);
+    if (options.wanxiangExtension && extension && code.size() == 4)
+    {
+        supplement = true;
+        visit(code, false, collect, extension);
+    }
     std::stable_sort(matches.begin(), matches.end(),
                      [&](const Match& a, const Match& b)
                      {
+                         if (a.extension != b.extension)
+                         {
+                             return !a.extension;
+                         }
                          if ((a.code == code) != (b.code == code))
                          {
                              return a.code == code;
@@ -652,6 +669,7 @@ std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet cha
             item.shortCode = it->second;
         }
         item.custom = m.custom;
+        item.extension = m.extension;
         result.push_back(std::move(item));
         if (result.size() == 60)
         {

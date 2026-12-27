@@ -33,6 +33,13 @@ enum class BaseDictionarySource : unsigned
     Count
 };
 
+constexpr const wchar_t* wubiExtensionFile(BaseDictionarySource source)
+{
+    return source >= BaseDictionarySource::RimeXsj  ? L"wanxiang_wubixsj.v1.dict"
+           : source >= BaseDictionarySource::Rime98 ? L"wanxiang_wubi98.v1.dict"
+                                                    : L"wanxiang_wubi86.v1.dict";
+}
+
 struct BaseDictionaryInfo
 {
     const wchar_t* file;

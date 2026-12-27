@@ -7,6 +7,7 @@
 #include <process.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -267,6 +268,84 @@ void testWubiSettings(const std::filesystem::path& scratch)
             "deleting symbols preserves mixed Chinese phrases");
     require(other.remove(false) && other.decode("uute", s.charset, s).empty(),
             "deleting phrases removes mixed Chinese entries");
+
+    const auto extra = scratch / L"extra.dict";
+    std::ofstream(list) << "你\tni\t100\n你\talternate\t300\n我\two\t1\n我你\two ni\t50\n你我\tni wo\t60\n";
+    require(Dictionary::compileWubiExtension(list, source, extra), "compile Wanxiang readings against full codes");
+    const auto extension = Dictionary::load(extra, Scheme::Wubi);
+    require(extension != nullptr, "load compiled extension");
+    const auto singles = extension->decode("trnt");
+    require(singles.size() == 2 && singles.front().text == L"你" &&
+                std::abs(singles.front().score - (1.0 + std::log1p(400))) < 1e-10,
+            "sum weights before log scoring");
+    WubiTable combined(*dict, scratch / L"combined.edits");
+    InputSettings settings;
+    const auto lookup = [&](std::string_view code)
+    {
+        return combined.decode(code, {}, settings, extension.get());
+    };
+    require(lookup("trtr").empty(), "extension defaults off");
+    settings.wanxiangExtension = true;
+    require(!contains(lookup("t"), L"你我") && !contains(lookup("tr"), L"你我") && lookup("trt").empty(),
+            "prefix hints never query the extension");
+    auto added = lookup("trtr");
+    require(added.size() == 2 && added.front().text == L"你我" && added.front().extension,
+            "rank extension words by frequency at four keys");
+    require(combined.promote("trtr", added, 1, false), "manually promote an extension candidate");
+    combined.arrange("trtr", added, settings);
+    require(added.front().text == L"我你", "manual order applies to extension words");
+    settings.phrases = false;
+    require(lookup("trtr").empty(), "respect phrase filtering in extension");
+    settings.phrases = true;
+    const auto duplicates = lookup("trnt");
+    require(duplicates.size() == 3 && duplicates.front().text == L"我" && !duplicates.back().extension,
+            "base weights win for duplicates");
+}
+
+void testWubiExtension(const std::filesystem::path& data)
+{
+    using namespace ime;
+    using Source = BaseDictionarySource;
+    InputSettings options;
+    options.wanxiangExtension = true;
+    std::shared_ptr<const Dictionary> extension;
+    std::wstring_view current;
+    size_t tested = 0;
+    for (unsigned i = 0; i < static_cast<unsigned>(Source::Count); ++i)
+    {
+        const auto file = baseDictionaries[static_cast<size_t>(Scheme::Wubi)][i].file;
+        if (!file)
+        {
+            continue;
+        }
+        const auto source = static_cast<Source>(i);
+        const auto name = wubiExtensionFile(source);
+        if (current != name)
+        {
+            current = name;
+            extension = Dictionary::load(data / name, Scheme::Wubi);
+            require(extension != nullptr, "load Wanxiang Wubi extension");
+            const auto code = source < Source::Rime98 ? "tfyl" : source < Source::RimeXsj ? "tgye" : "tgyt";
+            require(contains(extension->decode(code), L"行为"), "use selected Wubi version's full codes");
+        }
+        const auto base = Dictionary::load(data / file, Scheme::Wubi);
+        require(base != nullptr, "load Wubi base for extension");
+        WubiTable table(*base);
+        const auto code = source < Source::Rime98 ? "urtl" : "urte";
+        const auto items = table.decode(code, {}, options, extension.get());
+        require(contains(items, L"新质生产力"), "supplement each base with the corresponding Wanxiang table");
+        const auto shared = table.decode("gywj", {}, options, extension.get());
+        require(std::ranges::count(shared, L"平方公里", &Candidate::text) == 1, "deduplicate shared words");
+        if (source == Source::Rime)
+        {
+            auto words = table.decode("ggtt", {}, options, extension.get());
+            Association association({}, {});
+            association.rerank("ggtt", words);
+            require(words.front().text == L"五笔" && contains(words, L"开玩笑"), "protect the base after reranking");
+        }
+        ++tested;
+    }
+    require(tested == 15, "test all Wubi base combinations");
 }
 
 void testWubiDictionaries(const std::filesystem::path& data)
@@ -687,6 +766,7 @@ int wmain(int argc, wchar_t** argv) {
         testPinyinOptions(*pinyin);
         testBaiduPinyin(data);
         testWubiDictionaries(data);
+        testWubiExtension(data);
         require(contains(pinyin->decode("nihao"), L"你好"), "pinyin word");
         require(contains(pinyin->decode("jintian"), L"今天"), "pinyin context");
         for (const char* code : {"pinyins", "pinyinsh"}) {

@@ -63,13 +63,14 @@ exit /b 1
 
 :preflight
 set "pinyin=pinyin-aux.txt pinyin.v1.dict qq_pinyin.v1.dict sogou_pinyin.v1.dict baidu_pinyin.v1.dict"
-set "pinyin=%pinyin% wanxiang_pinyin.v1.dict wanxiang-NOTICE.txt wanxiang-LICENSE"
+set "pinyin=%pinyin% wanxiang_pinyin.v1.dict"
 set "pinyin=%pinyin% rime_ice_pinyin.v1.dict rime_ice_pinyin.txt rime_ice-NOTICE.txt"
 set "wubi=wubi.v1.dict qq_wubi86.v1.dict sogou_wubi86.v1.dict baidu_wubi.v1.dict"
 set "wubi=%wubi% jidian_wubi86.v1.dict jidian-LICENSE"
 set "wubi=%wubi% wubi98.v1.dict qq_wubi98.v1.dict sogou_wubi98.v1.dict baidu_wubi98.v1.dict jidian_wubi98.v1.dict"
 set "wubi=%wubi% wubixsj.v1.dict qq_wubixsj.v1.dict sogou_wubixsj.v1.dict baidu_wubixsj.v1.dict jidian_wubixsj.v1.dict"
 set "wubi=%wubi% wubi98-codes.txt wubixsj-codes.txt wubi-codes-NOTICE.txt wubi98-LICENSE"
+set "wubi=%wubi% wanxiang_wubi86.v1.dict wanxiang_wubi98.v1.dict wanxiang_wubixsj.v1.dict"
 if "%product%"=="PinyinMinus" set "wubi="
 if "%product%"=="WubiMinus" set "pinyin="
 call :check "%arch%" "%nativeReg%"
@@ -119,7 +120,7 @@ if /i not "%action%"=="uninstall" (
         echo Missing "%package%\LICENSE"
         exit /b 1
     )
-    for %%F in (association.txt association.bin association-NOTICE.txt %pinyin% %wubi%) do (
+    for %%F in (association.txt association.bin association-NOTICE.txt wanxiang-NOTICE.txt wanxiang-LICENSE %pinyin% %wubi%) do (
         if not exist "%package%\data\%%F" (
             echo Missing "%package%\data\%%F"
             exit /b 1

@@ -99,9 +99,8 @@ BaseDictionarySource selectedSource(Scheme scheme, const std::filesystem::path& 
                                                                                            : BaseDictionarySource::Rime;
 }
 
-std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource source, const std::filesystem::path& data)
+std::filesystem::path dictionaryPath(const std::filesystem::path& data, const wchar_t* name)
 {
-    const auto name = baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(source)].file;
     if (!name)
     {
         return {};
@@ -117,6 +116,11 @@ std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource sou
         }
     }
     return data / name;
+}
+
+std::filesystem::path baseDictionaryPath(Scheme scheme, BaseDictionarySource source, const std::filesystem::path& data)
+{
+    return dictionaryPath(data, baseDictionaries[static_cast<size_t>(scheme)][static_cast<size_t>(source)].file);
 }
 
 std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& data,
@@ -579,6 +583,7 @@ class Service final : public ITfTextInputProcessorEx,
             }
         }
         wubi_.reset();
+        wubiExtension_.reset();
         dictionary_.reset();
         eatenKeys_.fill(false);
         return result;
@@ -901,6 +906,18 @@ class Service final : public ITfTextInputProcessorEx,
         return file;
     }
 
+    void refreshWubiExtension()
+    {
+        if (!wubi_ || !settings_.wanxiangExtension)
+        {
+            wubiExtension_.reset();
+            return;
+        }
+        const auto source = selectedSource(Scheme::Wubi, mergedDictionary_);
+        wubiExtension_ =
+            Dictionary::load(dictionaryPath(dataDirectory_, wubiExtensionFile(source)), Scheme::Wubi, wubiExtension_);
+    }
+
     void refreshDictionary()
     {
         auto next = dictionaryFor(profile_.scheme, dataDirectory_, mergedDictionary_);
@@ -914,6 +931,7 @@ class Service final : public ITfTextInputProcessorEx,
         {
             const auto source = selectedSource(profile_.scheme, mergedDictionary_);
             wubi_.emplace(*dictionary_, editFile(source));
+            refreshWubiExtension();
         }
     }
 
@@ -941,6 +959,7 @@ class Service final : public ITfTextInputProcessorEx,
             else
             {
                 learning_.front().association.useUserDictionary(!settings_.noUserDictionary);
+                refreshWubiExtension();
             }
         }
     }
@@ -1772,7 +1791,7 @@ class Service final : public ITfTextInputProcessorEx,
             {
                 wubi_->reload();
             }
-            candidates = wubi_ ? wubi_->decode(spelling, settings_.charset, settings_)
+            candidates = wubi_ ? wubi_->decode(spelling, settings_.charset, settings_, wubiExtension_.get())
                                : dictionary_->decode(spelling, settings_.charset, settings_);
             association.rerank(spelling, candidates, candidatesPerPage(), fourCodeFrequency(spelling));
             if (profile_.scheme == Scheme::Pinyin)
@@ -2623,6 +2642,7 @@ class Service final : public ITfTextInputProcessorEx,
     std::filesystem::path dataDirectory_;
     std::filesystem::path mergedDictionary_;
     std::shared_ptr<const Dictionary> dictionary_;
+    std::shared_ptr<const Dictionary> wubiExtension_;
     std::optional<WubiTable> wubi_;
     std::list<LearningSession> learning_;
     std::string code_;

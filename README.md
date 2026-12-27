@@ -33,6 +33,8 @@ deploy.bat check
 
 右键单击状态窗，在「基础码表」中切换词库。拼音和五笔分别保存选择，默认均使用 Rime。拼音有 6 份基础词库。五笔有 5 个词库来源，每个来源都可选 86 版、98 版或新世纪版，共 15 份。
 
+五笔减减可在「设置 → 系统设置」中勾选[启用万象扩展词库](MinusIME/README.md#万象五笔扩展词库)。输入第四码时，输入法会按当前五笔版本补充万象候选。
+
 | 基础码表 | 来源 | 词库许可证 |
 | --- | --- | --- |
 | Rime拼音 | [Rime 袖珍简化字拼音](https://github.com/rime/rime-pinyin-simp/tree/0c6861ef7420ee780270ca6d993d18d4101049d0)，源自 Android Pinyin IME | [Apache-2.0](MinusIME/data/pinyin-LICENSE) |

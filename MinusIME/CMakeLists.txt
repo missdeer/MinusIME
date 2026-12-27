@@ -54,6 +54,9 @@ function(compile_dictionary name mode source)
         set(scheme wubi)
         set(input "${dictionary_dir}/${source}")
         set(code_table ${ARGN})
+    elseif(mode STREQUAL "wubi-extension")
+        set(scheme wubi)
+        set(code_table ${ARGN})
     endif()
     set(output "${dictionary_dir}/${name}.v1.dict")
     add_custom_command(OUTPUT "${output}"
@@ -77,8 +80,10 @@ compile_dictionary(sogou_wubi86 wubi sogou_wubi86.txt priority-tsv)
 compile_dictionary(baidu_wubi wubi baidu_wubi.txt tsv)
 compile_dictionary(jidian_wubi86 wubi wubi86_jidian.dict.yaml)
 set(wubi86_dicts ${wubi_dicts})
+compile_dictionary(wanxiang_wubi86 wubi-extension wanxiang_pinyin.txt "${CMAKE_CURRENT_SOURCE_DIR}/data/wubi86.dict.yaml")
 foreach(version IN ITEMS 98 xsj)
     set(mapping "${CMAKE_CURRENT_SOURCE_DIR}/data/wubi${version}-codes.txt")
+    compile_dictionary(wanxiang_wubi${version} wubi-extension wanxiang_pinyin.txt "${mapping}")
     foreach(base IN LISTS wubi86_dicts)
         string(REGEX REPLACE "wubi(86)?\\.v1\\.dict$" "wubi${version}" name "${base}")
         compile_dictionary(${name} recode-wubi "${base}" "${mapping}")
@@ -86,11 +91,10 @@ foreach(version IN ITEMS 98 xsj)
 endforeach()
 
 # Include the Rime Ice source alongside its compiled dictionary.
-set(common_data association.txt association.bin association-NOTICE.txt)
+set(common_data association.txt association.bin association-NOTICE.txt wanxiang-NOTICE.txt wanxiang-LICENSE)
 set(pinyin_data
     cnchar-LICENSE pinyin-aux.txt
     pinyin_simp.dict.yaml pinyin-AUTHORS pinyin-LICENSE
-    wanxiang-NOTICE.txt wanxiang-LICENSE
     rime_ice_pinyin.txt rime_ice-NOTICE.txt)
 set(wubi_data wubi86.dict.yaml wubi-AUTHORS wubi-LICENSE wubi-GPL-3.0 jidian-LICENSE
     wubi98-codes.txt wubixsj-codes.txt wubi-codes-NOTICE.txt wubi98-LICENSE)
@@ -123,7 +127,8 @@ function(portable_package scheme product title example)
         COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x86/${product}.dll" ${product}/bin/${product}-x86.dll
         COMMAND ${CMAKE_COMMAND} -E copy "${staged}/x64/LICENSE" "${staged}/x64/miniz-LICENSE" ${product}/bin/
         COMMAND ${CMAKE_COMMAND} -E copy ${sources} ${product}/bin/data/
-        COMMAND ${product}/deploy.bat check
+        # Ninja may put long command lists in a batch file. Return to it for the ZIP step.
+        COMMAND call "${product}\\deploy.bat" check
         COMMAND ${CMAKE_COMMAND} -E tar cf "${staged}/${product}-${PROJECT_VERSION}-portable.zip" --format=zip --
             ${product}/install.bat ${product}/uninstall.bat ${product}/deploy.bat ${product}/README.txt
             ${product}/bin/${product}-x64.dll ${product}/bin/${product}-x86.dll

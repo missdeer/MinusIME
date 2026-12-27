@@ -147,6 +147,7 @@ constexpr void wubiFields(InputSettings& s, auto field)
     field(IDC_FIRST_PAGE, s.candidatesPerPage, Control::Spin, 1, 9);
     field(IDC_FONT_SIZE, s.fontSize, Control::Combo, 0, 2);
     field(IDC_ORDER, s.order, Control::Radio, 0, 3);
+    field(IDC_WANXIANG_EXTENSION, s.wanxiangExtension);
 }
 
 template <bool Pinyin> constexpr void fields(InputSettings& s, auto field)
@@ -188,7 +189,8 @@ template <bool Pinyin> bool loadConfig(InputSettings& s)
     DWORD bytes = sizeof(config);
     if (RegGetValueW(HKEY_CURRENT_USER, settingsKey, Pinyin ? L"PinyinV2" : L"WubiV2", RRF_RT_REG_BINARY, nullptr,
                      &config, &bytes) != ERROR_SUCCESS ||
-        bytes != sizeof(config))
+        // Older WubiV2 records lack the final, opt-in extension checkbox.
+        (bytes != sizeof(config) && (Pinyin || bytes != sizeof(config) - 1)))
     {
         return false;
     }

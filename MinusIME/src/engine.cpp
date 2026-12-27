@@ -11,6 +11,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -470,11 +471,9 @@ Dictionary::Record Dictionary::recordAt(size_t index) const
 
 namespace
 {
-bool readSource(const std::filesystem::path& source, Scheme scheme, Dictionary::SourceFormat format,
-                std::vector<SourceEntry>& entries)
+bool readSourceRows(const std::filesystem::path& source, Scheme scheme, Dictionary::SourceFormat format, auto emit)
 {
     using SourceFormat = Dictionary::SourceFormat;
-    size_t remaining = maxAlternateSpellings;
     std::ifstream input(source);
     std::string line;
     bool started = format != SourceFormat::Rime;
@@ -543,6 +542,20 @@ bool readSource(const std::filesystem::path& source, Scheme scheme, Dictionary::
                 }
             }
         }
+        if (!emit(std::move(word), std::move(code), weight))
+        {
+            return false;
+        }
+    }
+    return !input.bad();
+}
+
+bool readSource(const std::filesystem::path& source, Scheme scheme, Dictionary::SourceFormat format,
+                std::vector<SourceEntry>& entries)
+{
+    size_t remaining = maxAlternateSpellings;
+    const auto append = [&](std::wstring word, std::string code, unsigned weight)
+    {
         const double score = 1.0 + std::log1p(weight);
         if (scheme == Scheme::Pinyin)
         {
@@ -557,8 +570,9 @@ bool readSource(const std::filesystem::path& source, Scheme scheme, Dictionary::
         {
             entries.push_back({std::move(code), std::move(word), score, 0});
         }
-    }
-    return !input.bad() && !entries.empty();
+        return true;
+    };
+    return readSourceRows(source, scheme, format, append) && !entries.empty();
 }
 
 bool writeUniqueDictionary(std::vector<SourceEntry>& entries, const std::filesystem::path& destination, Scheme scheme)
@@ -585,6 +599,64 @@ bool Dictionary::compile(const std::filesystem::path& source, const std::filesys
 {
     std::vector<SourceEntry> entries;
     return readSource(source, scheme, format, entries) && writeDictionary(entries, destination, scheme);
+}
+
+bool Dictionary::compileWubiExtension(const std::filesystem::path& source, const std::filesystem::path& codes,
+                                      const std::filesystem::path& destination)
+{
+    std::vector<SourceEntry> characters;
+    if (!readSource(codes, Scheme::Wubi, codes.extension() == L".yaml" ? SourceFormat::Rime : SourceFormat::Tsv,
+                    characters))
+    {
+        return false;
+    }
+    std::unordered_map<std::wstring_view, std::string_view> stems;
+    for (const auto& row : characters)
+    {
+        if (row.word.size() == (IS_HIGH_SURROGATE(row.word.front()) ? 2u : 1u) && row.code.size() <= 4 &&
+            !row.code.contains('z'))
+        {
+            auto& stem = stems[row.word];
+            if (row.code.size() > stem.size())
+            {
+                stem = row.code;
+            }
+        }
+    }
+    // Sum readings before scoring, without generating alternate Pinyin spellings.
+    std::unordered_map<std::wstring, uint64_t> frequencies;
+    const auto count = [&](std::wstring word, const std::string&, unsigned weight)
+    {
+        frequencies[std::move(word)] += weight;
+        return true;
+    };
+    if (!readSourceRows(source, Scheme::Wubi, SourceFormat::Tsv, count))
+    {
+        return false;
+    }
+    std::vector<SourceEntry> entries;
+    entries.reserve(frequencies.size());
+    size_t missing = 0, shortCodes = 0;
+    for (const auto& [word, frequency] : frequencies)
+    {
+        const bool single = word.size() == (IS_HIGH_SURROGATE(word.front()) ? 2u : 1u);
+        auto code = single ? std::string(stems[word]) : encodeWubi(word, stems);
+        if (code.empty())
+        {
+            ++missing;
+        }
+        else if (code.size() < 4)
+        {
+            ++shortCodes;
+        }
+        else
+        {
+            entries.push_back({std::move(code), word, 1.0 + std::log1p(frequency), 0});
+        }
+    }
+    std::printf("Wubi extension: %zu entries, %zu missing codes, %zu short-only characters\n", entries.size(), missing,
+                shortCodes);
+    return writeDictionary(entries, destination, Scheme::Wubi);
 }
 
 bool Dictionary::recodeWubi(const std::filesystem::path& base, const std::filesystem::path& codes,
@@ -1913,6 +1985,10 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
     std::stable_sort(candidates.begin(), end,
                      [](const Candidate& left, const Candidate& right)
                      {
+                         if (left.extension != right.extension)
+                         {
+                             return !left.extension;
+                         }
                          return left.score > right.score;
                      });
     if (pinyin_ && options_.pinWords && useUserDictionary_ && userSizes_[typingKind] && !fourCodeFrequency &&

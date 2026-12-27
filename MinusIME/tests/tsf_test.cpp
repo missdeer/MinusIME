@@ -424,9 +424,12 @@ void changeSettings(HWND host, bool wubi, bool apply, bool disableDigits = false
                              return;
                          }
                          auto general = PropSheet_GetCurrentPageHwnd(dialog);
-                         action.observed = IsWindowEnabled(GetDlgItem(general, IDC_FOUR_CODE_FREQUENCY)) &&
-                                           IsDlgButtonChecked(general, IDC_PHRASES) &&
-                                           IsDlgButtonChecked(general, IDC_SYMBOLS);
+                         action.observed =
+                             IsWindowEnabled(GetDlgItem(general, IDC_FOUR_CODE_FREQUENCY)) &&
+                             IsDlgButtonChecked(general, IDC_PHRASES) && IsDlgButtonChecked(general, IDC_SYMBOLS) &&
+                             IsWindowEnabled(GetDlgItem(general, IDC_WANXIANG_EXTENSION)) &&
+                             !!IsDlgButtonChecked(general, IDC_WANXIANG_EXTENSION) == action.disableDigits;
+                         SendDlgItemMessageW(general, IDC_WANXIANG_EXTENSION, BM_CLICK, 0, 0);
                          CheckDlgButton(general, IDC_MUTE_ERRORS, BST_UNCHECKED);
                          PropSheet_SetCurSel(dialog, nullptr, 1);
                          auto keys = PropSheet_GetCurrentPageHwnd(dialog);
@@ -803,8 +806,9 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     key(VK_ESCAPE);
     require(store.text == L"我", "cancel removes only the preedit");
     require(RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, settingsName, REG_BINARY, horizontal.data(),
-                            static_cast<DWORD>(horizontal.size())) == ERROR_SUCCESS,
-            "simulate another host selecting horizontal layout");
+                            static_cast<DWORD>(horizontal.size() - (profile.scheme == ime::Scheme::Wubi ? 1 : 0))) ==
+                ERROR_SUCCESS,
+            "reload horizontal layout including the previous WubiV2 format");
     check(threadFocus->OnSetThreadFocus(), "reload layout on thread focus");
     require(popupWithText(L"中  全  。，  皮") == status, "reloading only the layout preserves temporary full width");
     shortcut(VK_SHIFT, VK_SPACE);
@@ -960,6 +964,15 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
         }
         changeSettings(host, true, true);
         restoreFocus();
+        for (const char letter : std::string_view("GYWJ"))
+        {
+            key(letter);
+        }
+        require(popupWithText(L"1. 平方公里"), "enable the Wanxiang extension through the Wubi settings page");
+        key(VK_ESCAPE);
+        checkDictionary(Source::Rime98, "RWLD", L"1. 白俄罗斯");
+        checkDictionary(Source::JidianXsj, "RWLA", L"1. 白俄罗斯");
+        checkDictionary(Source::Rime, "RWLA", L"1. 白俄罗斯");
         click(ime::StatusButton::Punctuation);
         for (auto mark : {L',', L'.'})
         {

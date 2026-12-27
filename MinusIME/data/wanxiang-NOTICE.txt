@@ -8,3 +8,9 @@ https://creativecommons.org/licenses/by/4.0/ （全文见 wanxiang-LICENSE）
 拼音减减将 zi、jichu、duoyin、diming 四份 .lite.dict.yaml 去除表头后按此顺序合并。
 缺失词频按 0 处理，跳过词频为 10s 的一条无效记录。相同词条和拼音取最高词频，
 保留不同读音。编译时生成简拼位图、兼容拼写和对数分数，输出为 wanxiang_pinyin.v1.dict。
+
+五笔减减从同一份合并词表生成 wanxiang_wubi86.v1.dict、wanxiang_wubi98.v1.dict 和
+wanxiang_wubixsj.v1.dict。相同文字的不同读音先累加原始词频，再计算对数分数。
+按对应版本的单字最长码生成四码词条，跳过缺码记录及只有短码的单字。
+86 版编码来自 Rime 五笔 86（见 wubi-AUTHORS 和 wubi-LICENSE），98 版和新世纪版
+编码来源及许可见 wubi-codes-NOTICE.txt。万象词汇和词频仍按 CC BY 4.0 授权。

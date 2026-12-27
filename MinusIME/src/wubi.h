@@ -30,7 +30,8 @@ class WubiTable
     bool restore();
     bool promote(std::string_view code, const std::vector<Candidate>& candidates, size_t index, bool one);
     WubiStats stats(CharacterSet charset) const;
-    std::vector<Candidate> decode(std::string_view code, CharacterSet charset, const InputSettings& options) const;
+    std::vector<Candidate> decode(std::string_view code, CharacterSet charset, const InputSettings& options,
+                                  const Dictionary* extension = nullptr) const;
     void arrange(std::string_view code, std::vector<Candidate>& items, const InputSettings& options) const;
 
   private:
@@ -45,7 +46,8 @@ class WubiTable
     const Words& triples() const;
     mutable Words generated_;
     bool included(std::wstring_view word, CharacterSet charset) const;
-    template <class F> void visit(std::string_view prefix, bool complete, F action) const;
+    template <class F>
+    void visit(std::string_view prefix, bool complete, F action, const Dictionary* extension = nullptr) const;
     const Dictionary& dictionary_;
     std::filesystem::path file_;
     std::filesystem::file_time_type modified_{};

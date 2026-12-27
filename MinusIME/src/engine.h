@@ -47,6 +47,7 @@ struct InputSettings
     bool noShiftSelection{};
     bool phrases{true};
     bool fullPhrases{};
+    bool wanxiangExtension{};
     bool codeHints{};
     bool highlightShort{};
     bool demoteShort{};
@@ -128,6 +129,7 @@ struct Candidate
     std::string spelling;
     std::string shortCode;
     bool custom{};
+    bool extension{};
 };
 
 std::vector<Candidate> chineseNumberCandidates(std::string_view digits);
@@ -158,6 +160,8 @@ class Dictionary
                         SourceFormat format = SourceFormat::Rime);
     static bool recodeWubi(const std::filesystem::path& base, const std::filesystem::path& codes,
                            const std::filesystem::path& destination);
+    static bool compileWubiExtension(const std::filesystem::path& source, const std::filesystem::path& codes,
+                                     const std::filesystem::path& destination);
     static bool merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
                       const std::vector<std::pair<std::string, std::wstring>>& additions);
     std::vector<Candidate> decode(std::string_view code, CharacterSet charset = CharacterSet::Unrestricted,
