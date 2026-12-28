@@ -26,7 +26,7 @@ namespace
 
 constexpr size_t maxConfig = 512 * 1024;
 constexpr size_t maxImage = 16 * 1024 * 1024;
-constexpr std::array names{L"horizontal", L"vertical", L"status"};
+constexpr std::array names{L"horizontal", L"vertical", L"status", L"composition"};
 using Properties = std::map<std::wstring, std::wstring, std::less<>>;
 using Insets = std::array<int, 4>;
 using View = std::wstring_view;
@@ -68,7 +68,7 @@ struct Skin
     };
 
     std::wstring name, author, source;
-    std::array<Style, 3> windows;
+    std::array<Style, names.size()> windows;
     SIZE statusSize{};
     int opacity = 255;
     Insets logo{};
@@ -569,7 +569,14 @@ Skin qq(const Entries& entries)
     const auto divided = xml(entries, L"skinConfig-divide-ver2.0.xml");
     const auto* dialog = control(united, L"UniteDialog");
     auto horizontal = qqStyle(entries, dialog, dialog);
-    auto vertical = qqStyle(entries, control(divided, L"CandDialog"), control(divided, L"CompDialog"));
+    const auto* composition = control(divided, L"CompDialog");
+    auto vertical = qqStyle(entries, control(divided, L"CandDialog"), composition);
+    // A zero top inset leaves the upper border to the adjoining composition bitmap.
+    Style header;
+    if (vertical.image && vertical.slice && (*vertical.slice)[1] == 0 && (*vertical.slice)[3] > 0)
+    {
+        header = qqStyle(entries, composition);
+    }
     horizontal.compact = vertical.compact = true;
     if (!horizontal.image)
     {
@@ -588,7 +595,7 @@ Skin qq(const Entries& entries)
     Skin skin{std::wstring(get(metadata.child(L"FILE").attributes, L"name")),
               std::wstring(get(metadata.child(L"AUTHOR").attributes, L"author")),
               L"qpys",
-              {std::move(horizontal), std::move(vertical), qqStyle(entries, status)}};
+              {std::move(horizontal), std::move(vertical), qqStyle(entries, status), std::move(header)}};
     if (status)
     {
         const auto dialogSize = qqMember(*status, L"Size");
@@ -1019,6 +1026,10 @@ std::wstring manifest(const Skin& skin, View file)
     for (size_t i = 0; i < names.size(); ++i)
     {
         const auto& style = skin.windows[i];
+        if (i == 3 && !style.image)
+        {
+            continue;
+        }
         text.append(L"\r\n[").append(names[i]).append(L"]\r\n");
         const auto addInsets = [&add](View key, const std::optional<Insets>& insets)
         {

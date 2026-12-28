@@ -1057,6 +1057,7 @@ struct SkinWindows::State
     Popup status;
     Style horizontal;
     Style vertical;
+    Style composition;
     Style bar;
     std::filesystem::path folder;
     std::array<RECT, 4> buttonRects{};
@@ -1100,6 +1101,7 @@ struct SkinWindows::State
         }
         horizontal = {};
         vertical = {};
+        composition = {};
         bar = {};
         if (gdiplus)
         {
@@ -1458,11 +1460,14 @@ void SkinWindows::load(const std::filesystem::path& root)
     }
     auto horizontal = folder.empty() ? Style{} : loadStyle(folder, L"horizontal");
     auto vertical = folder.empty() ? Style{} : loadStyle(folder, L"vertical");
+    auto composition =
+        vertical.compact && vertical.image && !vertical.slices[1] ? loadStyle(folder, L"composition") : Style{};
     auto bar = folder.empty() ? Style{} : loadStyle(folder, L"status");
     state_->candidates.stop();
     state_->status.stop();
     state_->horizontal = std::move(horizontal);
     state_->vertical = std::move(vertical);
+    state_->composition = std::move(composition);
     state_->bar = std::move(bar);
     state_->folder = std::move(folder);
 }
@@ -1590,15 +1595,23 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     float widest = 0;
     int textBottom = 0;
     int firstCandidate = 0;
+    const auto& composition = state_->composition;
+    const bool split = !horizontal && hasCode && composition.image;
+    int compositionHeight = 0;
     const auto layout = [&](const Style& frame)
     {
         const auto candidateInsets = horizontalInsets(frame.margins);
-        const auto codeInsets = frame.codeMargins ? horizontalInsets(*frame.codeMargins) : candidateInsets;
-        const auto& codeMargins = frame.codeMargins ? *frame.codeMargins : frame.margins;
+        const auto& codeMargins = split ? composition.margins : frame.codeMargins ? *frame.codeMargins : frame.margins;
+        const auto codeInsets = horizontalInsets(codeMargins);
         const int top = std::min(availableHeight / 5, int(codeMargins[1] * scale));
         const int candidateGap = std::min(availableHeight / 5, int(frame.candidateGap * scale));
         int candidateTop = top + candidateGap + (hasCode ? lineHeight : 0);
-        if (frame.baiduCandidate && frame.codeMargins && !hasCode)
+        if (split)
+        {
+            compositionHeight = std::min(availableHeight - 1, top + lineHeight + int(codeMargins[3] * scale));
+            candidateTop = compositionHeight + std::min(availableHeight / 5, int(frame.margins[1] * scale));
+        }
+        else if (frame.baiduCandidate && frame.codeMargins && !hasCode)
         {
             // Center MinusIME's single row between the two BPS text rows.
             candidateTop = top + (lineHeight + candidateGap) / 2;
@@ -1689,7 +1702,8 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const int bottom = bottomPadding(frame.margins[3]);
     const LONG width = std::clamp(std::max(std::lround(minWidth * scale), long(std::ceil(widest))), 1L, long(limit));
     const LONG height =
-        std::clamp(std::max(std::lround(minHeight * scale), long(textBottom + bottom)), 1L, long(availableHeight));
+        std::clamp(std::max(compositionHeight + std::lround(minHeight * scale), long(textBottom + bottom)), 1L,
+                   long(availableHeight));
     POINT location{std::clamp(caret.left, area.left, area.right - width), caret.bottom + 3};
     if (location.y + height > area.bottom)
     {
@@ -1707,13 +1721,20 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
                      SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
     }
     auto& popup = state_->candidates;
-    const auto paint = [=, &popup, &frame, &renderer](const std::wstring* label, std::span<const skin::TextRun> content)
+    const auto paint =
+        [=, &popup, &frame, &composition, &renderer](const std::wstring* label, std::span<const skin::TextRun> content)
     {
         return showLayer(popup, location, {width, height}, label, renderer, content,
                          [&](Graphics& graphics)
                          {
-                             drawFrame(graphics, frame, width, height, scale, popup.started, header);
-                             drawOverlays(graphics, frame, width, height, scale, popup.started);
+                             if (compositionHeight)
+                             {
+                                 drawFrame(graphics, composition, width, compositionHeight, scale, popup.started);
+                                 graphics.TranslateTransform(0, float(compositionHeight));
+                             }
+                             drawFrame(graphics, frame, width, height - compositionHeight, scale, popup.started,
+                                       header);
+                             drawOverlays(graphics, frame, width, height - compositionHeight, scale, popup.started);
                          });
     };
     if (paint(&text, runs) && frame.interval)

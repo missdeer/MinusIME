@@ -329,6 +329,34 @@ void checkSkinFonts(const fs::path& root)
             "only trusted font sources are available");
 }
 
+void checkQQSplitFrame(const fs::path& source, const fs::path& root)
+{
+    require(ime::skin::importFile(source, root), "import split QQ background");
+    Host host;
+    ime::SkinWindows skin;
+    skin.load(root);
+    const ime::SkinLine lines[]{{L"sgg", ime::SkinText::Code}, {L"1. 杠", ime::SkinText::Selected}};
+    bool checked = false;
+    ime::inspectLayer = [&](HDC dc, std::span<const DWORD> pixels, HICON)
+    {
+        BITMAP bitmap{};
+        require(GetObjectW(GetCurrentObject(dc, OBJ_BITMAP), sizeof(bitmap), &bitmap), "QQ split surface");
+        const int width = bitmap.bmWidth;
+        require(!pixels.front() && !pixels[width - 1] && pixels[width / 2] == 0xffff0000,
+                "QQ composition supplies both rounded top corners");
+        require(!pixels.back() && !pixels[pixels.size() - width] && pixels[pixels.size() - width / 2] == 0xff0000ff,
+                "QQ candidates retain both rounded bottom corners");
+        for (int y = 0; y < bitmap.bmHeight; ++y)
+        {
+            require((pixels[y * width + width / 2] >> 24) == 255, "no seam between QQ backgrounds");
+        }
+        checked = true;
+    };
+    skin.showCandidates(host.window, {20, 20, 22, 40}, lines, false);
+    ime::inspectLayer = {};
+    require(checked, "inspect split QQ background");
+}
+
 void checkQQAnchors(const fs::path& root)
 {
     const auto manifest = root / selected(root) / L"skin.ini";
@@ -639,6 +667,7 @@ int wmain(int argc, wchar_t** argv) {
             }
         } cleanup{root};
         checkSogouText(root);
+        checkQQSplitFrame(fs::path(argv[2]).parent_path() / L"split.qpys", root);
         checkStatusLogo(argv[2], root);
         require(ime::skin::importFile(fs::path(argv[2]).parent_path() / L"animated.bps", root), "animated BPS");
         checkAnimation(root, L"2,28");
