@@ -44,6 +44,12 @@ uint32_t little32(View bytes, size_t offset)
     return uint32_t(value[0]) | uint32_t(value[1]) << 8 | uint32_t(value[2]) << 16 | uint32_t(value[3]) << 24;
 }
 
+uint16_t little16(View bytes, size_t offset)
+{
+    const auto value = slice(bytes, offset, 2);
+    return uint16_t(value[0]) | uint16_t(value[1]) << 8;
+}
+
 bool magic(View bytes, std::string_view signature)
 {
     return bytes.size() >= signature.size() && std::memcmp(bytes.data(), signature.data(), signature.size()) == 0;
@@ -218,6 +224,110 @@ Entries encryptedSsf(View data)
     return entries;
 }
 
+// Duckling Wubi stores one 16-byte XOR key in the engine (Duckling64.dll .rdata 0x1800a9880)
+// and applies it to the head of every deflate stream, to whole entry names, and to nothing else.
+constexpr std::array<BYTE, 16> sknKey{0x0f, 0x5c, 0x2d, 0x9e, 0x94, 0x4e, 0x14, 0x7b,
+                                      0x13, 0x4e, 0x28, 0x75, 0x87, 0x65, 0x63, 0x68};
+constexpr size_t sknCiphered = 0x104;
+
+Bytes sknStream(View data, size_t offset, size_t count)
+{
+    const auto source = slice(data, offset, count);
+    Bytes content(source.begin(), source.end());
+    const size_t head = std::min(content.size(), sknCiphered);
+    for (size_t index = 0; index < head; ++index)
+    {
+        content[index] = static_cast<BYTE>(content[index] ^ sknKey[index % sknKey.size()]);
+    }
+    return content;
+}
+
+std::wstring sknName(View bytes)
+{
+    std::wstring name(bytes.size(), L'\0');
+    for (size_t index = 0; index < bytes.size(); ++index)
+    {
+        const auto value = static_cast<BYTE>(bytes[index] ^ sknKey[index % sknKey.size()]);
+        require(value >= 0x20 && value <= 0x7e);
+        name[index] = static_cast<wchar_t>(value);
+    }
+    return name;
+}
+
+Bytes rawInflate(View compressed, size_t size)
+{
+    require(size && size <= maxBytes);
+    struct Stream
+    {
+        mz_stream zip{};
+        ~Stream()
+        {
+            mz_inflateEnd(&zip);
+        }
+    } stream;
+    require(mz_inflateInit2(&stream.zip, -15) == MZ_OK);
+    stream.zip.next_in = compressed.data();
+    stream.zip.avail_in = static_cast<mz_uint>(compressed.size());
+    Bytes plain(size);
+    stream.zip.next_out = plain.data();
+    stream.zip.avail_out = static_cast<mz_uint>(size);
+    require(mz_inflate(&stream.zip, MZ_FINISH) == MZ_STREAM_END && stream.zip.avail_out == 0 &&
+            stream.zip.avail_in == 0);
+    return plain;
+}
+
+Entries readSkn(View data)
+{
+    // The container mirrors ZIP with "ZC" magics: ZC\x03\x04 local, ZC\x01\x02 central,
+    // ZC\x05\x06 end of central directory. The engine accepts "PK" magics too; vendor skins use "ZC".
+    constexpr uint32_t localHeader = 0x0403435a;
+    constexpr uint32_t centralHeader = 0x0201435a;
+    constexpr uint32_t endOfDirectory = 0x0605435a;
+    size_t footer = data.size() >= 22 ? data.size() - 22 : 0;
+    for (;; footer = footer ? footer - 1 : 0)
+    {
+        if (little32(data, footer) == endOfDirectory)
+        {
+            break;
+        }
+        require(footer);
+    }
+    const auto count = little16(data, footer + 10);
+    const auto centralSize = little32(data, footer + 12);
+    const auto centralOffset = little32(data, footer + 16);
+    require(count <= maxEntries && centralOffset <= footer && centralSize == footer - centralOffset);
+    const auto files = data.first(centralOffset);
+    Entries entries;
+    size_t total = 0;
+    size_t cursor = centralOffset;
+    for (size_t index = 0; index < count; ++index)
+    {
+        require(footer - cursor >= 46 && little32(data, cursor) == centralHeader);
+        const auto method = little16(data, cursor + 10);
+        const auto crc = little32(data, cursor + 16);
+        const auto compressedSize = little32(data, cursor + 20);
+        const auto plainSize = little32(data, cursor + 24);
+        const auto nameLength = little16(data, cursor + 28);
+        const auto local = little32(data, cursor + 42);
+        require(nameLength <= 1024 && nameLength <= footer - cursor - 46);
+        auto name = sknName(slice(data, cursor + 46, nameLength));
+        require(little32(files, local) == localHeader);
+        require(plainSize <= maxBytes - total);
+        total += plainSize;
+        require(method == 8 || (method == 0 && compressedSize == plainSize));
+        auto content = sknStream(files, local + 4, compressedSize);
+        if (method == 8)
+        {
+            content = rawInflate(content, plainSize);
+        }
+        require(mz_crc32(0, content.data(), content.size()) == crc);
+        add(entries, std::move(name), std::move(content));
+        cursor += 46 + nameLength;
+    }
+    require(cursor == footer);
+    return entries;
+}
+
 Entries readQpys(View data)
 {
     require(magic(data, "SYPQ") && data.size() > 12);
@@ -305,6 +415,10 @@ Entries readArchive(const std::filesystem::path& source)
     input.seekg(0);
     require(static_cast<bool>(input.read(reinterpret_cast<char*>(bytes.data()), size)));
     const auto extension = lower(source.extension().native());
+    if (extension == L".skn")
+    {
+        return readSkn(bytes);
+    }
     if (extension == L".qpys")
     {
         return readQpys(bytes);

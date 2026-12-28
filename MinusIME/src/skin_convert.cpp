@@ -55,6 +55,8 @@ struct Style
     };
     Font font, latin, codeFont, codeLatin;
     std::wstring text, selected, code, key;
+    std::optional<DWORD> fill;
+    Insets noFill{};
     std::vector<Overlay> overlays;
     bool compact{};
 };
@@ -217,7 +219,7 @@ std::wstring color(View value, bool colorref = false, bool decimal = false)
     return std::format(L"{:02X}{:02X}{:02X}", (*rgb)[0], (*rgb)[1], (*rgb)[2]);
 }
 
-Skin sogou(const Entries& entries)
+std::map<std::wstring, Properties> iniSections(const Entries& entries)
 {
     const auto file = findFile(entries, L"skin.ini");
     require(file != entries.end() && file->second.size() <= maxConfig);
@@ -248,6 +250,28 @@ Skin sogou(const Entries& entries)
             }
         }
     }
+    return sections;
+}
+
+// Duckling writes plain "r,g,b" triples; color() expects four components or a single integer.
+std::wstring rgbColor(View value)
+{
+    const auto rgb = numbers<3>(value);
+    if (!rgb || !std::all_of(rgb->begin(), rgb->end(),
+                             [](int v)
+                             {
+                                 return 0 <= v && v <= 255;
+                             }))
+    {
+        return {};
+    }
+    return std::format(L"{:02X}{:02X}{:02X}", (*rgb)[0], (*rgb)[1], (*rgb)[2]);
+}
+
+Skin sogou(const Entries& entries)
+{
+    const auto file = findFile(entries, L"skin.ini");
+    auto sections = iniSections(entries);
     const auto slash = file->first.rfind(L'/');
     const auto parent = slash == View::npos ? View{} : View(file->first).substr(0, slash);
     const auto colorKey = [](const Properties& props)
@@ -377,6 +401,66 @@ Skin sogou(const Entries& entries)
         {
             const auto [x, y] = *position;
             skin.buttons[i] = Insets{x, y, 20, 20};
+        }
+    }
+    return skin;
+}
+
+Skin duckling(const Entries& entries)
+{
+    auto sections = iniSections(entries);
+    const auto& info = sections[L"skininfo"];
+    Skin skin{std::wstring(get(info, L"name")), std::wstring(get(info, L"author")), L"skn", {}};
+    const auto& window = sections[L"candwindow"];
+    const std::wstring text = rgbColor(get(window, L"clr_candstr"));
+    const std::wstring selected = rgbColor(get(window, L"clr_candstr_sc"));
+    const std::wstring code = rgbColor(get(window, L"clr_compstr"));
+    const auto background = rgbColor(get(window, L"clr_bkground"));
+    const auto alpha = std::clamp(integer(get(window, L"alpha_bkgroundclr")).value_or(255), 0, 255);
+    for (size_t direction = 0; direction < 2; ++direction)
+    {
+        auto& style = skin.windows[direction];
+        const auto& props = sections[direction == 0 ? L"candwindow_h1" : L"candwindow_vn"];
+        style.image = image(entries, get(props, L"pvr_img_file"));
+        if (!style.image)
+        {
+            continue;
+        }
+        style.slice = numbers<4>(get(props, L"pvr_bdr_size"));
+        style.margin = numbers<4>(get(props, L"pvr_nonclient"));
+        style.key = rgbColor(get(window, L"clr_image_trans"));
+        if (!background.empty())
+        {
+            style.fill = (DWORD(alpha) << 24) | wcstoul(background.c_str(), nullptr, 16);
+        }
+        style.noFill = numbers<4>(get(props, L"pvr_nofill")).value_or(Insets{});
+        const auto shadow = numbers<4>(get(props, L"pvr_shadow")).value_or(Insets{});
+        for (size_t i = 0; i < shadow.size(); ++i)
+        {
+            style.noFill[i] += shadow[i];
+        }
+        style.text = text;
+        style.selected = selected;
+        style.code = code;
+    }
+    require(skin.windows[0].image || skin.windows[1].image);
+    if (!skin.windows[0].image)
+    {
+        skin.windows[0] = skin.windows[1];
+    }
+    if (!skin.windows[1].image)
+    {
+        skin.windows[1] = skin.windows[0];
+    }
+    auto& status = skin.windows[2];
+    const auto& bar = sections[L"statusbar"];
+    status.image = image(entries, get(bar, L"img0"));
+    constexpr std::array slots{L"pos_charset", L"pos_shape", L"pos_symbol", L"pos_icon"};
+    for (size_t index = 0; index < slots.size(); ++index)
+    {
+        if (const auto rect = numbers<4>(get(bar, slots[index])))
+        {
+            skin.buttons[index] = Insets{(*rect)[0], (*rect)[1], (*rect)[2] - (*rect)[0], (*rect)[3] - (*rect)[1]};
         }
     }
     return skin;
@@ -850,6 +934,62 @@ SIZE writePng(const Bytes& bytes, View colorKey, IWICImagingFactory* factory, co
     return {static_cast<LONG>(width), static_cast<LONG>(height)};
 }
 
+SIZE writeDucklingPng(const Style& style, IWICImagingFactory* factory, const std::filesystem::path& target)
+{
+    // WIC discards the alpha byte that Duckling stores in 32-bit BI_RGB bitmaps.
+    const auto& bytes = *style.image;
+    BITMAPFILEHEADER file{};
+    BITMAPINFOHEADER info{};
+    constexpr size_t header = sizeof(file) + sizeof(info);
+    if (bytes.size() < header || bytes[0] != 'B' || bytes[1] != 'M')
+    {
+        return writePng(bytes, style.key, factory, target);
+    }
+    std::memcpy(&file, bytes.data(), sizeof(file));
+    std::memcpy(&info, bytes.data() + sizeof(file), sizeof(info));
+    if (info.biSize != sizeof(info) || info.biBitCount != 32 || info.biCompression != BI_RGB)
+    {
+        return writePng(bytes, style.key, factory, target);
+    }
+    require(bytes.size() <= maxImage && info.biPlanes == 1 && info.biWidth > 0 && info.biWidth <= 2048 &&
+            info.biHeight != 0 && info.biHeight >= -2048 && info.biHeight <= 2048);
+    const int width = info.biWidth, height = std::abs(info.biHeight);
+    const size_t size = size_t(width) * height * 4;
+    require(file.bfOffBits >= header && file.bfOffBits <= bytes.size() && size <= bytes.size() - file.bfOffBits);
+    const auto pixel = [&](int x, int y)
+    {
+        DWORD value;
+        const int row = info.biHeight > 0 ? height - 1 - y : y;
+        std::memcpy(&value, bytes.data() + file.bfOffBits + (size_t(row) * width + x) * 4, sizeof(value));
+        return value;
+    };
+    const DWORD key = style.key.empty() ? CLR_INVALID : wcstoul(style.key.c_str(), nullptr, 16);
+    const auto [left, top, right, bottom] = style.slice.value_or(Insets{});
+    require(left >= 0 && top >= 0 && right >= 0 && bottom >= 0 && left + right < width && top + bottom < height);
+    const auto [dx, dy, dr, db] = style.noFill;
+    Bytes pixels(size);
+    for (int y = 0; y < height; ++y)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            DWORD value = pixel(x, y);
+            const bool inside = x >= dx && x < width - dr && y >= dy && y < height - db;
+            // Extend the center gradient through keyed holes in the B series border.
+            if (inside && !style.fill && (value & 0xffffff) == key)
+            {
+                value = pixel(std::clamp(x, left, width - right - 1), std::clamp(y, top, height - bottom - 1));
+            }
+            if ((value & 0xffffff) == key || !(value >> 24))
+            {
+                value = inside ? style.fill.value_or(0) : 0;
+            }
+            std::memcpy(pixels.data() + (size_t(y) * width + x) * 4, &value, sizeof(value));
+        }
+    }
+    encodePng(factory, target, width, height, pixels);
+    return {width, height};
+}
+
 // WIC reads the default PNG only. Composite APNG source rectangles into one sheet.
 std::wstring writeAnimation(const Bytes& bytes, SIZE size, IWICImagingFactory* factory,
                             const std::filesystem::path& target, size_t& budget)
@@ -1123,7 +1263,10 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
 {
     const auto entries = readArchive(source);
     const auto extension = lower(source.extension().native());
-    auto skin = extension == L".ssf" ? sogou(entries) : extension == L".qpys" ? qq(entries) : baidu(entries);
+    auto skin = extension == L".ssf"    ? sogou(entries)
+                : extension == L".qpys" ? qq(entries)
+                : extension == L".skn"  ? duckling(entries)
+                                        : baidu(entries);
     require(std::ranges::any_of(skin.windows,
                                 [](const Style& style)
                                 {
@@ -1155,8 +1298,13 @@ void convert(const std::filesystem::path& source, const std::filesystem::path& f
         };
         if (style.image)
         {
-            const auto size =
-                writePng(*style.image, style.key, factory.Get(), folder / (std::wstring(names[i]) + L".png"));
+            const auto target = folder / (std::wstring(names[i]) + L".png");
+            const auto size = skin.source == L"skn" ? writeDucklingPng(style, factory.Get(), target)
+                                                    : writePng(*style.image, style.key, factory.Get(), target);
+            if (skin.source == L"skn" && i == 2)
+            {
+                skin.statusSize = size;
+            }
             if (skin.source == L"bps" || skin.source == L"ssf")
             {
                 style.animation = saveAnimation(*style.image, size, L"animation");
@@ -1247,7 +1395,8 @@ bool importFile(const std::filesystem::path& source, const std::filesystem::path
     try
     {
         const auto extension = lower(source.extension().native());
-        require(!root.empty() && (extension == L".ssf" || extension == L".qpys" || extension == L".bps"));
+        require(!root.empty() &&
+                (extension == L".ssf" || extension == L".qpys" || extension == L".bps" || extension == L".skn"));
         GUID guid{};
         wchar_t formatted[39]{};
         require(SUCCEEDED(CoCreateGuid(&guid)) && StringFromGUID2(guid, formatted, ARRAYSIZE(formatted)) == 39);

@@ -17,19 +17,26 @@
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 
-namespace {
+namespace
+{
 
-void require(bool valid, const char* reason) {
-    if (!valid) throw std::runtime_error(reason);
+void require(bool valid, const char* reason)
+{
+    if (!valid)
+    {
+        throw std::runtime_error(reason);
+    }
 }
 
-std::string selected(const fs::path& root) {
+std::string selected(const fs::path& root)
+{
     std::string id;
     std::ifstream(root / L"active.txt") >> id;
     return id;
 }
 
-size_t transparentPixels(const fs::path& file) {
+std::vector<DWORD> pngPixels(const fs::path& file)
+{
     ComPtr<IWICImagingFactory> wic;
     require(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))),
             "WIC");
@@ -45,13 +52,20 @@ size_t transparentPixels(const fs::path& file) {
                 SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone,
                                                 nullptr, 0, WICBitmapPaletteTypeCustom)),
             "decode PNG pixels");
-    std::vector<BYTE> pixels(static_cast<size_t>(width) * height * 4);
-    require(SUCCEEDED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data())),
+    std::vector<DWORD> pixels(static_cast<size_t>(width) * height);
+    require(SUCCEEDED(
+                converter->CopyPixels(nullptr, width * 4, width * height * 4, reinterpret_cast<BYTE*>(pixels.data()))),
             "PNG pixels");
-    size_t count = 0;
-    for (size_t alpha = 3; alpha < pixels.size(); alpha += 4)
-        if (pixels[alpha] == 0) ++count;
-    return count;
+    return pixels;
+}
+
+size_t transparentPixels(const fs::path& file)
+{
+    return std::ranges::count_if(pngPixels(file),
+                                 [](DWORD pixel)
+                                 {
+                                     return (pixel >> 24) == 0;
+                                 });
 }
 
 void checkGrayscaleText()
@@ -67,7 +81,7 @@ void checkGrayscaleText()
     const auto latin = renderer.format(L"Arial", 14, true);
     const auto mixed = renderer.layout(format.Get(), L"1. 五笔 wb", 128, 32, latin.Get());
     wchar_t name[LF_FACESIZE]{};
-    DWRITE_FONT_WEIGHT weight{};
+    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
     float sizePx{};
     require(mixed && SUCCEEDED(mixed->GetFontFamilyName(0, name, ARRAYSIZE(name))) &&
                 std::wstring_view(name) == L"Arial" && SUCCEEDED(mixed->GetFontWeight(7, &weight)) &&
@@ -621,6 +635,112 @@ void checkStatus(const fs::path& source, const fs::path& root, SIZE size, const 
     }
 }
 
+void checkDuckling(const fs::path& dir, const fs::path& root)
+{
+    if (!fs::exists(dir))
+    {
+        return;
+    }
+    size_t imported = 0;
+    for (const auto& sample : fs::directory_iterator(dir))
+    {
+        if (sample.path().extension() != L".skn")
+        {
+            continue;
+        }
+        require(ime::skin::importFile(sample.path(), root), "import Duckling Wubi skin");
+        ++imported;
+        const auto active = root / selected(root);
+        const auto manifest = active / L"skin.ini";
+        wchar_t source[16]{};
+        GetPrivateProfileStringW(L"skin", L"source", L"", source, ARRAYSIZE(source), manifest.c_str());
+        require(std::wstring_view(source) == L"skn", "Duckling source tag");
+        for (const auto name : {L"horizontal.png", L"vertical.png", L"status.png"})
+        {
+            require(fs::exists(active / name), "Duckling windows converted");
+        }
+        const auto stem = sample.path().stem();
+        for (const auto name : {L"horizontal.png", L"vertical.png"})
+        {
+            const auto pixels = pngPixels(active / name);
+            require(std::ranges::none_of(pixels,
+                                         [](DWORD p)
+                                         {
+                                             return (p >> 24) && (p & 0xffffff) == 0xff00ff;
+                                         }),
+                    "Duckling transparent pixels never render magenta");
+            if (stem == L"Skin-A02" || stem == L"Skin-A03")
+            {
+                require(pixels.at(30 * 60 + 30) == 0xecffffff, "Duckling translucent white behind black text");
+            }
+            if (stem == L"Skin-B02")
+            {
+                require(pixels.front() == 0 && (pixels.at(20 * 60 + 5) >> 24) == 236,
+                        "Duckling preserves the corner and fills the keyed border from the gradient");
+            }
+        }
+        if (stem != L"Skin-A01")
+        {
+            continue;
+        }
+        wchar_t value[32]{};
+        GetPrivateProfileStringW(L"vertical", L"slice", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"10,10,10,10", "Duckling border slices");
+        GetPrivateProfileStringW(L"vertical", L"margin", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"12,8,12,8", "Duckling content margins");
+        GetPrivateProfileStringW(L"horizontal", L"text", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"000000", "Duckling candidate color");
+        GetPrivateProfileStringW(L"horizontal", L"selected", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"B42020", "Duckling selected color");
+        GetPrivateProfileStringW(L"horizontal", L"code", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"0030D8", "Duckling code color");
+        require(GetPrivateProfileIntW(L"status", L"width", 0, manifest.c_str()) == 89 &&
+                    GetPrivateProfileIntW(L"status", L"height", 0, manifest.c_str()) == 23,
+                "Duckling status bar keeps its design size");
+        GetPrivateProfileStringW(L"status", L"button_language", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"55,6,16,9", "Duckling language slot keeps its rectangle");
+        GetPrivateProfileStringW(L"status", L"button_skin", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"6,4,13,15", "Duckling skin slot keeps its rectangle");
+
+        Host host;
+        require(host.window, "Duckling render host");
+        ime::SkinWindows skin;
+        skin.load(root);
+        using ime::SkinText;
+        const ime::SkinLine lines[]{
+            {L"wb", SkinText::Code}, {L"1. 五", SkinText::Selected}, {L"2. 坞", SkinText::Normal}};
+        const auto dpi = GetDpiForWindow(host.window);
+        for (const bool horizontal : {true, false})
+        {
+            skin.showCandidates(host.window, {20, 20, 22, 40}, lines, horizontal);
+            const auto popup = FindWindowW(L"STATIC", L"wb\r\n1. 五\r\n2. 坞");
+            RECT client{};
+            require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) &&
+                        client.right >= MulDiv(60, dpi, 96) && client.bottom >= MulDiv(90, dpi, 96),
+                    "Duckling candidate window covers the artwork");
+        }
+        require(transparentPixels(active / L"status.png") > 0, "Duckling status corners keep BMP alpha");
+        checkStatus(sample.path(), root, {89, 23}, {{{63, 10}, {30, 12}, {46, 11}, {12, 11}}});
+
+        // Replace A01's unused final separator with an empty stored entry, then corrupt its CRC.
+        std::ifstream input(sample.path(), std::ios::binary);
+        std::string bytes(std::istreambuf_iterator<char>{input}, {});
+        const auto last = bytes.rfind("ZC\x01\x02");
+        require(last != bytes.npos, "Duckling central directory");
+        bytes.replace(last + 10, 2, 2, '\0');
+        bytes.replace(last + 16, 12, 12, '\0');
+        const auto stored = root / L"stored.skn";
+        std::ofstream(stored, std::ios::binary).write(bytes.data(), bytes.size());
+        require(ime::skin::importFile(stored, root), "Duckling accepts valid stored entry");
+        const auto before = selected(root);
+        bytes[last + 16] = 1;
+        std::ofstream(stored, std::ios::binary).write(bytes.data(), bytes.size());
+        require(!ime::skin::importFile(stored, root) && selected(root) == before,
+                "Duckling rejects wrong stored CRC without changing active skin");
+    }
+    require(imported >= 11, "Duckling fixtures");
+}
+
 void checkBaiduCandidateResize(const fs::path& source, const fs::path& root, SIZE horizontal, int verticalHeight)
 {
     require(ime::skin::importFile(source, root), "load Baidu candidate skin");
@@ -663,18 +783,29 @@ void checkBaiduCandidateResize(const fs::path& source, const fs::path& root, SIZ
 
 } // namespace
 
-int wmain(int argc, wchar_t** argv) {
-    if (argc != 3 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
+int wmain(int argc, wchar_t** argv)
+{
+    if (argc != 3 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+    {
+        return 2;
+    }
     ime::module = GetModuleHandleW(nullptr);
-    struct Apartment {
-        ~Apartment() { CoUninitialize(); }
+    struct Apartment
+    {
+        ~Apartment()
+        {
+            CoUninitialize();
+        }
     } apartment;
-    try {
+    try
+    {
         const auto root = fs::temp_directory_path() / (L"MinusIME-skin-" + std::to_wstring(GetCurrentProcessId()));
         require(fs::create_directory(root), "temporary skin directory");
-        struct Cleanup {
+        struct Cleanup
+        {
             const fs::path& root;
-            ~Cleanup() {
+            ~Cleanup()
+            {
                 std::error_code error;
                 fs::remove_all(root, error);
             }
@@ -697,11 +828,16 @@ int wmain(int argc, wchar_t** argv) {
         GetPrivateProfileStringW(L"horizontal", L"overlay0", L"", anchor, ARRAYSIZE(anchor), ssf.c_str());
         require(std::wstring_view(anchor) == L"8,7,3,0,0", "anchor the SSF menu animation to the bottom right");
         size_t imported = 0;
-        for (const auto& sample : fs::directory_iterator(argv[1])) {
+        for (const auto& sample : fs::directory_iterator(argv[1]))
+        {
             const auto& path = sample.path();
             const auto extension = path.extension();
-            if (extension != L".ssf" && extension != L".qpys" && extension != L".bps") continue;
-            if (!ime::skin::importFile(path, root)) {
+            if (extension != L".ssf" && extension != L".qpys" && extension != L".bps")
+            {
+                continue;
+            }
+            if (!ime::skin::importFile(path, root))
+            {
                 std::wcerr << path.filename().native() << L'\n';
                 throw std::runtime_error("native import failed");
             }
@@ -729,8 +865,11 @@ int wmain(int argc, wchar_t** argv) {
                         "status hover and pressed frames are imported");
             }
             for (const auto name : {L"horizontal.png", L"vertical.png", L"status.png"})
+            {
                 require(fs::exists(active / name), "all sample windows converted");
-            if (path.stem() == L"维尼熊") {
+            }
+            if (path.stem() == L"维尼熊")
+            {
                 require(transparentPixels(active / L"horizontal.png") == 11286, "horizontal BMP color key");
                 require(transparentPixels(active / L"vertical.png") == 0, "disabled vertical color key");
                 require(transparentPixels(active / L"status-zh.png") == 0, "SSF button BMP is imported");
@@ -805,12 +944,14 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
         require(imported >= 8, "vendor fixtures");
+        checkDuckling(fs::path(argv[1]) / L"DucklingWB_33_v3.3.0.0/Skins", root);
         auto illustrated = fs::path(argv[1]) / L"喵喵很坚强.ssf";
         if (!fs::exists(illustrated))
         {
             illustrated = fs::path(argv[1]).parent_path() / L"喵喵很坚强.ssf";
         }
-        if (fs::exists(illustrated)) {
+        if (fs::exists(illustrated))
+        {
             require(ime::skin::importFile(illustrated, root), "illustrated SSF");
             const auto manifest = root / selected(root) / L"skin.ini";
             wchar_t value[64]{};
@@ -860,7 +1001,9 @@ int wmain(int argc, wchar_t** argv) {
             checkStatus(white, root, {132, 28}, {{{40, 15}, {65, 15}, {89, 15}, {113, 15}}});
         }
         checkNarrowStatus(root);
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         std::cerr << error.what() << '\n';
         return 1;
     }

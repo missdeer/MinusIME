@@ -24,10 +24,11 @@ bool selectSkin(HWND window, const std::filesystem::path& root)
     }
     const HWND owner = GetAncestor(window, GA_ROOTOWNER);
     constexpr COMDLG_FILTERSPEC formats[]{
-        {L"输入法皮肤", L"*.ssf;*.qpys;*.bps"},
+        {L"输入法皮肤", L"*.ssf;*.qpys;*.bps;*.skn"},
         {L"搜狗 SSF", L"*.ssf"},
         {L"QQ QPYS", L"*.qpys"},
         {L"百度 BPS", L"*.bps"},
+        {L"小鸭五笔", L"*.skn"},
     };
     const auto file = chooseImportFile(owner, L"选择输入法皮肤", formats);
     if (file.empty())
