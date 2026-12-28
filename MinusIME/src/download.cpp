@@ -84,21 +84,11 @@ bool fetch(HINTERNET session, const std::wstring& url, const std::filesystem::pa
     return false;
 }
 
-DownloadResult apply(const std::filesystem::path& file, const std::filesystem::path& local, Scheme scheme, bool dict)
+} // namespace
+
+DownloadResult applyDictionary(const std::filesystem::path& file, const std::filesystem::path& local, Scheme scheme)
+try
 {
-    if (!dict)
-    {
-        const auto root = local / L"skins";
-        if (!skin::importFile(file, root))
-        {
-            return {L"无法导入皮肤，请检查文件格式和内容。"};
-        }
-        if (!skin::missingFonts(skin::activeFolder(root)).empty())
-        {
-            return {L"皮肤已应用，缺少字体。请右键单击状态栏，选择「补全皮肤字体」。", true};
-        }
-        return {L"皮肤已应用，切回输入窗口即可查看。", true};
-    }
     const auto merged = local / L"dictionaries" / baseDictionaries[static_cast<size_t>(scheme)][0].file;
     const auto source = selectedSource(scheme, merged);
     const auto base = baseDictionaryPath(scheme, source, modulePath().parent_path() / L"data");
@@ -114,7 +104,13 @@ DownloadResult apply(const std::filesystem::path& file, const std::filesystem::p
         return {L"无法保存词库，请检查基础码表或稍后重试。"};
     }
 }
+catch (...)
+{
+    return {L"无法保存词库，请检查磁盘空间和目录权限。"};
+}
 
+namespace
+{
 DownloadResult run(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict)
 {
     const auto local = userDirectory();
@@ -153,7 +149,20 @@ DownloadResult run(const std::stop_token& stop, HWND window, const Package& item
     {
         return {L"已取消下载。"};
     }
-    return apply(file, local, scheme, dict);
+    if (dict)
+    {
+        return applyDictionary(file, local, scheme);
+    }
+    const auto root = local / L"skins";
+    if (!skin::importFile(file, root))
+    {
+        return {L"无法导入皮肤，请检查文件格式和内容。"};
+    }
+    if (!skin::missingFonts(skin::activeFolder(root)).empty())
+    {
+        return {L"皮肤已应用，缺少字体。请右键单击状态栏，选择「补全皮肤字体」。", true};
+    }
+    return {L"皮肤已应用，切回输入窗口即可查看。", true};
 }
 } // namespace
 

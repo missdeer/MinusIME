@@ -2277,19 +2277,19 @@ class Service final : public ITfTextInputProcessorEx,
                     MessageBoxW(window, L"无法保存候选窗口布局。", service.profile_.chinese, MB_ICONERROR);
                 }
                 break;
-            case StatusButton::OnlineSkin:
-            case StatusButton::OnlineDictionary:
+            case StatusButton::Skin:
+            case StatusButton::CellDictionary:
             {
                 const auto exe = service.dataDirectory_.parent_path() / browserExecutable;
                 auto command = std::format(L"\"{}\" {} {}", exe.native(),
                                            service.profile_.scheme == Scheme::Pinyin ? L"pinyin" : L"wubi",
-                                           button == StatusButton::OnlineSkin ? L"skin" : L"dict");
+                                           button == StatusButton::Skin ? L"skin" : L"dict");
                 STARTUPINFOW startup{sizeof(startup)};
                 PROCESS_INFORMATION process{};
                 if (!exe.is_absolute() || !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
                                                           nullptr, exe.parent_path().c_str(), &startup, &process))
                 {
-                    MessageBoxW(window, L"无法启动在线资源窗口。请检查安装文件。", service.profile_.chinese, MB_ICONERROR);
+                    MessageBoxW(window, L"无法打开资源窗口。请检查安装文件。", service.profile_.chinese, MB_ICONERROR);
                     break;
                 }
                 CloseHandle(process.hThread);
@@ -2363,29 +2363,13 @@ class Service final : public ITfTextInputProcessorEx,
                     }
                 }
                 break;
-            case StatusButton::Skin:
             case StatusButton::ResetSkin:
-                if (service.selectingSkin_)
-                {
-                    return;
-                }
-                service.selectingSkin_ = true;
-                try
-                {
-                    selectSkin(window, service.skinDirectory_, button);
-                }
-                catch (...)
-                {
-                    service.selectingSkin_ = false;
-                    throw;
-                }
-                service.selectingSkin_ = false;
+                resetSkin(window, service.skinDirectory_);
                 break;
             }
             service.updateStatus();
             if ((button == StatusButton::Horizontal || button == StatusButton::Vertical ||
-                 button == StatusButton::Settings || button == StatusButton::Skin ||
-                 button == StatusButton::ResetSkin) &&
+                 button == StatusButton::Settings || button == StatusButton::ResetSkin) &&
                 service.context_)
             {
                 auto editContext = service.context_;
@@ -2611,7 +2595,6 @@ class Service final : public ITfTextInputProcessorEx,
     std::optional<bool> punctuationBeforeShift_;
     bool doubleQuoteOpen_{};
     bool singleQuoteOpen_{};
-    bool selectingSkin_{};
     bool showingSettings_{};
     InputSettings settings_;
     std::filesystem::path dataDirectory_;

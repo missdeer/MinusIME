@@ -1,12 +1,15 @@
 ﻿#if Scheme == "pinyin"
   #define Product "PinyinMinus"
   #define DisplayName "拼音减减"
+  #define ProductIcon "pinyin.ico"
 #elif Scheme == "wubi"
   #define Product "WubiMinus"
   #define DisplayName "五笔减减"
+  #define ProductIcon "wubi.ico"
 #elif Scheme == "combined"
   #define Product "MinusIME"
   #define DisplayName "减减输入法"
+  #define ProductIcon "minusime.ico"
 #else
   #error Unsupported input method
 #endif
@@ -14,10 +17,8 @@
 [Setup]
 AppId=MinusIME.{#Product}
 AppName={#DisplayName}
-#if Scheme == "combined"
-SetupIconFile=src\minusime.ico
-UninstallDisplayIcon={app}\minusime.ico
-#endif
+SetupIconFile=src\{#ProductIcon}
+UninstallDisplayIcon={app}\{#ProductIcon}
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\{#Product}
@@ -46,9 +47,7 @@ FinishedLabelNoIcons=已安装 [name]。请重新打开应用，按 Win+空格�
 #endif
 
 [Files]
-#if Scheme == "combined"
-Source: "src\minusime.ico"; DestDir: "{app}"; Flags: ignoreversion
-#endif
+Source: "src\{#ProductIcon}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\miniz-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\WebView2-LICENSE"; DestDir: "{app}"; Flags: ignoreversion

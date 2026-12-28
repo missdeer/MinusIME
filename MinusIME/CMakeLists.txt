@@ -20,7 +20,7 @@ target_link_libraries(ime_engine PRIVATE winsqlite3)
 
 enable_language(RC)
 add_library(ime_service OBJECT src/service.cpp src/settings.cpp src/wubi_dialog.cpp src/settings.rc src/cell_dictionary_dialog.cpp
-    src/skin.cpp src/skin_import.cpp)
+    src/skin.cpp)
 target_include_directories(ime_service PRIVATE src)
 set_property(SOURCE src/settings.rc PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pinyin.ico" "${CMAKE_CURRENT_SOURCE_DIR}/src/wubi.ico"
@@ -30,7 +30,7 @@ target_include_directories(miniz PUBLIC third_party/miniz)
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_link_libraries(ime_engine PRIVATE miniz)
 
-add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp src/skin_fonts.cpp)
+add_library(ime_skin STATIC src/skin_convert.cpp src/skin_archive.cpp src/skin_fonts.cpp src/skin_import.cpp)
 target_include_directories(ime_skin PUBLIC src)
 target_link_libraries(ime_skin PRIVATE miniz ole32 uuid bcrypt shlwapi xmllite windowscodecs user32 dwrite shell32)
 
@@ -45,6 +45,9 @@ else()
     set(online_arch x86)
 endif()
 add_executable(MinusOnline WIN32 src/online.cpp src/online_toolbar.cpp src/online.rc src/online.manifest src/download.cpp)
+set_property(SOURCE src/online.rc PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/minusime.ico" "${CMAKE_CURRENT_SOURCE_DIR}/src/pinyin.ico"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/wubi.ico")
 set_target_properties(MinusOnline PROPERTIES OUTPUT_NAME MinusOnline-${online_arch})
 target_include_directories(MinusOnline SYSTEM PRIVATE "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(MinusOnline PRIVATE ime_engine ime_skin winhttp shell32 ole32 shlwapi version

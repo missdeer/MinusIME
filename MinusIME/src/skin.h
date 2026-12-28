@@ -38,8 +38,7 @@ enum class StatusButton
     Vertical,
     Settings,
     ResetSkin,
-    OnlineSkin,
-    OnlineDictionary,
+    CellDictionary,
     FirstDictionary
 };
 constexpr StatusButton dictionaryButton(BaseDictionarySource source)
@@ -75,7 +74,8 @@ struct BaseDictionaryMenu
 };
 
 void drawSkinPreview(const DRAWITEMSTRUCT& item, const std::filesystem::path& folder);
-void selectSkin(HWND window, const std::filesystem::path& root, StatusButton action);
+void resetSkin(HWND window, const std::filesystem::path& root);
+bool selectSkin(HWND window, const std::filesystem::path& root);
 
 class SkinWindows
 {

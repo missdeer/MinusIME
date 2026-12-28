@@ -239,7 +239,7 @@ INT_PTR wubiCommand(HWND page, UINT message, WPARAM key, LPARAM data, WubiDialog
     }
     else if (id == IDC_SKIN_IMPORT)
     {
-        selectSkin(page, state.skins, StatusButton::Skin);
+        selectSkin(page, state.skins);
         styles(page, state);
     }
     else if (state.table && id == IDC_STATS_RANGE && HIWORD(key) == CBN_SELCHANGE)

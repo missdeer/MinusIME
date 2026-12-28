@@ -185,5 +185,6 @@ struct DownloadResult
     const wchar_t* message{};
     bool success{};
 };
+DownloadResult applyDictionary(const std::filesystem::path& file, const std::filesystem::path& local, Scheme scheme);
 DownloadResult download(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict);
 } // namespace ime::online

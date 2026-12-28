@@ -1,9 +1,9 @@
 #include "settings.h"
 #include "cell_dictionary.h"
+#include "import_dialog.h"
 #include "settings_ids.h"
 
 #include <commctrl.h>
-#include <shobjidl.h>
 
 namespace ime
 {
@@ -30,35 +30,6 @@ void reloadList(HWND dialog, CellDictionaryPage& state)
     }
     EnableWindow(GetDlgItem(dialog, IDC_CELL_IMPORT), names.has_value());
     EnableWindow(GetDlgItem(dialog, IDC_CELL_REMOVE), FALSE);
-}
-
-std::filesystem::path chooseSource(HWND dialog)
-{
-    Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&picker))))
-    {
-        MessageBoxW(dialog, L"无法打开文件选择窗口。", L"词库管理", MB_OK | MB_ICONERROR);
-        return {};
-    }
-    constexpr COMDLG_FILTERSPEC formats[]{
-        {L"细胞词库", L"*.scel;*.qcel;*.bdict;*.qpyd"},
-        {L"搜狗 SCEL", L"*.scel"},
-        {L"QQ QCEL", L"*.qcel"},
-        {L"QQ QPYD", L"*.qpyd"},
-        {L"百度 BDICT", L"*.bdict"},
-    };
-    picker->SetFileTypes(ARRAYSIZE(formats), formats);
-    picker->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
-    picker->SetTitle(L"选择要导入的细胞词库");
-    Microsoft::WRL::ComPtr<IShellItem> item;
-    PWSTR raw = nullptr;
-    if (FAILED(picker->Show(dialog)) || FAILED(picker->GetResult(&item)) ||
-        FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw)))
-    {
-        return {};
-    }
-    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(raw, CoTaskMemFree);
-    return path.get();
 }
 
 } // namespace
@@ -88,7 +59,7 @@ try
         EnableWindow(GetDlgItem(dialog, IDC_CELL_REMOVE), hasSelection);
         return TRUE;
     case IDC_CELL_IMPORT:
-        if (const auto path = chooseSource(dialog); !path.empty())
+        if (const auto path = chooseCellDictionary(dialog); !path.empty())
         {
             result = importCellDictionary(state.base, state.merged, state.scheme, path, state.selection);
             break;

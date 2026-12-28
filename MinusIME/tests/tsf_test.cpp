@@ -43,9 +43,10 @@ void checkOnlineResources()
     const auto page = [](View url, bool dict) { return site(url, dict) >= 0; };
     for (bool dict : {false, true})
     {
-        for (const auto* url : home[dict])
+        for (int vendor = 0; vendor < static_cast<int>(std::size(home[dict])); ++vendor)
         {
-            require(page(url, dict) && !page(url, !dict), "resource home matches window");
+            const auto* url = home[dict][vendor];
+            require(site(url, dict) == vendor && !page(url, !dict), "each home opens in its own vendor slot");
         }
     }
     require(page(L"https://skin.qq.pinyin.cn/skin_detail?skin_id=2685789779", false) &&

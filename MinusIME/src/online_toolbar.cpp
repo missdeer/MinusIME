@@ -170,7 +170,7 @@ void Toolbar::layout()
     dpi = static_cast<int>(GetDpiForWindow(window));
     GetClientRect(window, &bar);
     const int width = bar.right;
-    const bool narrow = width < px(640);
+    const bool narrow = width < px(750);
     bar.bottom = px(narrow ? 82 : 50);
     const auto move = [&](int id, int left, int top, int w, int h)
     {
@@ -181,9 +181,10 @@ void Toolbar::layout()
         move(IDC_QQ + i, px(17 + 68 * i), 10, px(66), 28);
     }
     const int button = px(contrast ? 48 : 32);
-    const int nav = narrow ? width - px(20) - button * 2 : px(248);
+    const int nav = narrow ? width - px(130) - button * 2 : px(248);
     move(IDC_BACK, nav, 8, button, 32);
     move(IDC_RELOAD, nav + button + px(6), 8, button, 32);
+    move(IDC_OPEN_LOCAL, nav + button * 2 + px(14), 10, px(102), 28);
     const auto status = GetDlgItem(window, IDC_PROGRESS);
     wchar_t text[160]{};
     const int count = GetWindowTextW(status, text, ARRAYSIZE(text));
@@ -203,7 +204,7 @@ void Toolbar::layout()
     const int top = narrow ? 44 : 9;
     const int right = width - px(14);
     const int end = right - px(state == State::Download ? 72 : 12);
-    const int left = narrow ? px(14) : std::max(nav + button * 2 + px(22), end - static_cast<int>(extent.cx) - px(34));
+    const int left = narrow ? px(14) : std::max(nav + button * 2 + px(132), end - static_cast<int>(extent.cx) - px(34));
     notice = {left, px(top), right, px(top + 30)};
     move(IDC_PROGRESS, left + px(32), top + 3, std::max(0, end - left - px(32)), 24);
     move(IDC_STOP, right - px(56), top + 4, px(51), 22);
@@ -255,7 +256,8 @@ void Toolbar::paint(HDC dc) const
 bool Toolbar::drawButton(const NMCUSTOMDRAW& draw) const
 {
     const auto id = draw.hdr.idFrom;
-    if (contrast || draw.dwDrawStage != CDDS_PREPAINT || !((id >= IDC_QQ && id <= IDC_RELOAD) || id == IDC_STOP))
+    if (contrast || draw.dwDrawStage != CDDS_PREPAINT ||
+        !((id >= IDC_QQ && id <= IDC_RELOAD) || id == IDC_STOP || id == IDC_OPEN_LOCAL))
     {
         return false;
     }
@@ -283,6 +285,14 @@ bool Toolbar::drawButton(const NMCUSTOMDRAW& draw) const
         wchar_t text[16]{};
         GetWindowTextW(draw.hdr.hwndFrom, text, ARRAYSIZE(text));
         label(dc, box, text, checked ? ink : base.ink, px(13), false, checked);
+    }
+    else if (id == IDC_OPEN_LOCAL)
+    {
+        fill(dc, box, base.fill);
+        rounded(dc, box, px(6), hot ? slot : active, base.edge);
+        wchar_t text[16]{};
+        GetWindowTextW(draw.hdr.hwndFrom, text, ARRAYSIZE(text));
+        label(dc, box, text, (draw.uItemState & CDIS_DISABLED) ? base.ink : ink, px(13));
     }
     else if (id == IDC_STOP)
     {

@@ -1,8 +1,10 @@
 #include "online.h"
 #include "online_ids.h"
 #include "online_toolbar.h"
+#include "import_dialog.h"
 #include "paths.h"
 #include "server.h"
+#include "skin.h"
 
 #include <WebView2.h>
 #include <wrl/event.h>
@@ -55,13 +57,21 @@ std::wstring skinTitleScript(const Package& item)
 )JS";
 }
 
+struct Page
+{
+    ComPtr<ICoreWebView2Controller> controller;
+    ComPtr<ICoreWebView2_18> view;
+    bool visited{};
+    bool failed{};
+};
+
 struct Browser
 {
     Scheme scheme;
     bool dict;
     HWND window{};
-    ComPtr<ICoreWebView2Controller> controller;
-    ComPtr<ICoreWebView2_18> view;
+    Page pages[std::size(home[0])];
+    int vendor{};
     std::optional<Package> pending;
     Toolbar toolbar;
     std::wstring downloadText;
@@ -81,16 +91,55 @@ struct Browser
         RECT area{};
         GetClientRect(window, &area);
         area.top = toolbar.bar.bottom;
-        if (controller)
+        for (auto& page : pages)
         {
-            controller->put_Bounds(area);
+            if (page.controller)
+            {
+                page.controller->put_Bounds(area);
+            }
+        }
+    }
+
+    void updateBack()
+    {
+        BOOL back{};
+        if (auto& view = pages[vendor].view)
+        {
+            view->get_CanGoBack(&back);
+        }
+        EnableWindow(GetDlgItem(window, IDC_BACK), back);
+    }
+
+    void showPage()
+    {
+        auto& page = pages[vendor];
+        updateBack();
+        EnableWindow(GetDlgItem(window, IDC_RELOAD), page.view != nullptr);
+        if (!worker.joinable())
+        {
+            if (page.failed)
+            {
+                toolbar.status(L"无法初始化浏览器，请检查 WebView2 运行时和用户目录权限。", State::Error);
+            }
+            else if (page.view)
+            {
+                hint();
+            }
+        }
+        if (page.view)
+        {
+            page.controller->put_IsVisible(TRUE);
+            if (!page.visited)
+            {
+                page.visited = SUCCEEDED(page.view->Navigate(home[dict][vendor]));
+            }
         }
     }
 
     void requestConfirmation(const Package& item)
     {
         ComPtr<ICoreWebView2_21> scripts;
-        if (!dict && SUCCEEDED(view.As(&scripts)) &&
+        if (!dict && SUCCEEDED(pages[vendor].view.As(&scripts)) &&
             SUCCEEDED(scripts->ExecuteScriptWithResult(
                 skinTitleScript(item).c_str(),
                 Callback<ICoreWebView2ExecuteScriptWithResultCompletedHandler>(
@@ -114,7 +163,7 @@ struct Browser
         PostMessageW(window, confirm, 0, 0);
     }
 
-    bool navigate(const wchar_t* uri, bool popup)
+    bool navigate(int slot, const wchar_t* uri, bool popup)
     {
         if (!uri)
         {
@@ -122,18 +171,26 @@ struct Browser
         }
         if (const int index = site(uri, dict); index >= 0)
         {
+            if (index != slot)
+            {
+                return false;
+            }
+            if (slot != vendor)
+            {
+                // Let an in-flight navigation finish without changing the visible page.
+                return !popup;
+            }
             if (!worker.joinable())
             {
                 hint();
             }
-            CheckRadioButton(window, IDC_QQ, IDC_BAIDU, IDC_QQ + index);
             if (popup)
             {
-                view->Navigate(uri);
+                pages[slot].view->Navigate(uri);
             }
             return true;
         }
-        if (!pending && !worker.joinable())
+        if (slot == vendor && IsWindowEnabled(window) && !pending && !worker.joinable())
         {
             pending = package(uri, dict);
             if (pending)
@@ -149,35 +206,37 @@ struct Browser
         return false;
     }
 
-    HRESULT start(ICoreWebView2Controller* created)
+    HRESULT start(int slot, ICoreWebView2Controller* created)
     {
-        controller = created;
+        auto& page = pages[slot];
+        auto& view = page.view;
         ComPtr<ICoreWebView2> core;
         ComPtr<ICoreWebView2Settings> settings;
         EventRegistrationToken token{};
-        if (!created || FAILED(created->get_CoreWebView2(&core)) || FAILED(core.As(&view)) ||
-            FAILED(view->get_Settings(&settings)) || FAILED(settings->put_IsWebMessageEnabled(FALSE)) ||
-            FAILED(settings->put_AreHostObjectsAllowed(FALSE)) ||
+        if (!created || FAILED(created->put_IsVisible(FALSE)) || FAILED(created->get_CoreWebView2(&core)) ||
+            FAILED(core.As(&view)) || FAILED(view->get_Settings(&settings)) ||
+            FAILED(settings->put_IsWebMessageEnabled(FALSE)) || FAILED(settings->put_AreHostObjectsAllowed(FALSE)) ||
             FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE)) ||
             FAILED(settings->put_AreDevToolsEnabled(FALSE)) ||
             FAILED(settings->put_AreDefaultScriptDialogsEnabled(FALSE)) ||
             FAILED(view->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>(
-                                                [this](ICoreWebView2* sender, IUnknown*) -> HRESULT
+                                                [this, slot](ICoreWebView2*, IUnknown*) -> HRESULT
                                                 {
-                                                    BOOL back{};
-                                                    sender->get_CanGoBack(&back);
-                                                    EnableWindow(GetDlgItem(window, IDC_BACK), back);
+                                                    if (slot == vendor)
+                                                    {
+                                                        updateBack();
+                                                    }
                                                     return S_OK;
                                                 })
                                                 .Get(),
                                             &token)) ||
             FAILED(view->add_NavigationStarting(
                 Callback<ICoreWebView2NavigationStartingEventHandler>(
-                    [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT
+                    [this, slot](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT
                     {
                         PWSTR uri{};
                         args->get_Uri(&uri);
-                        args->put_Cancel(!navigate(uri, false));
+                        args->put_Cancel(!navigate(slot, uri, false));
                         CoTaskMemFree(uri);
                         return S_OK;
                     })
@@ -185,12 +244,12 @@ struct Browser
                 &token)) ||
             FAILED(view->add_NewWindowRequested(
                 Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-                    [this](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT
+                    [this, slot](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT
                     {
                         args->put_Handled(TRUE);
                         PWSTR uri{};
                         args->get_Uri(&uri);
-                        navigate(uri, true);
+                        navigate(slot, uri, true);
                         CoTaskMemFree(uri);
                         return S_OK;
                     })
@@ -198,14 +257,14 @@ struct Browser
                 &token)) ||
             FAILED(view->add_DownloadStarting(
                 Callback<ICoreWebView2DownloadStartingEventHandler>(
-                    [this](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT
+                    [this, slot](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT
                     {
                         args->put_Cancel(TRUE);
                         ComPtr<ICoreWebView2DownloadOperation> operation;
                         PWSTR uri{};
                         if (SUCCEEDED(args->get_DownloadOperation(&operation)) && SUCCEEDED(operation->get_Uri(&uri)))
                         {
-                            navigate(uri, false);
+                            navigate(slot, uri, false);
                             CoTaskMemFree(uri);
                         }
                         return S_OK;
@@ -229,60 +288,101 @@ struct Browser
                                                  &token)) ||
             FAILED(view->AddScriptToExecuteOnDocumentCreated(baiduClicks, nullptr)))
         {
+            if (created)
+            {
+                created->Close();
+            }
             view.Reset();
-            toolbar.status(L"无法初始化浏览器，请更新 Microsoft Edge WebView2 运行时。", State::Error);
-            return E_FAIL;
+            page.failed = true;
         }
-        resize();
-        hint();
-        const auto index = IsDlgButtonChecked(window, IDC_SOGOU) ? 1 : IsDlgButtonChecked(window, IDC_BAIDU) ? 2 : 0;
-        return view->Navigate(home[dict][index]);
+        else
+        {
+            page.controller = created;
+            resize();
+        }
+        if (slot == vendor)
+        {
+            showPage();
+        }
+        return S_OK;
     }
 
     void open()
     {
-        toolbar.init(window, scheme == Scheme::Pinyin ? 1 : 2);
+        if (dict)
+        {
+            SetDlgItemTextW(window, IDC_OPEN_LOCAL, L"打开本地词库…");
+        }
+        toolbar.init(window, scheme == Scheme::Pinyin ? IDI_ONLINE_PINYIN : IDI_ONLINE_WUBI);
         resize();
         const auto local = userDirectory();
         SetWindowTextW(window,
-                       dict ? (scheme == Scheme::Pinyin ? L"在线细胞词库 - 拼音减减" : L"在线细胞词库 - 五笔减减")
-                            : L"在线皮肤 - 减减输入法");
+                       dict ? (scheme == Scheme::Pinyin ? L"加载细胞词库 - 拼音减减" : L"加载细胞词库 - 五笔减减")
+                            : L"加载皮肤 - 减减输入法");
         CheckRadioButton(window, IDC_QQ, IDC_BAIDU, IDC_QQ);
+        EnableWindow(GetDlgItem(window, IDC_RELOAD), FALSE);
         if (local.empty() ||
             FAILED(CreateCoreWebView2EnvironmentWithOptions(
                 nullptr, (local / L"WebView2").c_str(), nullptr,
                 Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
                     [this](HRESULT, ICoreWebView2Environment* environment) -> HRESULT
                     {
-                        if (!environment ||
-                            FAILED(environment->CreateCoreWebView2Controller(
-                                window, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-                                            [this](HRESULT, ICoreWebView2Controller* created)
-                                            {
-                                                return start(created);
-                                            })
-                                            .Get())))
+                        for (int slot = 0; slot < static_cast<int>(std::size(pages)); ++slot)
                         {
-                            toolbar.status(L"无法打开 WebView2，请检查运行时和用户目录权限。", State::Error);
+                            if (!environment ||
+                                FAILED(environment->CreateCoreWebView2Controller(
+                                    window, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                                                [this, slot](HRESULT, ICoreWebView2Controller* created)
+                                                {
+                                                    return start(slot, created);
+                                                })
+                                                .Get())))
+                            {
+                                start(slot, nullptr);
+                            }
                         }
                         return S_OK;
                     })
                     .Get())))
         {
-            toolbar.status(L"无法启动，请安装 Microsoft Edge WebView2 运行时。", State::Error);
+            toolbar.status(L"无法打开网页，请检查 WebView2 运行时和用户目录权限。", State::Error);
         }
     }
 
-    void begin(Package item)
+    void begin(auto operation)
     {
-        downloadText = L"正在下载  " + item.label();
         worker = std::jthread(
-            [this, item = std::move(item)](const std::stop_token& stop)
+            [this, operation = std::move(operation)](const std::stop_token& stop)
             {
-                result = download(stop, window, item, scheme, dict);
+                result = operation(stop);
                 PostMessageW(window, finished, 0, 0);
             });
-        toolbar.status(downloadText.c_str(), State::Download);
+        EnableWindow(GetDlgItem(window, IDC_OPEN_LOCAL), FALSE);
+    }
+
+    void openLocal()
+    {
+        const auto local = userDirectory();
+        if (local.empty())
+        {
+            toolbar.status(L"无法访问用户目录。", State::Error);
+        }
+        else if (dict)
+        {
+            if (auto file = chooseCellDictionary(window); !file.empty())
+            {
+                begin(
+                    [this, local, file = std::move(file)](const std::stop_token&)
+                    {
+                        return applyDictionary(file, local, scheme);
+                    });
+                toolbar.status(L"正在合并词库…", State::Applying);
+            }
+        }
+        else if (selectSkin(window, local / L"skins"))
+        {
+            toolbar.status(L"皮肤已应用，切回输入窗口即可查看。", State::Success);
+        }
     }
 
     void cancel()
@@ -351,26 +451,36 @@ struct Browser
             }
             break;
         case WM_COMMAND:
+        {
+            auto& page = pages[vendor];
             switch (LOWORD(command))
             {
             case IDC_QQ:
             case IDC_SOGOU:
             case IDC_BAIDU:
-                if (view)
+                if (page.controller && vendor != LOWORD(command) - IDC_QQ)
                 {
-                    view->Navigate(home[dict][LOWORD(command) - IDC_QQ]);
+                    page.controller->put_IsVisible(FALSE);
                 }
+                vendor = LOWORD(command) - IDC_QQ;
+                showPage();
                 return TRUE;
             case IDC_BACK:
-                if (view)
+                if (page.view)
                 {
-                    view->GoBack();
+                    page.view->GoBack();
                 }
                 return TRUE;
             case IDC_RELOAD:
-                if (view)
+                if (page.view)
                 {
-                    view->Reload();
+                    page.view->Reload();
+                }
+                return TRUE;
+            case IDC_OPEN_LOCAL:
+                if (!pending && !worker.joinable())
+                {
+                    openLocal();
                 }
                 return TRUE;
             case IDC_STOP:
@@ -381,14 +491,21 @@ struct Browser
                 return TRUE;
             }
             break;
+        }
         case confirm:
             if (pending)
             {
                 const auto question = L"下载并应用 " + pending->label() + L"？";
-                if (MessageBoxW(window, question.c_str(), dict ? L"在线细胞词库" : L"在线皮肤",
+                if (MessageBoxW(window, question.c_str(), dict ? L"加载细胞词库" : L"加载皮肤",
                                 MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
                 {
-                    begin(std::move(*pending));
+                    downloadText = L"正在下载  " + pending->label();
+                    begin(
+                        [this, item = std::move(*pending)](const std::stop_token& stop)
+                        {
+                            return download(stop, window, item, scheme, dict);
+                        });
+                    toolbar.status(downloadText.c_str(), State::Download);
                 }
                 pending.reset();
             }
@@ -417,6 +534,7 @@ struct Browser
             }
             const bool cancelled = worker.get_stop_token().stop_requested();
             worker.join();
+            EnableWindow(GetDlgItem(window, IDC_OPEN_LOCAL), TRUE);
             toolbar.status(outcome.message, cancelled ? State::Info : outcome.success ? State::Success : State::Error);
             if (closing)
             {
@@ -436,9 +554,12 @@ struct Browser
             }
             return TRUE;
         case WM_DESTROY:
-            if (controller)
+            for (auto& page : pages)
             {
-                controller->Close();
+                if (page.controller)
+                {
+                    page.controller->Close();
+                }
             }
             break;
         }

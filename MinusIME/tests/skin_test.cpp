@@ -542,12 +542,13 @@ void checkNarrowStatus(const fs::path& root)
                         MENUITEMINFOW selected{sizeof(selected)};
                         selected.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID;
                         *reinterpret_cast<bool*>(data) =
-                            GetMenuItemCount(menu) == 8 &&
-                            std::wstring_view(skins) == L"在线皮肤" && std::wstring_view(cells) == L"在线细胞词库" &&
+                            GetMenuItemCount(menu) == 8 && std::wstring_view(skins) == L"加载皮肤" &&
+                            std::wstring_view(cells) == L"加载细胞词库" &&
                             GetMenuItemID(menu, 5) ==
-                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::OnlineSkin) &&
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::Skin) &&
                             GetMenuItemID(menu, 6) ==
-                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::OnlineDictionary) && std::wstring_view(horizontal) == L"候选窗口横版" &&
+                                ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::CellDictionary) &&
+                            std::wstring_view(horizontal) == L"候选窗口横版" &&
                             std::wstring_view(reset) == L"恢复默认皮肤" &&
                             GetMenuItemID(menu, 4) ==
                                 ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::ResetSkin) &&
@@ -577,10 +578,10 @@ void checkNarrowStatus(const fs::path& root)
             "status menu lists and checks installed base dictionaries");
     SendMessageW(popup, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(ime::StatusButton::ResetSkin), 0);
     require(clicked == ime::StatusButton::ResetSkin, "reset skin is independent of the skin picker");
-    for (auto button : {ime::StatusButton::OnlineSkin, ime::StatusButton::OnlineDictionary})
+    for (auto button : {ime::StatusButton::Skin, ime::StatusButton::CellDictionary})
     {
         SendMessageW(popup, WM_COMMAND, ime::statusCommandFirst + static_cast<UINT>(button), 0);
-        require(clicked == button, "dispatch online resource command");
+        require(clicked == button, "dispatch skin and dictionary dialog commands");
     }
 }
 
