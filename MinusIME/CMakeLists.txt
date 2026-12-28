@@ -138,6 +138,20 @@ function(portable_package scheme product title example)
     list(TRANSFORM files PREPEND "${staged}/x64/data/" OUTPUT_VARIABLE sources)
     list(TRANSFORM files PREPEND "${product}/bin/data/")
     configure_file(portable.txt.in "${product}/README.txt" @ONLY NEWLINE_STYLE CRLF)
+    set(archive "${product}")
+    if(scheme STREQUAL "combined")
+        set(archive "${title}")
+        configure_file(src/minusime.ico "${product}/minusime.ico" COPYONLY)
+        list(APPEND files "${product}/minusime.ico")
+    endif()
+    # Keep the Chinese ZIP name out of Ninja's code-page-dependent batch files.
+    file(CONFIGURE OUTPUT "${product}/archive.cmake" CONTENT [=[
+        file(ARCHIVE_CREATE OUTPUT "@staged@/@archive@-@PROJECT_VERSION@-portable.zip" FORMAT zip PATHS
+            @product@/install.bat @product@/uninstall.bat @product@/deploy.bat @product@/README.txt
+            @product@/bin/@product@-x64.dll @product@/bin/@product@-x86.dll
+            @product@/bin/MinusOnline-x64.exe @product@/bin/MinusOnline-x86.exe @product@/bin/WebView2-LICENSE
+            @product@/bin/LICENSE @product@/bin/miniz-LICENSE @files@)
+    ]=] @ONLY)
     add_custom_target(portable_${scheme}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${product}/bin/data
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/install.bat"
@@ -149,23 +163,23 @@ function(portable_package scheme product title example)
         COMMAND ${CMAKE_COMMAND} -E copy ${sources} ${product}/bin/data/
         # Ninja may put long command lists in a batch file. Return to it for the ZIP step.
         COMMAND call "${product}\\deploy.bat" check
-        COMMAND ${CMAKE_COMMAND} -E tar cf "${staged}/${product}-${PROJECT_VERSION}-portable.zip" --format=zip --
-            ${product}/install.bat ${product}/uninstall.bat ${product}/deploy.bat ${product}/README.txt
-            ${product}/bin/${product}-x64.dll ${product}/bin/${product}-x86.dll
-            ${product}/bin/MinusOnline-x64.exe ${product}/bin/MinusOnline-x86.exe ${product}/bin/WebView2-LICENSE
-            ${product}/bin/LICENSE ${product}/bin/miniz-LICENSE ${files}
+        COMMAND ${CMAKE_COMMAND} -P ${product}/archive.cmake
         COMMENT "Packaging ${product} portable ZIP"
         VERBATIM)
     add_dependencies(portable portable_${scheme})
 endfunction()
-portable_package(pinyin PinyinMinus 拼音减减 nihao)
-portable_package(wubi WubiMinus 五笔减减 wqvb)
+portable_package(pinyin PinyinMinus 拼音减减 "用拼音减减输入 nihao")
+portable_package(wubi WubiMinus 五笔减减 "用五笔减减输入 wqvb")
+set(combined_data ${pinyin_data} ${wubi_data})
+set(combined_dicts ${pinyin_dicts} ${wubi_dicts})
+portable_package(combined MinusIME 减减输入法 "用拼音减减输入 nihao，或用五笔减减输入 wqvb")
 
 find_program(ISCC iscc HINTS "$ENV{ProgramFiles\(x86\)}/Inno Setup 6" "$ENV{LOCALAPPDATA}/Programs/Inno Setup 6")
 if(ISCC)
     add_custom_target(installers
         COMMAND "${ISCC}" /DAppVersion=${PROJECT_VERSION} /DScheme=pinyin setup.iss
         COMMAND "${ISCC}" /DAppVersion=${PROJECT_VERSION} /DScheme=wubi setup.iss
+        COMMAND "${ISCC}" /DAppVersion=${PROJECT_VERSION} /DScheme=combined setup.iss
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         VERBATIM)
 endif()

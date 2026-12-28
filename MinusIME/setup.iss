@@ -1,11 +1,12 @@
 ﻿#if Scheme == "pinyin"
   #define Product "PinyinMinus"
   #define DisplayName "拼音减减"
-  #define DictionarySource "pinyin_simp.dict.yaml"
 #elif Scheme == "wubi"
   #define Product "WubiMinus"
   #define DisplayName "五笔减减"
-  #define DictionarySource "wubi86.dict.yaml"
+#elif Scheme == "combined"
+  #define Product "MinusIME"
+  #define DisplayName "减减输入法"
 #else
   #error Unsupported input method
 #endif
@@ -13,6 +14,10 @@
 [Setup]
 AppId=MinusIME.{#Product}
 AppName={#DisplayName}
+#if Scheme == "combined"
+SetupIconFile=src\minusime.ico
+UninstallDisplayIcon={app}\minusime.ico
+#endif
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\{#Product}
@@ -32,32 +37,35 @@ SolidCompression=yes
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Messages]
+#if Scheme == "combined"
+FinishedLabel=已安装 [name]。请重新打开应用，按 Win+空格切换到拼音减减或五笔减减。
+FinishedLabelNoIcons=已安装 [name]。请重新打开应用，按 Win+空格切换到拼音减减或五笔减减。
+#else
 FinishedLabel=已安装 [name]。请重新打开应用，按 Win+空格切换到 [name]。
 FinishedLabelNoIcons=已安装 [name]。请重新打开应用，按 Win+空格切换到 [name]。
+#endif
 
 [Files]
+#if Scheme == "combined"
+Source: "src\minusime.ico"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\miniz-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\WebView2-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x86\MinusOnline-x86.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\MinusOnline-x64.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete; Check: IsWin64
-Source: "out\x64\data\{#Scheme}-AUTHORS"; DestDir: "{app}\data"; Flags: ignoreversion
-Source: "out\x64\data\{#Scheme}-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
-#if Scheme == "pinyin"
-Source: "out\x64\data\pinyin-aux.txt"; DestDir: "{app}\data"; Flags: ignoreversion
-Source: "out\x64\data\cnchar-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
-#endif
-#if Scheme == "wubi"
-Source: "out\x64\data\wubi-GPL-3.0"; DestDir: "{app}\data"; Flags: ignoreversion
-#endif
-Source: "out\x64\data\{#DictionarySource}"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\association.txt"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\association.bin"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\association-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignoreversion
-Source: "out\x64\data\{#Scheme}.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\wanxiang-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\wanxiang-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
-#if Scheme == "pinyin"
+#if Scheme == "pinyin" || Scheme == "combined"
+Source: "out\x64\data\pinyin-AUTHORS"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\pinyin-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\pinyin-aux.txt"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\cnchar-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\pinyin_simp.dict.yaml"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\qq_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\sogou_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\baidu_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
@@ -65,7 +73,13 @@ Source: "out\x64\data\wanxiang_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ig
 Source: "out\x64\data\rime_ice_pinyin.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\rime_ice_pinyin.txt"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "out\x64\data\rime_ice-NOTICE.txt"; DestDir: "{app}\data"; Flags: ignoreversion
-#elif Scheme == "wubi"
+#endif
+#if Scheme == "wubi" || Scheme == "combined"
+Source: "out\x64\data\wubi-AUTHORS"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi-LICENSE"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi-GPL-3.0"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi86.dict.yaml"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "out\x64\data\wubi.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\qq_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\sogou_wubi86.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete
 Source: "out\x64\data\baidu_wubi.v1.dict"; DestDir: "{app}\data"; Flags: ignoreversion restartreplace uninsrestartdelete

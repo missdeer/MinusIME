@@ -6,11 +6,13 @@ MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服�
 - 支持横排和竖排候选窗口，以及搜狗 `.ssf`、QQ `.qpys` 和百度 `.bps` 皮肤导入。
 - 右键点击状态栏，选择「设置」即可调整候选数量、翻页和选字键、中文数字及字库范围。两套输入方案分别保存设置。
 
-## 独立安装包
+## 下载安装
 
-可分别使用拼音减减和五笔减减的 [ZIP 便携包](MinusIME/README.md#便携包)。完整解压后双击 `install.bat`，确认管理员权限提示，重开应用并按 Win+空格切换。注册后请保留解压目录，移动或删除前先运行 `uninstall.bat`。
+在 [Windows CI](https://github.com/missdeer/MinusIME/actions/workflows/windows-ci.yml) 成功运行的 Artifacts 中，选择「减减输入法」的 ZIP 便携包或 EXE 安装包即可同时安装拼音减减和五笔减减。只需要一种输入法时，可下载对应的独立包。合并版和独立版共用注册标识，切换前请先卸载原版本。
 
-拼音减减和五笔减减可分别安装和卸载。使用 Inno Setup [生成独立安装包](MinusIME/README.md#生成独立安装包)，输出目录为 `MinusIME/out/installers`。
+使用 [ZIP 便携包](MinusIME/README.md#便携包) 时，完整解压后双击 `install.bat`，确认管理员权限提示，重开应用并按 Win+空格切换。注册后请保留解压目录，移动或删除前先运行 `uninstall.bat`。
+
+使用 Inno Setup [生成 EXE 安装包](MinusIME/README.md#生成-exe-安装包)，输出目录为 `MinusIME/out/installers`。
 
 ## 从源码安装合并版
 

@@ -2,7 +2,7 @@
 
 致敬现代输入法的先行者“拼音加加”和“五笔加加”。
 
-Windows 桌面 TSF 输入法，使用 C++23 和 CMake。**拼音减减**（Pinyin--）和 **五笔减减**（Wubi--）可以分别安装，也可以通过开发用的 MinusIME.dll 一起注册。
+Windows 桌面 TSF 输入法，使用 C++23 和 CMake。**拼音减减**（Pinyin--）和 **五笔减减**（Wubi--）可以分别安装，也可以通过合并版**减减输入法**一起安装。
 
 ## 构建和测试
 
@@ -27,20 +27,21 @@ cmake --install build-msvc-x64 --prefix out/x64
 
 | 便携包 | 解压目录 | 试打「你好」 |
 | --- | --- | --- |
+| 减减输入法 | `MinusIME` | 拼音 `nihao` 或五笔 `wqvb` |
 | 拼音减减 | `PinyinMinus` | `nihao` |
 | 五笔减减 | `WubiMinus` | `wqvb` |
 
-两个包可以分别注册和卸载。请保留各自的目录，不要合并文件。每个包包含对应方案的 x64 和 x86 DLL，共用包内的一份码表和联想数据。Windows 会记录 DLL 的绝对路径，建议选择应用可读取、普通用户不可修改的目录，如 Program Files。移动或删除目录前，请先运行包内的 `uninstall.bat` 并关闭使用输入法的应用。移动后需重新注册。个人词库、设置和学习记录保留在本机用户账户中。
+合并版同时注册或卸载两种输入法。两个独立包可以分别注册和卸载，请保留各自的目录，不要合并文件。每个包包含 x64 和 x86 DLL，共用包内的一份码表和联想数据。Windows 会记录 DLL 的绝对路径，建议选择应用可读取、普通用户不可修改的目录，如 Program Files。移动或删除目录前，请先运行包内的 `uninstall.bat` 并关闭使用输入法的应用。移动后需重新注册。个人词库、设置和学习记录保留在本机用户账户中。
 
-便携包与同一方案的 EXE 安装版、开发用合并版共用注册标识。切换部署方式前请先卸载原版本。
+合并版与独立版、便携包与 EXE 安装版共用相应输入法的注册标识。切换部署方式前请先卸载原版本。
 
-按上文将两个架构的产物分别安装到 `out/x64` 和 `out/x86` 后，运行以下命令，在 `out/` 生成 `PinyinMinus-<版本>-portable.zip` 和 `WubiMinus-<版本>-portable.zip`。打包无需 Inno Setup。
+按上文将两个架构的产物分别安装到 `out/x64` 和 `out/x86` 后，运行以下命令，在 `out/` 生成 `减减输入法-<版本>-portable.zip`、`PinyinMinus-<版本>-portable.zip` 和 `WubiMinus-<版本>-portable.zip`。打包无需 Inno Setup。
 
 ```bat
 cmake --build build-msvc-x64 --target portable
 ```
 
-## 生成独立安装包
+## 生成 EXE 安装包
 
 安装带有简体中文语言文件的 Inno Setup 6.4.3。按上面的步骤构建两个架构，并将最新产物分别安装到 `out/x64` 和 `out/x86`。在本目录执行以下命令。
 
@@ -48,7 +49,7 @@ cmake --build build-msvc-x64 --target portable
 cmake --build build-msvc-x64 --target installers
 ```
 
-`setup.iss` 在 `out/installers` 生成两个独立的 EXE。两包均包含对应方案的 Rime、QQ、搜狗和百度码表。拼音包另含万象拼音、雾凇拼音及其许可声明，并随附雾凇拼音源表。五笔包另含极点五笔码表和 MIT 许可证，以及各来源的 98 版和新世纪版、单字编码表及来源说明。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两款可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
+`setup.iss` 在 `out/installers` 生成 `减减输入法-<版本>-Setup.exe` 和两个独立安装包。合并版包含两种方案的全部码表。独立包均包含对应方案的 Rime、QQ、搜狗和百度码表。拼音包另含万象拼音、雾凇拼音及其许可声明，并随附雾凇拼音源表。五笔包另含极点五笔码表和 MIT 许可证，以及各来源的 98 版和新世纪版、单字编码表及来源说明。在 x64 Windows 上同时注册 32 位和 64 位 DLL，在 x86 Windows 上只注册 32 位 DLL。两个独立包可以同时安装，在 Windows「已安装的应用」中分别卸载。卸载会保留用户词库、学习记录和设置。
 
 如果之前用 `install.bat` 注册过合并版，请先运行 `uninstall.bat`，再安装独立版。两种部署方式共用同一套输入法标识，混用可能会覆盖注册信息。
 

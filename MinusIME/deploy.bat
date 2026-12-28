@@ -13,30 +13,30 @@ echo Usage: deploy.bat [install^|uninstall^|check]
 exit /b 2
 
 :requireAdmin
-set "MINUSIME_DEPLOY_DIR=%~dp0"
-set "MINUSIME_DEPLOY_ACTION=%action%"
+rem The elevated shell can start in System32. Keep the script path quoted after cmd /s strips the outer quotes.
+set "MINUSIME_DEPLOY_COMMAND=/d /v:off /s /c ""%~f0" %action%""
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command ^
     "$identity = [Security.Principal.WindowsIdentity]::GetCurrent();" ^
     "$principal = [Security.Principal.WindowsPrincipal]::new($identity);" ^
     "if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 10 }" ^
     "try {" ^
-    "    $arguments = '/d /v:off /c .\deploy.bat ' + $env:MINUSIME_DEPLOY_ACTION;" ^
-    "    $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $arguments -WorkingDirectory $env:MINUSIME_DEPLOY_DIR -Verb RunAs -Wait -PassThru -ErrorAction Stop;" ^
+    "    $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $env:MINUSIME_DEPLOY_COMMAND -Verb RunAs -Wait -PassThru -ErrorAction Stop;" ^
     "    exit $process.ExitCode" ^
-    "} catch { Write-Error $_; exit 1 }"
+    "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
 set "result=%errorlevel%"
 if "%result%"=="10" goto prepare
+if not "%result%"=="0" echo Administrator %action% failed or was cancelled. Exit code: %result%.
 exit /b %result%
+
+:mixed
+echo Extract each ZIP into a separate directory.
+exit /b 1
 
 :prepare
 set "product="
-if exist "%~dp0bin\PinyinMinus-x86.dll" set "product=PinyinMinus"
-if exist "%~dp0bin\WubiMinus-x86.dll" (
-    if defined product (
-        echo Extract each ZIP into a separate directory.
-        exit /b 1
-    )
-    set "product=WubiMinus"
+for %%P in (PinyinMinus WubiMinus MinusIME) do if exist "%~dp0bin\%%P-x86.dll" (
+    if defined product goto mixed
+    set "product=%%P"
 )
 if not defined product if exist "%~dp0bin\" (
     echo Missing 32-bit portable DLL. Extract the complete ZIP.
