@@ -461,6 +461,18 @@ void checkStatusLogo(const fs::path& source, const fs::path& root)
     require(render(Wubi) == blank, "skip a logo over an automatically placed button");
     setSlot(nullptr);
     require(render(Pinyin) == pinyin, "restore the single-row logo for old caches without a logo key");
+
+    skin.load({});
+    const auto defaultPinyin = render(Pinyin);
+    require(observed, "show the Pinyin logo on the default status bar");
+    const auto defaultWubi = render(Wubi);
+    require(observed && defaultWubi != defaultPinyin, "switch the default status logo with the scheme");
+    RECT client{};
+    const auto popup = FindWindowW(L"STATIC", L"Logo test  中  半  .,  皮");
+    const auto dpi = std::clamp(GetDpiForWindow(host.window), 96u, 288u);
+    require(popup && GetClientRect(popup, &client) && client.right == MulDiv(5 * 28, dpi, 96) &&
+                client.bottom == MulDiv(29, dpi, 96),
+            "default status bar has five compact columns");
 }
 
 void checkNarrowStatus(const fs::path& root)

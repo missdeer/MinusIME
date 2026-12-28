@@ -1809,7 +1809,7 @@ void SkinWindows::State::drawStatus(bool tick)
         scale = std::min({scale, float(available) / bar.statusSize.cx,
                           float(std::max(1L, area.bottom - area.top)) / bar.statusSize.cy});
     }
-    const auto px = [scale](LONG value)
+    const auto px = [&scale](LONG value)
     {
         return std::lround(value * scale);
     };
@@ -1817,7 +1817,6 @@ void SkinWindows::State::drawStatus(bool tick)
     std::array<RECT, 4> iconBoxes{};
     LONG width = px(bar.statusSize.cx);
     LONG height = px(bar.statusSize.cy);
-    LONG titleWidth = 0;
     std::optional<Style> fallback;
     if (bar.image && width >= 4 && height > 0)
     {
@@ -1931,16 +1930,17 @@ void SkinWindows::State::drawStatus(bool tick)
     }
     else
     {
+        constexpr int column = 28;
         fallback.emplace();
+        fallback->statusSize = {5 * column, 29};
+        fallback->statusLogo = {0, 0, column, 29};
         scale = windowScale(owner);
-        width = std::min(available, std::lround(252 * scale));
-        height = std::lround(29 * scale);
-        const LONG w = std::min(width / 4, std::lround(40 * scale));
-        titleWidth = width - 4 * w;
+        width = std::min(available, px(fallback->statusSize.cx));
+        height = px(fallback->statusSize.cy);
         for (size_t i = 0; i < buttons.size(); ++i)
         {
-            const LONG x = titleWidth + static_cast<LONG>(i) * w;
-            buttons[i] = {x, 0, x + w, height};
+            const auto cell = static_cast<int>(i) + 1;
+            buttons[i] = {MulDiv(cell, width, 5), 0, MulDiv(cell + 1, width, 5), height};
         }
     }
     const auto& style = fallback ? *fallback : bar;
@@ -1976,16 +1976,6 @@ void SkinWindows::State::drawStatus(bool tick)
     const POINT docked{area.right - width - int(12 * scale), area.bottom - height - int(12 * scale)};
     const auto location = keepOnScreen(statusPosition.value_or(docked), {width, height}, area);
     std::vector<skin::TextRun> runs;
-    if (titleWidth > 7 * scale)
-    {
-        const auto format = renderer.format(style.font.name.c_str(), 13 * scale);
-        auto title = renderer.layout(format.Get(), statusName, titleWidth - 7 * scale, float(height));
-        if (!title)
-        {
-            return;
-        }
-        runs.push_back({std::move(title), {7 * scale, 5 * scale}, style.text.GetValue() & 0xffffff});
-    }
     if (!style.statusIcons[language][iconStates[language]].frames[0])
     {
         const auto& box = buttons[language];
