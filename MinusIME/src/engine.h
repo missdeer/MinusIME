@@ -200,7 +200,7 @@ class Association
     void configure(const InputSettings& settings);
     void undoNewWord();
     void commit(std::wstring_view text, std::string_view code, const std::vector<std::wstring>& words, bool prediction,
-                bool fourCodeFrequency = false);
+                bool fourCodeFrequency = false, bool composed = false);
     void resetContext();
     void useUserDictionary(bool use);
     const std::vector<Candidate>& predictions();

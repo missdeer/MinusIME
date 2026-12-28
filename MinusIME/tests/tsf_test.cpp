@@ -946,6 +946,55 @@ void exercise(const ime::Profile& profile, GetFactory getFactory, ITfThreadMgr* 
     restoreFocus();
     check(keys->OnTestKeyDown(context.Get(), '1', 0, &eaten), "cancel settings");
     require(!eaten, "cancel preserves disabled Chinese number conversion");
+    if (!wubi)
+    {
+        const auto typePhrase = [&]
+        {
+            for (char ch : std::string_view("PINYINJIANJIAN"))
+            {
+                key(ch);
+            }
+        };
+        typePhrase();
+        require(popupWithText(L"1. 拼音渐渐") && popupWithText(L"2. 拼音"), "offer the sentence and its prefix");
+        key(VK_NEXT);
+        require(popupWithText(L". 拼音减减"), "offer the doubled character as a full sentence before learning");
+        key(VK_PRIOR);
+        key('2');
+        require(store.text.ends_with(L"拼音jianjian") && popupWithText(L"拼音jianjian") && popupWithText(L"1. 渐渐"),
+                "keep the selected prefix in the preedit and decode only the tail");
+        key(VK_BACK);
+        require(store.text.ends_with(L"pinyinjianjian"), "backspace restores the previous reading");
+        key('2');
+        key(VK_ESCAPE);
+        require(store.text == L"我。２ａ　", "cancel the whole composition including selected words");
+
+        typePhrase();
+        key('2');
+        const auto selectJian = [&]
+        {
+            for (int page = 0; page < 3; ++page)
+            {
+                for (int i = 1; i <= 6; ++i)
+                {
+                    if (popupWithText(std::to_wstring(i) + L". 减"))
+                    {
+                        key('0' + i);
+                        return;
+                    }
+                }
+                key(VK_NEXT);
+            }
+            require(false, "find the single character on the candidate pages");
+        };
+        selectJian();
+        require(store.text.ends_with(L"拼音减jian") && popupWithText(L"拼音减jian"), "consume one repeated syllable");
+        selectJian();
+        require(store.text.ends_with(L"拼音减减"), "commit all three parts together");
+        typePhrase();
+        require(popupWithText(L"1. 拼音减减"), "pin the new phrase on the next full spelling");
+        key(VK_ESCAPE);
+    }
     for (const char* letter = wubi ? "TRSH" : "WOXIANG"; *letter; ++letter)
     {
         key(*letter);

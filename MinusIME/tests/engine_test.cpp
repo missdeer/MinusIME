@@ -108,7 +108,16 @@ void testPinyinOptions(const ime::Dictionary& dictionary)
     require(!contains(lookup("xian"), L"西安") && contains(lookup("xi'an"), L"西安"),
             "require an explicit separator before an");
     options.autoSplit = true;
+    const auto repeated = lookup("pinyinjianjian");
+    require(!repeated.empty() && repeated.front().text == L"拼音渐渐" && contains(repeated, L"拼音减减"),
+            "offer a doubled final character alongside the automatic sentence");
+    const auto separated = lookup("pin'yin'jian'jian");
+    const auto prefix = std::ranges::find(separated, L"拼音", &ime::Candidate::text);
+    require(prefix != separated.end() && prefix->spelling == "pin'yin'", "consume explicit separators with the prefix");
+    require(contains(lookup("jianjian"), L"减") && !contains(lookup("jian"), L"家"),
+            "split an exact phrase but keep a single syllable intact");
     options.compose = false;
+    require(!contains(lookup("jianjian"), L"减"), "disable prefix choices with composition");
     require(!contains(lookup("pinyinshu"), L"拼音书"), "disable composition of a segmented sentence");
     options.incomplete = false;
     require(!contains(lookup("zhd"), L"知道") && contains(lookup("zhidao"), L"知道"), "require complete spelling");
@@ -904,6 +913,40 @@ int wmain(int argc, wchar_t** argv) {
             }
         } files{db};
         testWubiSettings(scratch);
+        {
+            const auto file = scratch / L"phrases.sqlite3";
+            ime::InputSettings options;
+            options.undoWord = true;
+            ime::Association memory({}, file);
+            memory.configure(options);
+            const auto learn = [&]
+            {
+                memory.commit(L"拼音剑减", "pinyinjianjian", {L"拼音", L"剑", L"减"}, false, false, true);
+            };
+            const auto recall = [&](ime::Association& session)
+            {
+                auto candidates = pinyin->decode("pinyinjianjian");
+                session.rerank("pinyinjianjian", candidates);
+                return candidates.front().text == L"拼音剑减";
+            };
+            learn();
+            require(recall(memory), "recall a phrase outside the automatic candidates");
+            memory.undoNewWord();
+            require(!recall(memory), "undo a manually assembled phrase");
+            options.forgetSentences = true;
+            memory.configure(options);
+            learn();
+            require(!recall(memory), "respect disabled sentence learning");
+            options.forgetSentences = false;
+            memory.configure(options);
+            learn();
+            require(memory.save(), "save an assembled phrase");
+            ime::Association restored({}, file);
+            restored.configure(options);
+            require(recall(restored), "recall an assembled phrase in a new session");
+            restored.useUserDictionary(false);
+            require(!recall(restored), "hide assembled phrases when skipping the user dictionary");
+        }
         testMappedAssociation(scratch);
         testCellDictionaries(scratch, data);
         testQpyd(scratch, data);

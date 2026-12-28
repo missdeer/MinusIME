@@ -1039,6 +1039,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     {
         return WubiTable(*this).decode(code, charset, options);
     }
+    const auto typed = code;
     std::string joined;
     uint64_t separators = 0;
     if (code.contains('\''))
@@ -1092,6 +1093,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         return std::ranges::lower_bound(entries, key, {}, &Entry::code);
     };
     auto entry = best(code);
+    uint64_t reading = 0;
     std::vector<Candidate> result;
     std::set<std::wstring, std::less<>> seen;
     for (; entry != entries.end() && result.size() < limit; ++entry)
@@ -1103,6 +1105,10 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         }
         if (!seen.contains(item.word) && boundaries(item) && inCharacterSet(item.word, charset))
         {
+            if (result.empty())
+            {
+                reading = syllables(item.code, item.requiredLetters);
+            }
             auto word = std::wstring(item.word);
             seen.insert(word);
             result.push_back({word, item.score, false, {word}});
@@ -1155,6 +1161,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         double cost{};
         size_t start{};
         std::wstring_view word;
+        uint64_t starts{};
     };
     std::vector<Path> paths;
     const auto makeSentence = [&](size_t end, double score)
@@ -1203,7 +1210,9 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                             const double cost = paths[start].cost + 1.0 + 1.0 / next.score;
                             if (paths[end].word.empty() || cost < paths[end].cost)
                             {
-                                paths[end] = {cost, start, next.word};
+                                paths[end] = {cost, start, next.word,
+                                              paths[start].starts |
+                                                  (syllables(next.code, next.requiredLetters) << start)};
                             }
                         }
                         break;
@@ -1213,12 +1222,66 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         }
         if (!paths.back().word.empty())
         {
+            reading = paths.back().starts;
             auto sentence = makeSentence(code.size(), 60);
             seen.insert(sentence.text);
             result.push_back(std::move(sentence));
         }
     }
 
+    // Offer only prefixes ending at syllable boundaries of the full reading.
+    const auto fullCount = result.size();
+    for (auto bits = reading & ~uint64_t{1}; options.compose && bits && result.size() < limit;)
+    {
+        const size_t split = std::bit_width(bits) - 1;
+        bits ^= uint64_t{1} << split;
+        const auto prefix = code.substr(0, split);
+        const auto consumed = split + std::popcount(separators & (~uint64_t{} >> (63 - split)));
+        for (auto it = best(prefix); it != entries.end() && result.size() < limit; ++it)
+        {
+            const auto item = *it;
+            if (item.code != prefix)
+            {
+                break;
+            }
+            if (wordToken(item.word) && boundaries(item) && inCharacterSet(item.word, charset) &&
+                seen.emplace(item.word).second)
+            {
+                auto word = std::wstring(item.word);
+                result.push_back({word, 0, false, {word}});
+                result.back().spelling = typed.substr(0, consumed);
+            }
+        }
+        // A repeated final syllable can also be a doubled character absent from the phrase table.
+        if (!paths.empty() && paths.back().start == split && std::popcount(reading >> split) == 2)
+        {
+            const auto tail = code.substr(split);
+            const auto half = tail.substr(0, tail.size() / 2);
+            if (tail.substr(half.size()) != half || !(reading & (uint64_t{1} << (split + half.size()))))
+            {
+                continue;
+            }
+            const auto end = std::min(limit, result.size() + 2 * pageSize);
+            for (auto it = best(half); it != entries.end() && result.size() < end; ++it)
+            {
+                const auto item = *it;
+                if (item.code != half)
+                {
+                    break;
+                }
+                if (item.word.size() == 1 && wordToken(item.word) && inCharacterSet(item.word, charset))
+                {
+                    auto sentence = makeSentence(split, 0);
+                    sentence.text.append(2, item.word.front());
+                    if (seen.insert(sentence.text).second)
+                    {
+                        sentence.tokens.insert(sentence.tokens.end(), 2, std::wstring(item.word));
+                        result.push_back(std::move(sentence));
+                    }
+                }
+            }
+        }
+    }
     if (result.size() >= limit)
     {
         return result;
@@ -1359,6 +1422,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                           }
                           return left.word < right.word;
                       });
+    const auto completionStart = result.size();
     for (const auto& [item, score, longWord] : completions)
     {
         auto text = prefixSentence.text;
@@ -1373,6 +1437,12 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         {
             break;
         }
+    }
+    // Keep the first page of whole-code matches (including abbreviations) ahead of prefixes.
+    if (fullCount < pageSize && fullCount < completionStart)
+    {
+        const auto end = std::min(result.size(), completionStart + pageSize - fullCount);
+        std::rotate(result.begin() + fullCount, result.begin() + completionStart, result.begin() + end);
     }
     return result;
 }
@@ -1603,7 +1673,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
         {
             continue;
         }
-        if (kind == typingKind && (prefix.size() != 16 || !word.empty()))
+        if (kind == typingKind && (prefix.size() != 16 || (!word.empty() && !wordToken(word))))
         {
             continue;
         }
@@ -1664,10 +1734,12 @@ void Association::undoNewWord()
 void Association::record(Key key, int today)
 {
     const auto kind = key.kind;
+    // Give a new hand-built phrase one half-life before decay drops it below one use.
+    const bool newPhrase = kind == typingKind && !key.word.empty() && !users_.contains(key);
     auto update = [&](UserTable& table, size_t& size)
     {
         auto [entry, inserted] = table.try_emplace(key);
-        entry->second.add(1, today);
+        entry->second.add(newPhrase ? 2 : 1, today);
         if (!inserted || ++size <= limits_[kind])
         {
             return;
@@ -1687,7 +1759,7 @@ void Association::record(Key key, int today)
 }
 
 void Association::commit(std::wstring_view text, std::string_view code, const std::vector<std::wstring>& words,
-                         bool prediction, bool fourCodeFrequency)
+                         bool prediction, bool fourCodeFrequency, bool composed)
 {
     const int today = currentDay();
     newEntries_.clear();
@@ -1695,7 +1767,8 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     {
         record({typingKind, typingKey(code, text, true), {}}, today);
     }
-    const bool learn = options_.frequency != 2 && !(options_.forgetSentences && words.size() > 1);
+    const bool learn = options_.frequency != 2 && !(options_.forgetSentences && (composed || words.size() > 1)) &&
+                       (!composed || useUserDictionary_);
     const bool remember = learn && !prediction &&
                           (text.size() > 1 ? options_.phraseFrequency : options_.singleFrequency) && !code.empty();
     if (text.empty() || words.empty() || !std::ranges::all_of(words, wordToken) ||
@@ -1717,7 +1790,14 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     lastCommit_.assign(text);
     if (remember && wordToken(text))
     {
-        record({typingKind, typingKey(code, text), {}}, today);
+        if (composed && pinyin_)
+        {
+            record({typingKind, typingKey(code, {}), std::wstring(text)}, today);
+        }
+        else
+        {
+            record({typingKind, typingKey(code, text), {}}, today);
+        }
     }
     for (const auto& word : words)
     {
@@ -1946,14 +2026,37 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
         return;
     }
     const auto& cache = query();
+    std::wstring phraseKey;
+    if (pinyin_ && useUserDictionary_ && options_.compose && options_.phraseFrequency && userSizes_[typingKind])
+    {
+        phraseKey = typingKey(code, {});
+        for (auto it = users_.lower_bound({typingKind, phraseKey, {}});
+             it != users_.end() && it->first.prefix == phraseKey; ++it)
+        {
+            const auto& word = it->first.word;
+            if (word.empty() || it->second.effective(cache.day) < 1 || !inCharacterSet(word, options_.charset))
+            {
+                continue;
+            }
+            auto match = std::ranges::find(candidates, word, &Candidate::text);
+            if (match == candidates.end())
+            {
+                candidates.push_back({word, 1, false, {word}});
+                match = candidates.end() - 1;
+            }
+            match->spelling.clear();
+            match->custom = true;
+        }
+    }
     const auto has = [](const auto& list, const std::wstring& word)
     {
         return std::ranges::find(list, word, &Ranked::word) != list.end();
     };
     const auto frequency = [&](const Candidate& candidate, bool fullCode)
     {
-        if (const auto item = users_.find({typingKind, typingKey(code, candidate.text, fullCode), {}});
-            item != users_.end())
+        const Key key = pinyin_ && candidate.custom ? Key{typingKind, phraseKey, candidate.text}
+                                                    : Key{typingKind, typingKey(code, candidate.text, fullCode), {}};
+        if (const auto item = users_.find(key); item != users_.end())
         {
             return item->second.effective(cache.day);
         }

@@ -1173,6 +1173,7 @@ class Service final : public ITfTextInputProcessorEx,
         cancelEraseText_.reset();
         context_.Reset();
         code_.clear();
+        segments_.clear();
         normal_.clear();
         predicted_.clear();
         preeditCaret_.Reset();
@@ -1268,9 +1269,32 @@ class Service final : public ITfTextInputProcessorEx,
         return retryCancellations();
     }
 
-    HRESULT setComposition(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string_view code)
+    struct Segment
     {
-        const std::wstring text(code.begin(), code.end());
+        std::wstring text;
+        size_t end;
+    };
+
+    static std::wstring selectedText(const std::vector<Segment>& segments)
+    {
+        std::wstring text;
+        for (const auto& segment : segments)
+        {
+            text += segment.text;
+        }
+        return text;
+    }
+
+    static std::wstring preedit(std::string_view code, const std::vector<Segment>& segments)
+    {
+        auto text = selectedText(segments);
+        code.remove_prefix(segments.empty() ? 0 : segments.back().end);
+        text.append(code.begin(), code.end());
+        return text;
+    }
+
+    HRESULT setComposition(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::wstring_view text)
+    {
         ComPtr<ITfRange> range;
         const bool starting = !composition_;
         if (starting)
@@ -1463,12 +1487,25 @@ class Service final : public ITfTextInputProcessorEx,
 
     HRESULT choose(TfEditCookie cookie, const Candidate& candidate)
     {
-        // finish clears the candidate lists on success.
-        const auto item = candidate; // NOLINT(performance-unnecessary-copy-initialization)
-        const auto code = code_.substr(0, code_.find(';'));
-        const bool number = numberComposition();
-        const bool repeat = settings_.repeatSymbols && !symbolGroup(code_).empty();
         auto context = context_;
+        const auto code = code_.substr(0, code_.find(';'));
+        if (profile_.scheme == Scheme::Pinyin && !candidate.spelling.empty())
+        {
+            auto segments = segments_;
+            const auto offset = segments.empty() ? 0 : segments.back().end;
+            segments.push_back({candidate.text, offset + candidate.spelling.size()});
+            return refresh(context.Get(), nullptr, cookie, code, std::move(segments));
+        }
+        // finish clears the candidate lists on success.
+        auto item = candidate;
+        const bool composed = !segments_.empty() || (profile_.scheme == Scheme::Pinyin && item.custom);
+        for (auto it = segments_.rbegin(); it != segments_.rend(); ++it)
+        {
+            item.text.insert(0, it->text);
+            item.tokens.insert(item.tokens.begin(), it->text);
+        }
+        const bool number = numberComposition();
+        const bool repeat = segments_.empty() && settings_.repeatSymbols && !symbolGroup(code_).empty();
         const HRESULT hr = finish(cookie, item.text);
         if (SUCCEEDED(hr) && repeat)
         {
@@ -1484,7 +1521,7 @@ class Service final : public ITfTextInputProcessorEx,
             try
             {
                 learning_.front().association.commit(item.text, code, item.tokens, item.prediction,
-                                                     fourCodeFrequency(code));
+                                                     fourCodeFrequency(code), composed);
                 if (settings_.undoWord && item.text.size() > 1)
                 {
                     undoUntil_ = GetTickCount64() + 3000;
@@ -1629,7 +1666,7 @@ class Service final : public ITfTextInputProcessorEx,
         return {};
     }
 
-    void arrange(std::vector<Candidate>& items, std::string_view code, std::string_view aux)
+    void arrange(std::vector<Candidate>& items, std::string_view code, std::string_view aux, bool singleOnly)
     {
         if (!aux.empty() && auxiliary_.empty())
         {
@@ -1639,7 +1676,7 @@ class Service final : public ITfTextInputProcessorEx,
         std::erase_if(items,
                       [&](const Candidate& item)
                       {
-                          if ((singleOnly_ || (settings_.auxSingle && !aux.empty())) && item.text.size() != 1)
+                          if ((singleOnly || (settings_.auxSingle && !aux.empty())) && item.text.size() != 1)
                           {
                               return true;
                           }
@@ -1656,7 +1693,7 @@ class Service final : public ITfTextInputProcessorEx,
                                               });
         auto position = items.begin() + std::min<ptrdiff_t>(ordinary - items.begin(), settings_.longPosition - 1);
         std::rotate(position, ordinary, items.end());
-        if (settings_.symbols && aux.empty() && !singleOnly_)
+        if (settings_.symbols && aux.empty() && !singleOnly)
         {
             static constexpr std::pair<std::string_view, wchar_t> symbols[]{
                 {"jh", L'。'},  {"dh", L'，'},     {"wh", L'？'}, {"th", L'！'}, {"fh", L'；'},
@@ -1706,6 +1743,12 @@ class Service final : public ITfTextInputProcessorEx,
 
     HRESULT refresh(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string code)
     {
+        return refresh(context, initial, cookie, std::move(code), segments_);
+    }
+
+    HRESULT refresh(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string code,
+                    std::vector<Segment> segments)
+    {
         if (!mergedDictionary_.empty())
         {
             refreshDictionary();
@@ -1716,7 +1759,9 @@ class Service final : public ITfTextInputProcessorEx,
         }
         const bool number = code.front() >= '0' && code.front() <= '9';
         const auto split = code.find(';');
-        const auto spelling = std::string_view(code).substr(0, split);
+        const auto offset = segments.empty() ? 0 : segments.back().end;
+        const bool changingSegment = segments.size() != segments_.size();
+        const auto spelling = std::string_view(code).substr(0, split).substr(offset);
         const auto aux = split == code.npos ? std::string_view{} : std::string_view(code).substr(split + 1);
         const auto group = symbolGroup(code);
         std::vector<Candidate> candidates;
@@ -1752,14 +1797,14 @@ class Service final : public ITfTextInputProcessorEx,
             association.rerank(spelling, candidates, candidatesPerPage(), fourCodeFrequency(spelling));
             if (profile_.scheme == Scheme::Pinyin)
             {
-                arrange(candidates, spelling, aux);
+                arrange(candidates, spelling, aux, singleOnly_ && !changingSegment);
             }
             else if (wubi_)
             {
                 wubi_->arrange(spelling, candidates, settings_);
             }
-            if (!settings_.noDigitSelection && !singleOnly_ && split == code.npos && candidatesPerPage() < 9 &&
-                (!wubi_ || settings_.phrases))
+            if (segments.empty() && !settings_.noDigitSelection && !singleOnly_ && split == code.npos &&
+                candidatesPerPage() < 9 && (!wubi_ || settings_.phrases))
             {
                 predictions = code_.empty() ? association.predictions() : predicted_;
                 if (code_.empty())
@@ -1772,14 +1817,18 @@ class Service final : public ITfTextInputProcessorEx,
                 }
             }
         }
-        const HRESULT hr = setComposition(
-            context, initial, cookie,
-            wubi_ && englishCode(code) && code.size() > 1 ? std::string_view(code).substr(1) : std::string_view(code));
+        const auto display = std::string_view(code).substr(wubi_ && englishCode(code) && code.size() > 1 ? 1 : 0);
+        const HRESULT hr = setComposition(context, initial, cookie, preedit(display, segments));
         if (FAILED(hr))
         {
             return hr;
         }
         code_ = std::move(code);
+        if (changingSegment)
+        {
+            singleOnly_ = auxReady_ = false;
+        }
+        segments_ = std::move(segments);
         normal_ = std::move(candidates);
         predicted_ = std::move(predictions);
         if (candidateElement_)
@@ -2078,6 +2127,12 @@ class Service final : public ITfTextInputProcessorEx,
                     return refresh(context, caret.Get(), cookie, code_);
                 }
                 auxReady_ = false;
+                if (!segments_.empty() && !code_.contains(';'))
+                {
+                    auto segments = segments_;
+                    segments.pop_back();
+                    return refresh(context, caret.Get(), cookie, code_, std::move(segments));
+                }
                 if (code_.size() == 1 || (wubi_ && englishCode(code_) && code_.size() == 2))
                 {
                     return finish(cookie, L"");
@@ -2104,9 +2159,9 @@ class Service final : public ITfTextInputProcessorEx,
         auto raw = rawCode();
         if (settings_.pushPunctuation && iswpunct(ascii))
         {
-            if (auto selected = pageRows()[selected_])
+            if (auto selected = pageRows()[selected_]; selected && (wubi_ || selected->spelling.empty()))
             {
-                raw = selected->text;
+                raw = selectedText(segments_) + selected->text;
             }
         }
         if (character)
@@ -2510,7 +2565,7 @@ class Service final : public ITfTextInputProcessorEx,
         }
         HWND owner = nullptr;
         view->GetWnd(&owner);
-        std::wstring text(code_.begin(), code_.end());
+        auto text = preedit(code_, segments_);
         if (wubi_ && englishCode(code_))
         {
             text = L"英文  " + text.substr(1);
@@ -2604,6 +2659,7 @@ class Service final : public ITfTextInputProcessorEx,
     std::optional<WubiTable> wubi_;
     std::list<LearningSession> learning_;
     std::string code_;
+    std::vector<Segment> segments_;
     std::vector<Candidate> normal_;
     std::vector<Candidate> predicted_;
     size_t selected_{};
