@@ -1,12 +1,16 @@
 # MinusIME · 拼音减减与五笔减减
 
-MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服务框架（TSF）。同一个 DLL 提供两套输入方案，拼音支持全拼与词条简拼，五笔支持 86 版、98 版和新世纪版。
+MinusIME 是面向 Windows 和 macOS 的简体中文输入法。两端共用 C++23 输入核心，分别通过 Windows TSF 和 macOS InputMethodKit 接入系统。拼音支持全拼与词条简拼，五笔支持 86 版、98 版和新世纪版。
 
 - 支持上下文联想和本地词频学习。
 - 支持横排和竖排候选窗口，以及搜狗 `.ssf`、QQ `.qpys`、百度 `.bps` 和小鸭五笔 `.skn` 皮肤导入。
 - 右键点击状态栏，选择「设置」即可调整候选数量、翻页和选字键、中文数字及字库范围。两套输入方案分别保存设置。
 
-## 下载安装
+## macOS
+
+[从源码构建并安装](MinusIME/README.md#macos-构建和安装)本机签名的 `MinusIME.app`。合并版包含拼音减减和五笔减减两个输入模式。也可以构建两套独立版，三种产品都可生成 ZIP 和 PKG。macOS 版仍需在已启用输入源的真实应用中验证。
+
+## Windows 下载安装
 
 在 [Windows CI](https://github.com/missdeer/MinusIME/actions/workflows/windows-ci.yml) 成功运行的 Artifacts 中，选择「减减输入法」的 ZIP 便携包或 EXE 安装包即可同时安装拼音减减和五笔减减。只需要一种输入法时，可下载对应的独立包。合并版和独立版共用注册标识，切换前请先卸载原版本。
 
@@ -14,7 +18,7 @@ MinusIME 是 Windows 桌面的简体中文输入法，基于 Windows 文本服�
 
 使用 Inno Setup [生成 EXE 安装包](MinusIME/README.md#生成-exe-安装包)，输出目录为 `MinusIME/out/installers`。
 
-## 从源码安装合并版
+## Windows 从源码安装合并版
 
 需要 Visual Studio 2022 17.14 的 C++ 桌面开发工具、Windows SDK、CMake 3.26 或更新版本及 Ninja。在 x64 Native Tools Command Prompt 中，从仓库根目录运行：
 

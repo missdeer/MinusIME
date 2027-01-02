@@ -2,7 +2,7 @@
 #include "dictionary_writer.h"
 #include "engine.h"
 
-#include <windows.h>
+#include "storage.h"
 
 #include <array>
 #include <cmath>
@@ -32,7 +32,7 @@ struct Record
     uint32_t codeLength;
     uint32_t wordLength;
 };
-static_assert(sizeof(Header) == 16 && sizeof(Record) == 32 && sizeof(wchar_t) == 2);
+static_assert(sizeof(Header) == 16 && sizeof(Record) == 32 && sizeof(ime::Unit) == 2);
 
 void convert(const fs::path& source, const fs::path& destination)
 {
@@ -72,13 +72,13 @@ void convert(const fs::path& source, const fs::path& destination)
             throw std::runtime_error("Invalid V1 record.");
         }
         const size_t padded = record.codeLength + record.codeLength % 2;
-        const size_t wordBytes = record.wordLength * sizeof(wchar_t);
+        const size_t wordBytes = record.wordLength * sizeof(ime::Unit);
         if (padded + wordBytes > length - offset || record.wordOffset != offset + padded)
         {
             throw std::runtime_error("Invalid V1 text offset or length.");
         }
         std::string code(padded, '\0');
-        std::wstring word(record.wordLength, L'\0');
+        ime::Text word(record.wordLength, u'\0');
         if (!input.read(code.data(), padded) || !input.read(reinterpret_cast<char*>(word.data()), wordBytes))
         {
             throw std::runtime_error("Truncated V1 text.");
@@ -94,7 +94,7 @@ void convert(const fs::path& source, const fs::path& destination)
     }
 
     auto temporary = destination;
-    temporary += L".tmp";
+    temporary += IME_TEXT(".tmp");
     std::ofstream output(temporary, std::ios::binary | std::ios::noreplace);
     if (!output)
     {
@@ -115,7 +115,8 @@ void convert(const fs::path& source, const fs::path& destination)
             {
                 stream.close();
             }
-            DeleteFileW(path.c_str());
+            std::error_code error;
+            fs::remove(path, error);
         }
     } cleanup{output, temporary};
     if (!ime::writeSortedDictionary(entries, output, scheme))
@@ -138,7 +139,7 @@ void convert(const fs::path& source, const fs::path& destination)
     {
         throw std::runtime_error("Invalid cell dictionary metadata or incomplete V2 output.");
     }
-    if (!MoveFileW(temporary.c_str(), destination.c_str()))
+    if (!ime::moveNew(temporary, destination))
     {
         throw std::runtime_error("Cannot publish output. Choose a new destination file.");
     }
@@ -147,12 +148,16 @@ void convert(const fs::path& source, const fs::path& destination)
 }
 } // namespace
 
-int wmain(int argc, wchar_t** argv)
+#ifdef _WIN32
+int wmain(int argc, ime::Unit** argv)
+#else
+int main(int argc, char** argv)
+#endif
 try
 {
     if (argc != 3)
     {
-        std::fputs("Usage: dict_convert.exe <V1 input> <new V2 output>\n", stderr);
+        std::fputs("Usage: dict_convert <V1 input> <new V2 output>\n", stderr);
         return 2;
     }
     convert(argv[1], argv[2]);

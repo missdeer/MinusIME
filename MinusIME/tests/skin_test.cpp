@@ -694,6 +694,14 @@ void checkDuckling(const fs::path& dir, const fs::path& root)
         require(std::wstring_view(value) == L"B42020", "Duckling selected color");
         GetPrivateProfileStringW(L"horizontal", L"code", L"", value, ARRAYSIZE(value), manifest.c_str());
         require(std::wstring_view(value) == L"0030D8", "Duckling code color");
+        for (const auto* name : ime::skin::ducklingAssets)
+        {
+            require(fs::exists(active / (std::wstring(name) + L".png")), "Duckling candidate artwork");
+        }
+        GetPrivateProfileStringW(L"vertical", L"fill_insets", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"3,3,8,8", "Duckling inner frame excludes its shadow");
+        GetPrivateProfileStringW(L"vertical", L"caret", L"", value, ARRAYSIZE(value), manifest.c_str());
+        require(std::wstring_view(value) == L"2D3741", "Duckling caret color");
         require(GetPrivateProfileIntW(L"status", L"width", 0, manifest.c_str()) == 89 &&
                     GetPrivateProfileIntW(L"status", L"height", 0, manifest.c_str()) == 23,
                 "Duckling status bar keeps its design size");
@@ -706,14 +714,16 @@ void checkDuckling(const fs::path& dir, const fs::path& root)
         require(host.window, "Duckling render host");
         ime::SkinWindows skin;
         skin.load(root);
+        require(skin.duckling(), "Duckling uses its own candidate style");
         using ime::SkinText;
-        const ime::SkinLine lines[]{
-            {L"wb", SkinText::Code}, {L"1. 五", SkinText::Selected}, {L"2. 坞", SkinText::Normal}};
+        const ime::SkinLine lines[]{{L"gg", SkinText::Code},
+                                    {L"五", SkinText::Selected, L"1.", L"hg"},
+                                    {L"王", SkinText::Normal, L"2.", L"gg"}};
         const auto dpi = GetDpiForWindow(host.window);
         for (const bool horizontal : {true, false})
         {
             skin.showCandidates(host.window, {20, 20, 22, 40}, lines, horizontal);
-            const auto popup = FindWindowW(L"STATIC", L"wb\r\n1. 五\r\n2. 坞");
+            const auto popup = FindWindowW(L"STATIC", L"gg\r\n1.五hg\r\n2.王gg");
             RECT client{};
             require(popup && GetWindow(popup, GW_OWNER) == host.window && GetClientRect(popup, &client) &&
                         client.right >= MulDiv(60, dpi, 96) && client.bottom >= MulDiv(90, dpi, 96),
@@ -722,7 +732,7 @@ void checkDuckling(const fs::path& dir, const fs::path& root)
         require(transparentPixels(active / L"status.png") > 0, "Duckling status corners keep BMP alpha");
         checkStatus(sample.path(), root, {89, 23}, {{{63, 10}, {30, 12}, {46, 11}, {12, 11}}});
 
-        // Replace A01's unused final separator with an empty stored entry, then corrupt its CRC.
+        // Replace A01's optional final entry with an empty stored entry, then corrupt its CRC.
         std::ifstream input(sample.path(), std::ios::binary);
         std::string bytes(std::istreambuf_iterator<char>{input}, {});
         const auto last = bytes.rfind("ZC\x01\x02");
@@ -810,6 +820,11 @@ int wmain(int argc, wchar_t** argv)
                 fs::remove_all(root, error);
             }
         } cleanup{root};
+        if (std::wstring_view(argv[1]) == L"--duckling")
+        {
+            checkDuckling(argv[2], root);
+            return 0;
+        }
         checkSogouText(root);
         checkQQSplitFrame(fs::path(argv[2]).parent_path() / L"split.qpys", root);
         checkStatusLogo(argv[2], root);

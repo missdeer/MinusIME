@@ -1,9 +1,4 @@
-#include "skin_convert.h"
-
-#include <bcrypt.h>
-#include <objbase.h>
-#include <wrl/client.h>
-
+#include "skin_format.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -13,8 +8,6 @@
 
 #include "miniz.h"
 
-using Microsoft::WRL::ComPtr;
-
 namespace ime::skin
 {
 namespace
@@ -22,7 +15,6 @@ namespace
 
 constexpr size_t maxBytes = 32 * 1024 * 1024;
 constexpr size_t maxEntries = 1024;
-using View = std::span<const BYTE>;
 
 void require(bool valid)
 {
@@ -32,49 +24,30 @@ void require(bool valid)
     }
 }
 
-View slice(View data, size_t offset, size_t count)
+ByteView slice(ByteView data, size_t offset, size_t count)
 {
     require(offset <= data.size() && count <= data.size() - offset);
     return data.subspan(offset, count);
 }
 
-uint32_t little32(View bytes, size_t offset)
+uint32_t little32(ByteView bytes, size_t offset)
 {
     const auto value = slice(bytes, offset, 4);
     return uint32_t(value[0]) | uint32_t(value[1]) << 8 | uint32_t(value[2]) << 16 | uint32_t(value[3]) << 24;
 }
 
-uint16_t little16(View bytes, size_t offset)
+uint16_t little16(ByteView bytes, size_t offset)
 {
     const auto value = slice(bytes, offset, 2);
     return uint16_t(value[0]) | uint16_t(value[1]) << 8;
 }
 
-bool magic(View bytes, std::string_view signature)
+bool magic(ByteView bytes, std::string_view signature)
 {
     return bytes.size() >= signature.size() && std::memcmp(bytes.data(), signature.data(), signature.size()) == 0;
 }
 
-std::wstring decode(View bytes, UINT encoding)
-{
-    if (bytes.empty())
-    {
-        return {};
-    }
-    const auto length = static_cast<int>(bytes.size());
-    const int size = MultiByteToWideChar(encoding, MB_ERR_INVALID_CHARS, reinterpret_cast<const char*>(bytes.data()),
-                                         length, nullptr, 0);
-    if (!size)
-    {
-        return {};
-    }
-    std::wstring result(size, L'\0');
-    MultiByteToWideChar(encoding, MB_ERR_INVALID_CHARS, reinterpret_cast<const char*>(bytes.data()), length,
-                        result.data(), size);
-    return result;
-}
-
-std::wstring utf16(View bytes, bool bigEndian = false)
+std::wstring utf16(ByteView bytes, bool bigEndian = false)
 {
     std::wstring text(bytes.size() / 2, L'\0');
     for (size_t i = 0; i < text.size(); ++i)
@@ -86,6 +59,7 @@ std::wstring utf16(View bytes, bool bigEndian = false)
     return text;
 }
 
+} // namespace
 void add(Entries& entries, std::wstring name, Bytes bytes)
 {
     require(entries.size() < maxEntries && !name.empty() && name.find_first_of(L":\r\n") == name.npos &&
@@ -106,7 +80,9 @@ void add(Entries& entries, std::wstring name, Bytes bytes)
     require(entries.emplace(lower(std::move(name)), std::move(bytes)).second);
 }
 
-Bytes inflate(View compressed, size_t size)
+namespace
+{
+Bytes inflate(ByteView compressed, size_t size)
 {
     require(size && size <= maxBytes);
     Bytes plain(size);
@@ -117,7 +93,7 @@ Bytes inflate(View compressed, size_t size)
     return plain;
 }
 
-Entries unzip(View data)
+Entries unzip(ByteView data)
 {
     struct Archive
     {
@@ -151,13 +127,13 @@ Entries unzip(View data)
         Bytes filename(length);
         require(mz_zip_reader_get_filename(&zip, index, reinterpret_cast<char*>(filename.data()), length) == length);
         filename.pop_back();
-        auto name = decode(filename, CP_UTF8);
+        auto name = decode(filename, 65001);
         if (name.empty())
         {
             name = decode(filename, 437);
         }
         Bytes content(static_cast<size_t>(info.m_uncomp_size));
-        BYTE empty{};
+        uint8_t empty{};
         require(mz_zip_reader_extract_to_mem(&zip, index, content.empty() ? &empty : content.data(), content.size(),
                                              0) != 0);
         add(entries, std::move(name), std::move(content));
@@ -165,44 +141,15 @@ Entries unzip(View data)
     return entries;
 }
 
-Entries encryptedSsf(View data)
+Entries encryptedSsf(ByteView data)
 {
     require(data.size() >= 24 && little32(data, 4) == 3 && (data.size() - 8) % 16 == 0);
-    struct Cipher
-    {
-        BCRYPT_ALG_HANDLE provider{};
-        BCRYPT_KEY_HANDLE key{};
-        ~Cipher()
-        {
-            if (key)
-            {
-                BCryptDestroyKey(key);
-            }
-            if (provider)
-            {
-                BCryptCloseAlgorithmProvider(provider, 0);
-            }
-        }
-    } cipher;
-    require(BCryptOpenAlgorithmProvider(&cipher.provider, BCRYPT_AES_ALGORITHM, nullptr, 0) >= 0);
-    wchar_t mode[] = BCRYPT_CHAIN_MODE_CBC;
-    require(BCryptSetProperty(cipher.provider, BCRYPT_CHAINING_MODE, reinterpret_cast<BYTE*>(mode), sizeof(mode), 0) >=
-            0);
-    std::array<BYTE, 32> key{0x52, 0x36, 0x46, 0x1a, 0xd3, 0x85, 0x03, 0x66, 0x90, 0x45, 0x16,
-                             0x28, 0x79, 0x03, 0x36, 0x23, 0xdd, 0xbe, 0x6f, 0x03, 0xff, 0x04,
-                             0xe3, 0xca, 0xd5, 0x7f, 0xfc, 0xa3, 0x50, 0xe4, 0x9e, 0xd9};
-    std::array<BYTE, 16> iv{0xe0, 0x7a, 0xad, 0x35, 0xe0, 0x90, 0xaa, 0x03,
-                            0x8a, 0x51, 0xfd, 0x05, 0xdf, 0x8c, 0x5d, 0x0f};
-    require(BCryptGenerateSymmetricKey(cipher.provider, &cipher.key, nullptr, 0, key.data(),
-                                       static_cast<ULONG>(key.size()), 0) >= 0);
-    Bytes plain(data.size() - 8);
-    const auto length = static_cast<ULONG>(plain.size());
-    ULONG written = 0;
-    require(BCryptDecrypt(cipher.key, const_cast<BYTE*>(data.data() + 8), length, nullptr, iv.data(),
-                          static_cast<ULONG>(iv.size()), plain.data(), length, &written, BCRYPT_BLOCK_PADDING) >= 0);
-    plain.resize(written);
+    Bytes key{0x52, 0x36, 0x46, 0x1a, 0xd3, 0x85, 0x03, 0x66, 0x90, 0x45, 0x16, 0x28, 0x79, 0x03, 0x36, 0x23,
+              0xdd, 0xbe, 0x6f, 0x03, 0xff, 0x04, 0xe3, 0xca, 0xd5, 0x7f, 0xfc, 0xa3, 0x50, 0xe4, 0x9e, 0xd9};
+    Bytes iv{0xe0, 0x7a, 0xad, 0x35, 0xe0, 0x90, 0xaa, 0x03, 0x8a, 0x51, 0xfd, 0x05, 0xdf, 0x8c, 0x5d, 0x0f};
+    auto plain = decryptSsf(data, std::move(key), std::move(iv));
     require(plain.size() > 4);
-    const auto blob = inflate(View(plain).subspan(4), little32(plain, 0));
+    const auto blob = inflate(ByteView(plain).subspan(4), little32(plain, 0));
     require(little32(blob, 0) == blob.size());
     const auto offsets = little32(blob, 4);
     require(offsets % 4 == 0 && offsets / 4 <= maxEntries && 8 + offsets <= blob.size());
@@ -226,35 +173,35 @@ Entries encryptedSsf(View data)
 
 // Duckling Wubi stores one 16-byte XOR key in the engine (Duckling64.dll .rdata 0x1800a9880)
 // and applies it to the head of every deflate stream, to whole entry names, and to nothing else.
-constexpr std::array<BYTE, 16> sknKey{0x0f, 0x5c, 0x2d, 0x9e, 0x94, 0x4e, 0x14, 0x7b,
-                                      0x13, 0x4e, 0x28, 0x75, 0x87, 0x65, 0x63, 0x68};
+constexpr std::array<uint8_t, 16> sknKey{0x0f, 0x5c, 0x2d, 0x9e, 0x94, 0x4e, 0x14, 0x7b,
+                                         0x13, 0x4e, 0x28, 0x75, 0x87, 0x65, 0x63, 0x68};
 constexpr size_t sknCiphered = 0x104;
 
-Bytes sknStream(View data, size_t offset, size_t count)
+Bytes sknStream(ByteView data, size_t offset, size_t count)
 {
     const auto source = slice(data, offset, count);
     Bytes content(source.begin(), source.end());
     const size_t head = std::min(content.size(), sknCiphered);
     for (size_t index = 0; index < head; ++index)
     {
-        content[index] = static_cast<BYTE>(content[index] ^ sknKey[index % sknKey.size()]);
+        content[index] = static_cast<uint8_t>(content[index] ^ sknKey[index % sknKey.size()]);
     }
     return content;
 }
 
-std::wstring sknName(View bytes)
+std::wstring sknName(ByteView bytes)
 {
     std::wstring name(bytes.size(), L'\0');
     for (size_t index = 0; index < bytes.size(); ++index)
     {
-        const auto value = static_cast<BYTE>(bytes[index] ^ sknKey[index % sknKey.size()]);
+        const auto value = static_cast<uint8_t>(bytes[index] ^ sknKey[index % sknKey.size()]);
         require(value >= 0x20 && value <= 0x7e);
         name[index] = static_cast<wchar_t>(value);
     }
     return name;
 }
 
-Bytes rawInflate(View compressed, size_t size)
+Bytes rawInflate(ByteView compressed, size_t size)
 {
     require(size && size <= maxBytes);
     struct Stream
@@ -276,7 +223,7 @@ Bytes rawInflate(View compressed, size_t size)
     return plain;
 }
 
-Entries readSkn(View data)
+Entries readSkn(ByteView data)
 {
     // The container mirrors ZIP with "ZC" magics: ZC\x03\x04 local, ZC\x01\x02 central,
     // ZC\x05\x06 end of central directory. The engine accepts "PK" magics too; vendor skins use "ZC".
@@ -328,7 +275,7 @@ Entries readSkn(View data)
     return entries;
 }
 
-Entries readQpys(View data)
+Entries readQpys(ByteView data)
 {
     require(magic(data, "SYPQ") && data.size() > 12);
     const auto compressed = data.subspan(12);
@@ -337,58 +284,14 @@ Entries readQpys(View data)
     constexpr size_t headerSize = 0x114;
     require(magic(blob, "FSPQ") && blob.size() >= headerSize + 512 && little32(blob, 4) == 1 &&
             little32(blob, 12) == blob.size() - headerSize);
-    const auto cfb = View(blob).subspan(headerSize);
+    const auto cfb = ByteView(blob).subspan(headerSize);
 
-    ComPtr<ILockBytes> buffer;
-    require(SUCCEEDED(CreateILockBytesOnHGlobal(nullptr, TRUE, &buffer)));
-    ULONG written = 0;
-    const auto size = static_cast<ULONG>(cfb.size());
-    require(SUCCEEDED(buffer->WriteAt({}, cfb.data(), size, &written)) && written == size);
-    ComPtr<IStorage> storage;
-    require(SUCCEEDED(
-        StgOpenStorageOnILockBytes(buffer.Get(), nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, nullptr, 0, &storage)));
-    ComPtr<IEnumSTATSTG> iterator;
-    require(SUCCEEDED(storage->EnumElements(0, nullptr, 0, &iterator)));
-    Entries entries;
-    size_t total = 0;
-    STATSTG stat{};
-    HRESULT result;
-    while ((result = iterator->Next(1, &stat, nullptr)) == S_OK)
-    {
-        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(stat.pwcsName, CoTaskMemFree);
-        if (stat.type != STGTY_STREAM)
-        {
-            continue;
-        }
-        require(name && stat.cbSize.QuadPart <= maxBytes - total);
-        ComPtr<IStream> input;
-        require(SUCCEEDED(storage->OpenStream(name.get(), nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &input)));
-        Bytes content(static_cast<size_t>(stat.cbSize.QuadPart));
-        total += content.size();
-        ULONG read = 0;
-        if (!content.empty())
-        {
-            require(SUCCEEDED(input->Read(content.data(), static_cast<ULONG>(content.size()), &read)) &&
-                    read == content.size());
-        }
-        add(entries, name.get(), std::move(content));
-    }
-    require(result == S_FALSE);
-    return entries;
+    return readCompound(cfb);
 }
 
 } // namespace
 
-std::wstring lower(std::wstring value)
-{
-    if (!value.empty())
-    {
-        CharLowerBuffW(value.data(), static_cast<DWORD>(value.size()));
-    }
-    return value;
-}
-
-std::wstring decodeText(View bytes)
+std::wstring decodeText(ByteView bytes)
 {
     if (magic(bytes, "\xff\xfe"))
     {
@@ -402,7 +305,7 @@ std::wstring decodeText(View bytes)
     {
         bytes = bytes.subspan(3);
     }
-    auto utf8 = decode(bytes, CP_UTF8);
+    auto utf8 = decode(bytes, 65001);
     return utf8.empty() ? decode(bytes, 54936) : utf8;
 }
 
@@ -414,7 +317,7 @@ Entries readArchive(const std::filesystem::path& source)
     Bytes bytes(static_cast<size_t>(size));
     input.seekg(0);
     require(static_cast<bool>(input.read(reinterpret_cast<char*>(bytes.data()), size)));
-    const auto extension = lower(source.extension().native());
+    const auto extension = lower(source.extension().wstring());
     if (extension == L".skn")
     {
         return readSkn(bytes);

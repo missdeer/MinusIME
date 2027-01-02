@@ -17,7 +17,7 @@
 [Setup]
 AppId=MinusIME.{#Product}
 AppName={#DisplayName}
-SetupIconFile=src\{#ProductIcon}
+SetupIconFile=src\win32\{#ProductIcon}
 UninstallDisplayIcon={app}\{#ProductIcon}
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
@@ -47,7 +47,7 @@ FinishedLabelNoIcons=已安装 [name]。请重新打开应用，按 Win+空格�
 #endif
 
 [Files]
-Source: "src\{#ProductIcon}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "src\win32\{#ProductIcon}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\miniz-LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "out\x64\WebView2-LICENSE"; DestDir: "{app}"; Flags: ignoreversion

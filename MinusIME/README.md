@@ -2,7 +2,66 @@
 
 致敬现代输入法的先行者“拼音加加”和“五笔加加”。
 
-Windows 桌面 TSF 输入法，使用 C++23 和 CMake。**拼音减减**（Pinyin--）和 **五笔减减**（Wubi--）可以分别安装，也可以通过合并版**减减输入法**一起安装。
+**拼音减减**（Pinyin--）和 **五笔减减**（Wubi--）共用 [C++23 输入核心](src/composition.cpp)，包括按键处理、分段组词、候选选择、翻页、解码和联想。词库、五笔码表和皮肤格式处理也由两端共用。
+
+- [Windows](src/win32/) 使用 TSF、Win32 和 Direct2D，可单独安装两套输入法，也可安装合并版。
+- [macOS](src/macOS/) 使用 Swift 和 InputMethodKit，可构建合并版或独立版。候选窗和状态栏采用 AppKit、Core Text、Core Image 和 MetalKit，在线资源窗口在独立进程中使用 WebKit。[桥接接口](src/macOS/Bridge.h) 将 Swift 输入会话连接到共享核心。
+
+## macOS 构建和安装
+
+默认部署目标为 macOS 15.0。需要含 Swift、C++23 和 macOS SDK 的 Xcode、CMake 3.26 或更新版本以及 Ninja。在本目录执行以下命令。
+
+```sh
+cmake -S . -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-mac -j 4
+ctest --test-dir build-mac --output-on-failure
+```
+
+构建结果位于 `build-mac/MinusIME.app`，内含编译后的码表、联想数据、许可文件和旧词库转换工具 `Contents/Helpers/dict_convert`。CMake 使用本机临时签名（ad hoc），未做 Developer ID 签名或公证。构建与测试不会自动启用输入源。
+
+`engine` 检查共享核心，[mac_input](tests/macOS/main.swift) 使用模拟文本客户端检查键盘事件、跨客户端状态、选词、隔离模式、设置和码表管理，并[检查输入源图标、IMK 菜单回调和 NSTextView 中的光标跟随](tests/macOS/Integration.swift)，`skin` 导入样例并绘制横排、竖排和状态窗口，`mac_signature` 校验应用及转换工具的签名。内置测试使用百度、搜狗、QQ 皮肤和[合成的小鸭五笔皮肤](tests/macOS/Duckling.swift)。可在仓库根目录的 `input-method-skins/` 放置更多皮肤样例。当仓库根目录的 `Skins/` 有小鸭五笔官方样本时，两个平台还会注册 `skin_duckling`。macOS 会用拼音横排、竖排与五笔单行、双行、多行分别绘制每份样本，检查透明像素和按钮位置。对 `Skin-A01.skn` 还会检查候选窗渐变、分隔线、光标、按钮状态和分段文字着色。设置下方的截图目录后，`Skin-A01-gg-vertical.png` 记录真实输入，`Skin-A01-reference.png` 使用固定的五行示例比较排版。Windows 的专项测试使用 11 份完整样本。测试皮肤不会随应用打包。要保存渲染结果，可执行以下命令。
+
+```sh
+mkdir -p build-mac/snapshots
+MINUS_TEST_SNAPSHOT_DIR="$PWD/build-mac/snapshots" ctest --test-dir build-mac -R 'mac_input|skin' --output-on-failure
+```
+
+为当前用户安装时执行以下命令。
+
+```sh
+cmake --install build-mac --prefix "$HOME/Library/Input Methods"
+```
+
+如需制作安装包，可执行以下命令。产物位于 `build-mac/packages/`。
+
+```sh
+cmake --build build-mac --target mac_packages
+```
+
+| 产品 | 应用 | 输入模式 | 编译码表数量 |
+| --- | --- | --- | --- |
+| 合并版 | `MinusIME.app` | 拼音和五笔 | 24 |
+| 拼音独立版 | `PinyinMinus.app` | 拼音 | 6 |
+| 五笔独立版 | `WubiMinus.app` | 五笔 | 18 |
+
+每种产品都提供 ZIP 和 PKG。ZIP 解压后可将应用复制到 `~/Library/Input Methods/`，PKG 安装到 `/Library/Input Methods/`，需要管理员权限。PKG 未签名，应用使用本机临时签名。两种安装方式选其一。合并版与独立版共用输入模式标识，切换前请移除原版本。分发前请检查各词库的许可。
+
+在系统设置的「键盘」中编辑输入源，从简体中文分类添加已安装的输入模式。如果列表尚未更新，注销后重新登录。安装后仍需做宿主验证。
+
+1. 重新打开「文本编辑」，用拼音输入 `nihao`，用默认五笔输入 `wqvb`，分别按空格确认「你好」。
+2. 输入 `ni`，检查候选窗跟随插入点、翻页、鼠标选词、Esc 取消和切换应用后的预编辑状态。保持预编辑并移动宿主窗口，确认候选窗随之移动。
+   在系统输入源菜单检查「拼」「五」图标是否居中，分别点击「基础码表…」和「皮肤…」，确认设置窗口直接显示对应页面。选择另一项，点「确定」后重新打开，确认选中项已更新。再更改选择并点「取消」，确认原设置保持不变。若切换未生效，可用 `log show --last 5m --predicate 'process == "MinusIME" AND eventMessage CONTAINS "base"'` 查看选择和加载记录，日志只记录方案及码表编号。
+3. 通过状态栏菜单切换横竖排、基础码表和皮肤，检查设置保存、在线下载及本地导入。
+4. 切换两个应用，检查各自的中英文、全半角及标点状态。输入未完成时点击「中 / A」应清除编码，使用切换快捷键则遵循「切换至英文时已输入字符上屏」设置。
+5. 在系统输入源菜单启用「隔离模式」，确认状态栏隐藏、使用内置皮肤和随包基础词库。再次在系统菜单关闭该模式，确认恢复先前的输入状态。
+
+### macOS 的设置和系统交互
+
+系统输入源菜单的「基础码表…」打开「设置 → 基础码表」。点击「皮肤…」后，五笔打开「设置 → 界面设置」中的「界面风格」，拼音打开「设置 → 皮肤」。两者均可预览、选择和导入皮肤，查看来源、作者和缺失字体。「设置 → 词库管理」可导入和移除细胞词库。「五笔减减设置 → 第一码表」可切换常用字、GBK、GB18030 和全部范围，分别查看单字、词组和整体统计。导入、移除、恢复和删除操作即时生效，取消设置不会撤销。变更码表前请先导出备份。
+
+[输入控制器](src/macOS/Controller.swift) 通过 InputMethodKit 响应模式、预编辑和候选查询，处理候选高亮和选择，并在系统安全输入或密码模式下停止处理按键。InputMethodKit 的客户端协议没有 Windows TSF 的完整输入范围、宿主接管标志和沉浸模式通知。普通数字框、电话框和 PIN 框是否绕过输入法取决于宿主暴露的状态。中英文、全半角及标点可从菜单、状态栏和快捷键切换。需要隔离时，可从输入源菜单手动启用「隔离模式」。该模式不会读取用户合并词库或写入学习数据库，会话结束后释放临时引擎。
+
+应用从包内的 `Contents/Resources/data` 读取只读数据。拼音和五笔选项分别保存在 UserDefaults。学习记录、用户词库、皮肤和辅助码分别位于 `~/Library/Application Support/MinusIME/` 下的 `assoc`、`dictionaries`、`skins` 和 `fzm`。卸载时先切换到其他输入源并移除对应输入源，再从安装目录删除对应的应用。用户数据会保留。
 
 ## 构建和测试
 
@@ -174,7 +233,7 @@ cmake --build build-msvc-x64 --target installers
 
 这三种皮肤都优先使用 Windows 已安装的字体。搜狗皮肤支持中西文字体，QQ 皮肤还可分别设置输入串和候选的中西文字体、磅值及粗体。缺少字体时，百度皮肤使用 Windows 匹配的替代字体，搜狗和 QQ 皮肤回退到微软雅黑 UI。旧皮肤需重新导入才能读取新增的动画和字体设置。
 
-本地导入支持小鸭五笔 3.3 自带的 `.skn` 皮肤，保留横竖排候选背景、文字颜色和状态栏。五笔设置的「界面设置」页从 `%LOCALAPPDATA%\MinusIME\skins` 加载已转换的皮肤。若旧版导入的皮肤出现亮粉色或黑底，请通过「导入皮肤…」重新选择原始文件。
+本地导入支持小鸭五笔 3.3 自带的 `.skn` 皮肤，保留候选窗边框、竖排渐变、分隔线、按钮图、文字颜色和状态栏。旧版转换时没有保存这些附加图片，更新后需重新导入原始 `.skn`。五笔设置的「界面设置」页从 `%LOCALAPPDATA%\MinusIME\skins` 加载已转换的皮肤。若旧版导入的皮肤出现亮粉色或黑底，请通过「导入皮肤…」重新选择原始文件。
 
 导入时若提示缺少字体，右键单击状态栏，选择「补全皮肤字体」。菜单会列出当前皮肤缺少的字体。选择字体可打开已知的作者或字库官网，其他字体会打开 Windows 字体设置。请按字体提供方的说明下载和安装。减减不会自动下载或安装字体。安装后重新输入即可，若应用仍使用替代字体，请重开应用。
 

@@ -2,8 +2,8 @@
 #include "wubi.h"
 #include "dictionary_writer.h"
 
-#include <windows.h>
-#include <winsqlite/winsqlite3.h>
+#include "storage.h"
+#include "database.h"
 
 #include <algorithm>
 #include <bit>
@@ -44,7 +44,7 @@ std::array<size_t, 2> dictionaryLimits(uint8_t mode)
     return {50000 * multiplier, 20000 * multiplier};
 }
 constexpr size_t segmentLimit = 100;
-constexpr std::wstring_view segmentDelimiters = L"。！？；，、：…!?;,.: \t\r\n";
+constexpr TextView segmentDelimiters = IME_TEXT("。！？；，、：…!?;,.: \t\r\n");
 
 constexpr std::array dictionaryMagic{'M', 'I', 'M', 'E', 'D', 'I', 'C', '2'};
 
@@ -55,11 +55,11 @@ struct DictionaryHeader
     uint32_t count;
 };
 
-static_assert(sizeof(DictionaryHeader) == 16 && sizeof(wchar_t) == 2);
+static_assert(sizeof(DictionaryHeader) == 16 && sizeof(Unit) == 2);
 
 // A block fits in 16 bits even with 64 code bytes and 64 UTF-16 units per entry.
 constexpr size_t blockSize = 256;
-static_assert(blockSize * (64 + 64 * sizeof(wchar_t)) <= UINT16_MAX);
+static_assert(blockSize * (64 + 64 * sizeof(Unit)) <= UINT16_MAX);
 
 struct TextIndex
 {
@@ -96,44 +96,6 @@ template <typename T> T readValue(const char* bytes, size_t index = 0)
     return value;
 }
 
-using FileHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
-
-FileHandle openReadOnly(const std::filesystem::path& path)
-{
-    const auto file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    return {file == INVALID_HANDLE_VALUE ? nullptr : file, CloseHandle};
-}
-
-bool sameFile(HANDLE left, HANDLE right)
-{
-    BY_HANDLE_FILE_INFORMATION a{}, b{};
-    return GetFileInformationByHandle(left, &a) && GetFileInformationByHandle(right, &b) &&
-           a.dwVolumeSerialNumber == b.dwVolumeSerialNumber && a.nFileIndexHigh == b.nFileIndexHigh &&
-           a.nFileIndexLow == b.nFileIndexLow;
-}
-
-std::pair<detail::MappedView, size_t> mapReadOnly(FileHandle file, size_t minimum)
-{
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file.get(), &size) || size.QuadPart < static_cast<LONGLONG>(minimum) ||
-        size.QuadPart > UINT32_MAX)
-    {
-        return {};
-    }
-    const FileHandle mapping(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr), CloseHandle);
-    if (!mapping)
-    {
-        return {};
-    }
-    const auto* bytes = static_cast<const char*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 0));
-    if (!bytes)
-    {
-        return {};
-    }
-    return {detail::MappedView(bytes, detail::Unmap{file.release()}), static_cast<size_t>(size.QuadPart)};
-}
-
 bool validCode(std::string_view code)
 {
     return !code.empty() && code.size() <= 64 &&
@@ -144,33 +106,17 @@ bool validCode(std::string_view code)
                                });
 }
 
-std::wstring utf16(std::string_view text)
-{
-    if (text.size() > INT_MAX)
-    {
-        return {};
-    }
-    const int length = static_cast<int>(text.size());
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), length, nullptr, 0);
-    std::wstring result(size, L'\0');
-    if (size)
-    {
-        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), length, result.data(), size);
-    }
-    return result;
-}
-
-bool wordToken(std::wstring_view word)
+bool wordToken(TextView word)
 {
     return !word.empty() && word.size() <= 16 &&
            std::ranges::all_of(word,
-                               [](wchar_t ch)
+                               [](Unit ch)
                                {
                                    return (ch >= 0x3400 && ch <= 0x9fff) || (ch >= 0xf900 && ch <= 0xfaff);
                                });
 }
 
-std::wstring typingKey(std::string_view code, std::wstring_view word, bool fourCodeFrequency = false)
+Text typingKey(std::string_view code, TextView word, bool fourCodeFrequency = false)
 {
     uint64_t hash = 14695981039346656037ull;
     for (unsigned char ch : code)
@@ -178,16 +124,17 @@ std::wstring typingKey(std::string_view code, std::wstring_view word, bool fourC
         hash = (hash ^ ch) * 1099511628211ull;
     }
     hash = (hash ^ static_cast<uint64_t>(fourCodeFrequency)) * 1099511628211ull;
-    for (wchar_t ch : word)
+    for (Unit ch : word)
     {
         hash = (hash ^ ch) * 1099511628211ull;
     }
-    return std::format(L"{:016x}", hash);
+    const auto key = std::format("{:016x}", hash);
+    return Text(key.begin(), key.end());
 }
 
-std::wstring history(std::wstring_view before, std::wstring_view last)
+Text history(TextView before, TextView last)
 {
-    return std::format(L"{} {}", before, last);
+    return Text(before).append(1, ' ').append(last);
 }
 
 int currentDay()
@@ -234,11 +181,11 @@ Statement prepare(sqlite3* db, const char* sql)
     return Statement(statement, sqlite3_finalize);
 }
 
-std::wstring columnText(sqlite3_stmt* statement, int index)
+Text columnText(sqlite3_stmt* statement, int index)
 {
-    const auto* data = static_cast<const wchar_t*>(sqlite3_column_text16(statement, index));
-    const size_t length = sqlite3_column_bytes16(statement, index) / sizeof(wchar_t);
-    return data && length <= 16 ? std::wstring(data, length) : std::wstring{};
+    const auto* data = static_cast<const Unit*>(sqlite3_column_text16(statement, index));
+    const size_t length = sqlite3_column_bytes16(statement, index) / sizeof(Unit);
+    return data && length <= 16 ? Text(data, length) : Text{};
 }
 
 struct PinyinCode
@@ -280,8 +227,7 @@ PinyinCode encodePinyin(std::string_view code)
 // Bound the extra entries across the entire input, since each interchangeable vowel doubles the spellings.
 constexpr size_t maxAlternateSpellings = 1'000'000;
 
-bool appendPinyin(std::vector<SourceEntry>& entries, PinyinCode code, std::wstring word, double score,
-                  size_t& remaining)
+bool appendPinyin(std::vector<SourceEntry>& entries, PinyinCode code, Text word, double score, size_t& remaining)
 {
     const auto extra = (size_t{1} << std::popcount(code.alternateVowels)) - 1;
     if (extra > remaining)
@@ -305,13 +251,13 @@ bool appendPinyin(std::vector<SourceEntry>& entries, PinyinCode code, std::wstri
     return true;
 }
 
-std::string encodeWubi(std::wstring_view word, const std::unordered_map<std::wstring_view, std::string_view>& codes)
+std::string encodeWubi(TextView word, const std::unordered_map<TextView, std::string_view>& codes)
 {
     std::array<std::string_view, 4> stems;
     size_t count = 0;
     for (size_t i = 0; i < word.size();)
     {
-        const size_t units = IS_HIGH_SURROGATE(word[i]) ? 2 : 1;
+        const size_t units = highSurrogate(word[i]) ? 2 : 1;
         const auto found = codes.find(word.substr(i, units));
         if (found == codes.end() || found->second.size() < 2)
         {
@@ -390,8 +336,8 @@ bool writeSortedDictionary(std::span<const SourceEntry> entries, std::ostream& o
     std::string text;
     for (const auto& entry : entries)
     {
-        const size_t wordBytes = entry.word.size() * sizeof(wchar_t);
-        const size_t padding = entry.code.size() % alignof(wchar_t);
+        const size_t wordBytes = entry.word.size() * sizeof(Unit);
+        const size_t padding = entry.code.size() % alignof(Unit);
         if (entry.code.size() > 64 || entry.word.size() > 64 ||
             entry.code.size() + padding + wordBytes > maxSize - text.size())
         {
@@ -512,9 +458,9 @@ bool readSourceRows(const std::filesystem::path& source, Scheme scheme, Dictiona
         auto word = utf16(std::string_view(line).substr(0, first));
         if (word.empty() || word.size() > 64 ||
             std::ranges::any_of(word,
-                                [](wchar_t ch)
+                                [](Unit ch)
                                 {
-                                    return ch < L' ';
+                                    return ch < u' ';
                                 }))
         {
             continue;
@@ -554,7 +500,7 @@ bool readSource(const std::filesystem::path& source, Scheme scheme, Dictionary::
                 std::vector<SourceEntry>& entries)
 {
     size_t remaining = maxAlternateSpellings;
-    const auto append = [&](std::wstring word, std::string code, unsigned weight)
+    const auto append = [&](Text word, std::string code, unsigned weight)
     {
         const double score = 1.0 + std::log1p(weight);
         if (scheme == Scheme::Pinyin)
@@ -605,15 +551,15 @@ bool Dictionary::compileWubiExtension(const std::filesystem::path& source, const
                                       const std::filesystem::path& destination)
 {
     std::vector<SourceEntry> characters;
-    if (!readSource(codes, Scheme::Wubi, codes.extension() == L".yaml" ? SourceFormat::Rime : SourceFormat::Tsv,
-                    characters))
+    if (!readSource(codes, Scheme::Wubi,
+                    codes.extension() == IME_TEXT(".yaml") ? SourceFormat::Rime : SourceFormat::Tsv, characters))
     {
         return false;
     }
-    std::unordered_map<std::wstring_view, std::string_view> stems;
+    std::unordered_map<TextView, std::string_view> stems;
     for (const auto& row : characters)
     {
-        if (row.word.size() == (IS_HIGH_SURROGATE(row.word.front()) ? 2u : 1u) && row.code.size() <= 4 &&
+        if (row.word.size() == (highSurrogate(row.word.front()) ? 2u : 1u) && row.code.size() <= 4 &&
             !row.code.contains('z'))
         {
             auto& stem = stems[row.word];
@@ -624,8 +570,8 @@ bool Dictionary::compileWubiExtension(const std::filesystem::path& source, const
         }
     }
     // Sum readings before scoring, without generating alternate Pinyin spellings.
-    std::unordered_map<std::wstring, uint64_t> frequencies;
-    const auto count = [&](std::wstring word, const std::string&, unsigned weight)
+    std::unordered_map<Text, uint64_t> frequencies;
+    const auto count = [&](Text word, const std::string&, unsigned weight)
     {
         frequencies[std::move(word)] += weight;
         return true;
@@ -639,7 +585,7 @@ bool Dictionary::compileWubiExtension(const std::filesystem::path& source, const
     size_t missing = 0, shortCodes = 0;
     for (const auto& [word, frequency] : frequencies)
     {
-        const bool single = word.size() == (IS_HIGH_SURROGATE(word.front()) ? 2u : 1u);
+        const bool single = word.size() == (highSurrogate(word.front()) ? 2u : 1u);
         auto code = single ? std::string(stems[word]) : encodeWubi(word, stems);
         if (code.empty())
         {
@@ -668,11 +614,11 @@ bool Dictionary::recodeWubi(const std::filesystem::path& base, const std::filesy
     {
         return false;
     }
-    const auto hanUnit = [](wchar_t c)
+    const auto hanUnit = [](Unit c)
     {
-        return c == L'〇' || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xd840 && c <= 0xd88f) || IS_LOW_SURROGATE(c);
+        return c == u'〇' || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xd840 && c <= 0xd88f) || lowSurrogate(c);
     };
-    std::unordered_map<std::wstring_view, double> weights;
+    std::unordered_map<TextView, double> weights;
     std::vector<SourceEntry> entries;
     for (size_t i = 0; i < source->count_; ++i)
     {
@@ -682,17 +628,17 @@ bool Dictionary::recodeWubi(const std::filesystem::path& base, const std::filesy
         {
             if (row.code.size() <= 4)
             {
-                entries.push_back({std::string(row.code), std::wstring(row.word), row.score, 0});
+                entries.push_back({std::string(row.code), Text(row.word), row.score, 0});
             }
             continue;
         }
         auto& weight = weights[row.word];
         weight = std::max(weight, row.score);
     }
-    std::unordered_map<std::wstring_view, std::string_view> stems;
+    std::unordered_map<TextView, std::string_view> stems;
     for (const auto& row : characters)
     {
-        if (row.word.size() != (IS_HIGH_SURROGATE(row.word.front()) ? 2u : 1u) || row.code.size() > 4 ||
+        if (row.word.size() != (highSurrogate(row.word.front()) ? 2u : 1u) || row.code.size() > 4 ||
             row.code.contains('z'))
         {
             return false;
@@ -709,12 +655,12 @@ bool Dictionary::recodeWubi(const std::filesystem::path& base, const std::filesy
     }
     for (const auto& [word, weight] : weights)
     {
-        if (word.size() > (IS_HIGH_SURROGATE(word.front()) ? 2u : 1u))
+        if (word.size() > (highSurrogate(word.front()) ? 2u : 1u))
         {
             auto code = encodeWubi(word, stems);
             if (code.size() == 4)
             {
-                entries.push_back({std::move(code), std::wstring(word), weight, 0});
+                entries.push_back({std::move(code), Text(word), weight, 0});
             }
         }
     }
@@ -722,7 +668,7 @@ bool Dictionary::recodeWubi(const std::filesystem::path& base, const std::filesy
 }
 
 bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
-                       const std::vector<std::pair<std::string, std::wstring>>& additions)
+                       const std::vector<std::pair<std::string, Text>>& additions)
 {
     const auto dictionary = load(base, scheme);
     if (!dictionary)
@@ -731,11 +677,11 @@ bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem:
     }
     std::vector<SourceEntry> entries;
     entries.reserve(dictionary->count_ + additions.size());
-    std::unordered_map<std::wstring_view, std::string_view> wubiWords;
+    std::unordered_map<TextView, std::string_view> wubiWords;
     for (size_t i = 0; i < dictionary->count_; ++i)
     {
         const auto entry = dictionary->entryAt(i);
-        entries.push_back({std::string(entry.code), std::wstring(entry.word), entry.score, entry.requiredLetters});
+        entries.push_back({std::string(entry.code), Text(entry.word), entry.score, entry.requiredLetters});
         if (scheme == Scheme::Wubi && !additions.empty())
         {
             auto& code = wubiWords[entry.word];
@@ -769,12 +715,6 @@ bool Dictionary::merge(const std::filesystem::path& base, const std::filesystem:
         }
     }
     return writeUniqueDictionary(entries, destination, scheme);
-}
-
-void detail::Unmap::operator()(const void* view) const noexcept
-{
-    UnmapViewOfFile(view);
-    CloseHandle(file);
 }
 
 std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& file, Scheme scheme,
@@ -829,8 +769,8 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
         }
         const auto record = dictionary->recordAt(i);
         if (record.codeOffset != nextOffset || !fits(record.codeOffset, record.codeLength) || record.wordLength == 0 ||
-            record.wordLength > 64 || record.wordOffset % alignof(wchar_t) ||
-            !fits(record.wordOffset, record.wordLength * sizeof(wchar_t)) || !std::isfinite(record.score) ||
+            record.wordLength > 64 || record.wordOffset % alignof(Unit) ||
+            !fits(record.wordOffset, record.wordLength * sizeof(Unit)) || !std::isfinite(record.score) ||
             record.score <= 0)
         {
             return {};
@@ -841,7 +781,7 @@ std::shared_ptr<const Dictionary> Dictionary::load(const std::filesystem::path& 
             return {};
         }
         previousCode = code;
-        nextOffset = record.wordOffset + record.wordLength * sizeof(wchar_t);
+        nextOffset = record.wordOffset + record.wordLength * sizeof(Unit);
     }
     dictionary->count_ = header.count;
     dictionary->scheme_ = scheme;
@@ -853,27 +793,9 @@ Dictionary::Entry Dictionary::entryAt(size_t index) const
     const auto* bytes = view_.get();
     const auto record = recordAt(index);
     return {{bytes + record.codeOffset, record.codeLength},
-            {reinterpret_cast<const wchar_t*>(bytes + record.wordOffset), record.wordLength},
+            {reinterpret_cast<const Unit*>(bytes + record.wordOffset), record.wordLength},
             record.score,
             record.requiredLetters};
-}
-
-bool inCharacterSet(std::wstring_view text, CharacterSet charset)
-{
-    if (charset == CharacterSet::Unrestricted || text.empty())
-    {
-        return true;
-    }
-    if (charset == CharacterSet::GB18030)
-    {
-        return WideCharToMultiByte(54936, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0,
-                                   nullptr, nullptr) > 0;
-    }
-    BOOL usedDefault = FALSE;
-    return WideCharToMultiByte((charset == CharacterSet::GB2312 || charset == CharacterSet::Common) ? 20936 : 936,
-                               WC_NO_BEST_FIT_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr,
-                               &usedDefault) != 0 &&
-           !usedDefault;
 }
 
 std::vector<Candidate> chineseNumberCandidates(std::string_view digits)
@@ -882,8 +804,8 @@ std::vector<Candidate> chineseNumberCandidates(std::string_view digits)
     {
         return {};
     }
-    constexpr std::wstring_view ordinary = L"零一二三四五六七八九";
-    constexpr std::wstring_view financial = L"零壹贰叁肆伍陆柒捌玖";
+    constexpr TextView ordinary = IME_TEXT("零一二三四五六七八九");
+    constexpr TextView financial = IME_TEXT("零壹贰叁肆伍陆柒捌玖");
     std::vector<Candidate> candidates(1);
     for (const char digit : digits)
     {
@@ -891,7 +813,7 @@ std::vector<Candidate> chineseNumberCandidates(std::string_view digits)
     }
     const auto nonzero = digits.find_first_not_of('0');
     digits.remove_prefix(nonzero == digits.npos ? digits.size() - 1 : nonzero);
-    constexpr std::wstring_view sections = L" 万亿兆京";
+    constexpr TextView sections = IME_TEXT(" 万亿兆京");
     if (digits.size() > sections.size() * 4)
     {
         return candidates;
@@ -899,8 +821,8 @@ std::vector<Candidate> chineseNumberCandidates(std::string_view digits)
     for (const bool formal : {false, true})
     {
         const auto characters = formal ? financial : ordinary;
-        const std::wstring_view units = formal ? L" 拾佰仟" : L" 十百千";
-        std::wstring result;
+        const TextView units = formal ? IME_TEXT(" 拾佰仟") : IME_TEXT(" 十百千");
+        Text result;
         bool zero = false;
         bool sectionHasDigits = false;
         for (size_t i = 0; i < digits.size(); ++i)
@@ -1095,7 +1017,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     auto entry = best(code);
     uint64_t reading = 0;
     std::vector<Candidate> result;
-    std::set<std::wstring, std::less<>> seen;
+    std::set<Text, std::less<>> seen;
     for (; entry != entries.end() && result.size() < limit; ++entry)
     {
         const auto item = *entry;
@@ -1109,7 +1031,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
             {
                 reading = syllables(item.code, item.requiredLetters);
             }
-            auto word = std::wstring(item.word);
+            auto word = Text(item.word);
             seen.insert(word);
             result.push_back({word, item.score, false, {word}});
         }
@@ -1148,7 +1070,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                     fuzzyMatch(code, item.code, syllables(item.code, item.requiredLetters), options) &&
                     boundaries(item) && inCharacterSet(item.word, charset) && seen.emplace(item.word).second)
                 {
-                    auto word = std::wstring(item.word);
+                    auto word = Text(item.word);
                     result.push_back({word, item.score * 0.8, false, {word}});
                 }
             }
@@ -1160,13 +1082,13 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     {
         double cost{};
         size_t start{};
-        std::wstring_view word;
+        TextView word;
         uint64_t starts{};
     };
     std::vector<Path> paths;
     const auto makeSentence = [&](size_t end, double score)
     {
-        Candidate sentence{L"", score, false, {}};
+        Candidate sentence{IME_TEXT(""), score, false, {}};
         for (; end != 0; end = paths[end].start)
         {
             sentence.tokens.emplace_back(paths[end].word);
@@ -1247,7 +1169,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
             if (wordToken(item.word) && boundaries(item) && inCharacterSet(item.word, charset) &&
                 seen.emplace(item.word).second)
             {
-                auto word = std::wstring(item.word);
+                auto word = Text(item.word);
                 result.push_back({word, 0, false, {word}});
                 result.back().spelling = typed.substr(0, consumed);
             }
@@ -1275,7 +1197,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
                     sentence.text.append(2, item.word.front());
                     if (seen.insert(sentence.text).second)
                     {
-                        sentence.tokens.insert(sentence.tokens.end(), 2, std::wstring(item.word));
+                        sentence.tokens.insert(sentence.tokens.end(), 2, Text(item.word));
                         result.push_back(std::move(sentence));
                     }
                 }
@@ -1287,11 +1209,12 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
         return result;
     }
     const bool abbreviate = code.size() > 1 && code.size() < 64 &&
-                            std::ranges::all_of(code,
-                                                [](char ch)
-                                                {
-                                                    return ch >= 'a' && ch <= 'z';
-                                                });
+                            std::ranges::all_of(
+                                code,
+                                [](char ch)
+                                {
+                                    return ch >= 'a' && ch <= 'z';
+                                });
     std::array<uint64_t, 26> typedLetters{};
     if (abbreviate)
     {
@@ -1321,7 +1244,7 @@ std::vector<Candidate> Dictionary::decode(std::string_view code, CharacterSet ch
     };
     struct Completion
     {
-        std::wstring_view word;
+        TextView word;
         double score;
         bool longWord{};
     };
@@ -1457,11 +1380,11 @@ struct Association::Ngrams
     };
     struct Word
     {
-        wchar_t text[8];
+        Unit text[8];
         uint32_t count;
-        std::wstring_view value() const
+        TextView value() const
         {
-            return {text, std::find(std::begin(text), std::end(text), L'\0')};
+            return {text, std::find(std::begin(text), std::end(text), u'\0')};
         }
     };
     struct Row
@@ -1530,13 +1453,13 @@ struct Association::Ngrams
         return table;
     }
 
-    uint32_t id(std::wstring_view text) const
+    uint32_t id(TextView text) const
     {
         const auto it = std::ranges::lower_bound(words, text, {}, &Word::value);
         return it != words.end() && it->value() == text ? static_cast<uint32_t>(it - words.begin()) + 1 : 0;
     }
 
-    double lookup(std::wstring_view before, std::wstring_view last, Followers& result) const
+    double lookup(TextView before, TextView last, Followers& result) const
     {
         const auto key = std::pair{before.empty() ? 0u : id(before), id(last)};
         if ((!before.empty() && !key.first) || !key.second)
@@ -1590,7 +1513,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
     if (!corpus.empty())
     {
         auto model = corpus;
-        ngrams_ = Ngrams::load(model.replace_extension(L".bin"));
+        ngrams_ = Ngrams::load(model.replace_extension(IME_TEXT(".bin")));
     }
     std::ifstream input(corpus);
     std::string line;
@@ -1609,7 +1532,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
         {
             continue;
         }
-        std::vector<std::wstring> words;
+        std::vector<Text> words;
         for (std::string text; row >> text;)
         {
             words.push_back(utf16(text));
@@ -1618,7 +1541,7 @@ Association::Association(const std::filesystem::path& corpus, std::filesystem::p
         {
             continue;
         }
-        std::wstring segment;
+        Text segment;
         for (size_t i = 0; i < words.size(); ++i)
         {
             background_[words[i]] += frequency;
@@ -1758,8 +1681,8 @@ void Association::record(Key key, int today)
     }
 }
 
-void Association::commit(std::wstring_view text, std::string_view code, const std::vector<std::wstring>& words,
-                         bool prediction, bool fourCodeFrequency, bool composed)
+void Association::commit(TextView text, std::string_view code, const std::vector<Text>& words, bool prediction,
+                         bool fourCodeFrequency, bool composed)
 {
     const int today = currentDay();
     newEntries_.clear();
@@ -1773,9 +1696,9 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
                           (text.size() > 1 ? options_.phraseFrequency : options_.singleFrequency) && !code.empty();
     if (text.empty() || words.empty() || !std::ranges::all_of(words, wordToken) ||
         !std::ranges::all_of(text,
-                             [](wchar_t ch)
+                             [](Unit ch)
                              {
-                                 return wordToken(std::wstring_view(&ch, 1));
+                                 return wordToken(TextView(&ch, 1));
                              }))
     {
         resetContext();
@@ -1792,7 +1715,7 @@ void Association::commit(std::wstring_view text, std::string_view code, const st
     {
         if (composed && pinyin_)
         {
-            record({typingKind, typingKey(code, {}), std::wstring(text)}, today);
+            record({typingKind, typingKey(code, {}), Text(text)}, today);
         }
         else
         {
@@ -1882,7 +1805,7 @@ const Association::ContextCache& Association::query()
         int sources{};
         bool learned{};
     };
-    std::map<std::wstring, Evidence> combined;
+    std::map<Text, Evidence> combined;
     const auto merge =
         [&](const Followers& followers, size_t limit, size_t length, int order, bool user, double corpusTotal = 0)
     {
@@ -1904,7 +1827,7 @@ const Association::ContextCache& Association::query()
         }
     };
 
-    const auto lookup = [&](std::wstring_view before, std::wstring_view word, std::vector<Ranked>* rerank)
+    const auto lookup = [&](TextView before, TextView word, std::vector<Ranked>* rerank)
     {
         const bool pair = before.empty();
         const auto& table = pair ? bigrams_ : trigrams_;
@@ -1937,7 +1860,7 @@ const Association::ContextCache& Association::query()
     if (combined.empty() && !lastCommit_.empty())
     {
         // Keep one extra code unit so an unbroken segment cut by the window cannot match.
-        std::wstring_view segment(lastCommit_);
+        TextView segment(lastCommit_);
         segment.remove_prefix(segment.size() - std::min(segment.size(), segmentLimit + 1));
         if (const auto delimiter = segment.find_last_of(segmentDelimiters); delimiter != segment.npos)
         {
@@ -1971,7 +1894,7 @@ const Association::ContextCache& Association::query()
         merge(learned, 8, last.size(), 2, true);
     }
 
-    std::vector<std::pair<std::wstring, Evidence>> ranked(combined.begin(), combined.end());
+    std::vector<std::pair<Text, Evidence>> ranked(combined.begin(), combined.end());
     for (auto& [word, evidence] : ranked)
     {
         evidence.score += 0.05 * (evidence.sources - 1);
@@ -2026,7 +1949,7 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
         return;
     }
     const auto& cache = query();
-    std::wstring phraseKey;
+    Text phraseKey;
     if (pinyin_ && useUserDictionary_ && options_.compose && options_.phraseFrequency && userSizes_[typingKind])
     {
         phraseKey = typingKey(code, {});
@@ -2048,7 +1971,7 @@ void Association::rerank(std::string_view code, std::vector<Candidate>& candidat
             match->custom = true;
         }
     }
-    const auto has = [](const auto& list, const std::wstring& word)
+    const auto has = [](const auto& list, const Text& word)
     {
         return std::ranges::find(list, word, &Ranked::word) != list.end();
     };

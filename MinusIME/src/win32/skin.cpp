@@ -309,6 +309,10 @@ struct Style
     SIZE statusSize{};
     BYTE opacity = 255;
     bool sogou{};
+    bool duckling{};
+    Color sequence, prompt, caret;
+    std::unique_ptr<Bitmap> fill, separator, buttons;
+    std::array<int, 4> fillInsets{};
     bool qqStatus{};
     std::vector<Overlay> overlays;
     UINT interval{};
@@ -479,6 +483,27 @@ Style loadStyle(const std::filesystem::path& folder, const wchar_t* name)
     style.image = loadPng(folder / (std::wstring(name) + L".png"));
     style.compact = setting(name, L"compact", ini) == L"1";
     const bool statusWindow = std::wstring_view(name) == L"status";
+    style.duckling = !statusWindow && source == L"skn";
+    if (style.duckling)
+    {
+        style.font = style.codeFont = {L"SimSun", 32.f, false};
+        style.sequence = readColor(setting(name, L"sequence", ini), style.text);
+        style.prompt = readColor(setting(name, L"prompt", ini), style.code);
+        style.caret = readColor(setting(name, L"caret", ini), style.text);
+        const auto shadow = insets(setting(name, L"shadow", ini), {}, 64);
+        for (size_t i = 0; i < shadow.size(); ++i)
+        {
+            style.margins[i] += shadow[i];
+        }
+        style.fillInsets = insets(setting(name, L"fill_insets", ini), {}, 2048);
+        if (std::wstring_view(name) == L"vertical")
+        {
+            style.fill = loadPng(folder / L"candidate-fill.png");
+        }
+        style.separator =
+            loadPng(folder / (std::wstring_view(name) == L"vertical" ? L"separator-h.png" : L"separator-v.png"));
+        style.buttons = loadPng(folder / L"buttons.png");
+    }
     style.baiduCandidate = !statusWindow && source == L"bps";
     if (style.baiduCandidate)
     {
@@ -856,6 +881,51 @@ void drawFrame(Graphics& graphics, const Style& style, int width, int height, fl
                 }
             }
             graphics.DrawImage(image, dest, source.X, source.Y, source.Width, source.Height, UnitPixel);
+        }
+    }
+    graphics.Restore(saved);
+}
+
+void drawDuckling(Graphics& graphics, const Style& style, int width, int height, float scale, int cursor,
+                  int lineHeight, int gap, bool single, CandidateIndicators modes)
+{
+    const auto saved = graphics.Save();
+    graphics.SetInterpolationMode(InterpolationModeNearestNeighbor);
+    graphics.SetPixelOffsetMode(PixelOffsetModeHalf);
+    const auto px = [scale](int value)
+    {
+        return int(std::round(value * scale));
+    };
+    const auto [l, t, r, b] = style.fillInsets;
+    if (style.fill && width > px(l + r) && height > px(t + b))
+    {
+        graphics.SetCompositingMode(CompositingModeSourceCopy);
+        graphics.DrawImage(style.fill.get(), px(l), px(t), width - px(l + r), height - px(t + b));
+        graphics.SetCompositingMode(CompositingModeSourceOver);
+    }
+    const int top = px(style.margins[1]);
+    const int right = width - px(style.margins[2]);
+    const int left = px(style.margins[0]) / 2;
+    SolidBrush caret(style.caret);
+    graphics.FillRectangle(&caret, cursor, top, px(1), lineHeight);
+    if (single && style.separator)
+    {
+        graphics.DrawImage(style.separator.get(), cursor + gap, top, px(1), lineHeight);
+    }
+    if (!single && style.separator && style.separator->GetHeight() == 1 && right > left)
+    {
+        graphics.DrawImage(style.separator.get(), left, top + lineHeight + gap / 2 - px(1), right - left, px(1));
+    }
+    if (!single && style.buttons)
+    {
+        const int side = int(style.buttons->GetHeight());
+        const int cell = int(style.buttons->GetWidth()) / 8;
+        const std::array frames{modes.fullWidth ? 0 : 1, modes.punctuation ? 2 : 3, modes.previous ? 4 : 5,
+                                modes.next ? 6 : 7};
+        for (int i = 0; i < 4; ++i)
+        {
+            const Rect box(right - (4 - i) * px(side), top + (lineHeight - px(side)) / 2, px(side), px(side));
+            graphics.DrawImage(style.buttons.get(), box, frames[i] * cell, 0, cell, side, UnitPixel);
         }
     }
     graphics.Restore(saved);
@@ -1472,8 +1542,14 @@ void SkinWindows::load(const std::filesystem::path& root)
     state_->folder = std::move(folder);
 }
 
+bool SkinWindows::duckling() const
+{
+    return state_ && state_->vertical.duckling;
+}
+
 void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLine> lines, bool horizontal,
-                                 bool followCaret, bool topmost, bool singleLine, uint8_t fontSize)
+                                 bool followCaret, bool topmost, bool singleLine, uint8_t fontSize,
+                                 CandidateIndicators indicators)
 {
     if (!state_ || !state_->gdiplus || !state_->candidates.ensure(owner, false))
     {
@@ -1528,6 +1604,13 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     const auto codeLatin = style.codeLatin == style.latin ? latin
                            : style.codeLatin              ? makeFormat(*style.codeLatin)
                                                           : nullptr;
+    const int em = int(std::round(style.font.size * fontScale));
+    const int ducklingGap = std::max(6, int(std::round(em * 0.375f)));
+    if (style.duckling)
+    {
+        lineHeight = em + 1;
+        baseline = std::round(em * 0.85f);
+    }
     const bool uniform = lineHeight > 0;
     if (uniform && (!format || !code ||
                     FAILED(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, float(lineHeight), baseline)) ||
@@ -1537,7 +1620,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     }
     const int limit = std::clamp(int((horizontal ? 880 : 720) * scale), 1, availableWidth);
     // Preserve the side bearings previously added by GDI+ MeasureString.
-    const float padding = style.baiduCandidate ? 0 : style.font.size * fontScale / 6;
+    const float padding = style.baiduCandidate || style.duckling ? 0 : style.font.size * fontScale / 6;
     const bool hasCode = !singleLine && !lines.empty() && lines.front().role == SkinText::Code;
     std::vector<skin::TextRun> runs;
     std::vector<float> widths;
@@ -1546,7 +1629,8 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
     for (const auto& line : lines)
     {
         const bool isCode = line.role == SkinText::Code;
-        auto text = renderer.layout(isCode ? code.Get() : format.Get(), line.text, float(limit), float(availableHeight),
+        const auto label = line.sequence + line.text + line.hint;
+        auto text = renderer.layout(isCode ? code.Get() : format.Get(), label, float(limit), float(availableHeight),
                                     isCode ? codeLatin.Get() : latin.Get());
         DWRITE_TEXT_METRICS metrics{};
         if (!text || FAILED(text->GetMetrics(&metrics)))
@@ -1558,7 +1642,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             lineHeight = std::max(lineHeight, int(std::ceil(metrics.height)) + int(4 * scale));
         }
         widths.push_back(std::ceil(metrics.widthIncludingTrailingWhitespace + 2 * padding) +
-                         (style.baiduCandidate ? 0 : 2 * scale));
+                         (style.baiduCandidate || style.duckling ? 0 : 2 * scale));
         Color color = style.text;
         if (line.role == SkinText::Selected)
         {
@@ -1587,7 +1671,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         return std::pair{reducedLeft, budget - reducedLeft};
     };
     const int rowStep = lineHeight + (style.baiduCandidate ? int(std::round(style.spaceY * scale)) : 0);
-    float gap = 6 * scale;
+    float gap = style.duckling ? float(ducklingGap) : 6 * scale;
     if (style.baiduCandidate)
     {
         gap = style.spaceX < 0 ? std::min(30.f, std::floor(candidateFontHeight * 0.7f)) : style.spaceX * scale;
@@ -1604,7 +1688,8 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         const auto& codeMargins = split ? composition.margins : frame.codeMargins ? *frame.codeMargins : frame.margins;
         const auto codeInsets = horizontalInsets(codeMargins);
         const int top = std::min(availableHeight / 5, int(codeMargins[1] * scale));
-        const int candidateGap = std::min(availableHeight / 5, int(frame.candidateGap * scale));
+        const int candidateGap = frame.duckling ? (hasCode ? ducklingGap : 0)
+                                                : std::min(availableHeight / 5, int(frame.candidateGap * scale));
         int candidateTop = top + candidateGap + (hasCode ? lineHeight : 0);
         if (split)
         {
@@ -1625,7 +1710,9 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         {
             const bool isCode = hasCode && lines[i].role == SkinText::Code;
             const auto [left, right] = isCode ? codeInsets : candidateInsets;
-            const float usableWidth = float(limit - left - right);
+            const float reserve =
+                frame.duckling && isCode && frame.buttons ? 4 * frame.buttons->GetHeight() * scale + gap : 0;
+            const float usableWidth = std::max(1.f, float(limit - left - right) - reserve);
             const float width = std::min(usableWidth, widths[i]);
             if (i && (!horizontal || (hasCode && lines[i - 1].role == SkinText::Code) ||
                       rowWidth + gap + width > usableWidth))
@@ -1645,7 +1732,11 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
             {
                 return -1;
             }
-            rowWidth = x + width;
+            rowWidth = x + width + reserve;
+            if (frame.duckling && singleLine && !i)
+            {
+                rowWidth += gap;
+            }
             widest = std::max(widest, left + rowWidth + right);
             textBottom = y + lineHeight;
         }
@@ -1678,7 +1769,7 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         {
             text += L"\r\n";
         }
-        text += line.text;
+        text += line.sequence + line.text + line.hint;
     }
     int minWidth = frame.image ? static_cast<int>(frame.image->GetWidth()) : 136;
     const int imageHeight = frame.image ? static_cast<int>(frame.image->GetHeight()) : 0;
@@ -1699,7 +1790,48 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
         }
     }
     // The fixed bottom slice can contain text as well as artwork.
-    const int bottom = bottomPadding(frame.margins[3]);
+    const int bottom = bottomPadding(frame.margins[3]) + (frame.duckling ? 4 : 0);
+    int cursor = 0;
+    if (frame.duckling && !runs.empty())
+    {
+        if (!horizontal)
+        {
+            widest = std::max(widest, (frame.margins[0] + frame.margins[2]) * scale + 9 * em + 2);
+        }
+        cursor = int(runs[0].origin.x + std::min(widths[0], runs[0].layout->GetMaxWidth())) + 1;
+        // Measure each row as a whole, then render the three ink colors on one baseline.
+        std::vector<skin::TextRun> colored;
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            const auto& line = lines[i];
+            if (line.sequence.empty() && line.hint.empty())
+            {
+                colored.push_back(std::move(runs[i]));
+                continue;
+            }
+            auto origin = runs[i].origin;
+            float remaining = runs[i].layout->GetMaxWidth();
+            const auto append = [&](const std::wstring& part, UINT32 rgb)
+            {
+                if (part.empty() || remaining < 1)
+                {
+                    return;
+                }
+                auto ink = renderer.layout(format.Get(), part, remaining, float(lineHeight));
+                DWRITE_TEXT_METRICS metrics{};
+                if (ink && SUCCEEDED(ink->GetMetrics(&metrics)))
+                {
+                    colored.push_back({std::move(ink), origin, rgb & 0xffffff});
+                    origin.x += metrics.widthIncludingTrailingWhitespace;
+                    remaining -= metrics.widthIncludingTrailingWhitespace;
+                }
+            };
+            append(line.sequence, frame.sequence.GetValue());
+            append(line.text, runs[i].rgb);
+            append(line.hint, frame.prompt.GetValue());
+        }
+        runs = std::move(colored);
+    }
     const LONG width = std::clamp(std::max(std::lround(minWidth * scale), long(std::ceil(widest))), 1L, long(limit));
     const LONG height =
         std::clamp(std::max(compositionHeight + std::lround(minHeight * scale), long(textBottom + bottom)), 1L,
@@ -1734,6 +1866,11 @@ void SkinWindows::showCandidates(HWND owner, RECT caret, std::span<const SkinLin
                              }
                              drawFrame(graphics, frame, width, height - compositionHeight, scale, popup.started,
                                        header);
+                             if (frame.duckling && cursor)
+                             {
+                                 drawDuckling(graphics, frame, width, height, scale, cursor, lineHeight, ducklingGap,
+                                              singleLine, indicators);
+                             }
                              drawOverlays(graphics, frame, width, height - compositionHeight, scale, popup.started);
                          });
     };

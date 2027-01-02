@@ -23,15 +23,7 @@ void statistics(HWND page, const WubiTable& table)
     {
         return;
     }
-    auto s = table.stats(ranges[index]);
-    auto rate = [](size_t count, size_t codes)
-    {
-        return count ? 100.0 * (count - codes) / count : 0.0;
-    };
-    auto label = std::format(
-        L"字数 {}　词数 {}\r\n字编码数 {}　词编码数 {}　总编码数 {}\r\n重码率　字 {:.1f}%　词 {:.1f}%　总 {:.1f}%",
-        s.characters, s.phrases, s.characterCodes, s.phraseCodes, s.codes, rate(s.characters, s.characterCodes),
-        rate(s.phrases, s.phraseCodes), rate(s.characters + s.phrases, s.codes));
+    const auto label = table.stats(ranges[index]).summary();
     SetDlgItemTextW(page, IDC_STATS, label.c_str());
 }
 

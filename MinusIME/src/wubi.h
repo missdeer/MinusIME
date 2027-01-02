@@ -1,4 +1,5 @@
 #pragma once
+#include "text.h"
 
 #include "engine.h"
 
@@ -16,6 +17,7 @@ enum class WubiList
 
 struct WubiStats
 {
+    Text summary() const;
     size_t characters{}, phrases{}, characterCodes{}, phraseCodes{}, codes{};
 };
 
@@ -35,23 +37,23 @@ class WubiTable
     void arrange(std::string_view code, std::vector<Candidate>& items, const InputSettings& options) const;
 
   private:
-    using Words = std::map<std::string, std::vector<std::wstring>, std::less<>>;
+    using Words = std::map<std::string, std::vector<Text>, std::less<>>;
     struct Changes
     {
         Words words, triple, manual;
-        std::set<std::wstring, std::less<>> common;
+        std::set<Text, std::less<>> common;
         bool hideWords{}, hideSymbols{};
     };
     bool save(Changes changes);
     const Words& triples() const;
     mutable Words generated_;
-    bool included(std::wstring_view word, CharacterSet charset) const;
+    bool included(TextView word, CharacterSet charset) const;
     template <class F>
     void visit(std::string_view prefix, bool complete, F action, const Dictionary* extension = nullptr) const;
     const Dictionary& dictionary_;
     std::filesystem::path file_;
     std::filesystem::file_time_type modified_{};
     Changes changes_;
-    mutable std::unordered_map<std::wstring_view, std::string_view> shortCodes_;
+    mutable std::unordered_map<TextView, std::string_view> shortCodes_;
 };
 } // namespace ime

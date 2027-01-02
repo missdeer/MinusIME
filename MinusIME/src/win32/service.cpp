@@ -1,4 +1,5 @@
 #include "server.h"
+#include "composition.h"
 #include "paths.h"
 #include "settings.h"
 #include "skin.h"
@@ -88,41 +89,6 @@ HRESULT edit(TfClientId client, ITfContext* context, DWORD access, std::function
     HRESULT result = E_FAIL;
     const HRESULT hr = context->RequestEditSession(client, session.Get(), access | TF_ES_READWRITE, &result);
     return FAILED(hr) ? hr : result;
-}
-
-std::shared_ptr<const Dictionary> dictionaryFor(Scheme scheme, const std::filesystem::path& data,
-                                                const std::filesystem::path& merged)
-{
-    static std::mutex mutex;
-    static std::array<std::weak_ptr<const Dictionary>, static_cast<size_t>(BaseDictionarySource::Count)>
-        dictionaries[2];
-    static std::array<std::weak_ptr<const Dictionary>, 2> mergedDictionaries;
-    std::scoped_lock lock(mutex);
-    const auto index = scheme == Scheme::Pinyin ? 0 : 1;
-    if (!merged.empty())
-    {
-        auto& mergedDictionary = mergedDictionaries[index];
-        auto result = Dictionary::load(merged, scheme, mergedDictionary.lock());
-        mergedDictionary = result;
-        if (result)
-        {
-            return result;
-        }
-    }
-    const auto source = selectedSource(scheme, merged);
-    const auto loadBase = [&](BaseDictionarySource selection)
-    {
-        auto& entry = dictionaries[index][static_cast<size_t>(selection)];
-        auto result = entry.lock();
-        if (!result)
-        {
-            result = Dictionary::load(baseDictionaryPath(scheme, selection, data), scheme);
-            entry = result;
-        }
-        return result;
-    };
-    auto result = loadBase(source);
-    return result || source == BaseDictionarySource::Rime ? result : loadBase(BaseDictionarySource::Rime);
 }
 
 struct LearningSession
@@ -300,10 +266,11 @@ class Service final : public ITfTextInputProcessorEx,
                       public ITfKeyEventSink,
                       public ITfThreadMgrEventSink,
                       public ITfThreadFocusSink,
-                      public ITfCompositionSink
+                      public ITfCompositionSink,
+                      private Composition
 {
   public:
-    explicit Service(const Profile& profile) : profile_(profile)
+    explicit Service(const Profile& profile) : Composition(profile.scheme), profile_(profile)
     {
     }
 
@@ -851,46 +818,6 @@ class Service final : public ITfTextInputProcessorEx,
         return skinDirectory_.empty() ? std::filesystem::path{} : skinDirectory_.parent_path() / L"fzm";
     }
 
-    std::filesystem::path editFile(BaseDictionarySource source) const
-    {
-        if (mergedDictionary_.empty())
-        {
-            return {};
-        }
-        auto file = mergedDictionary_.parent_path() / baseDictionaries[1][static_cast<size_t>(source)].file;
-        file.replace_extension(L"edits");
-        return file;
-    }
-
-    void refreshWubiExtension()
-    {
-        if (!wubi_ || !settings_.wanxiangExtension)
-        {
-            wubiExtension_.reset();
-            return;
-        }
-        const auto source = selectedSource(Scheme::Wubi, mergedDictionary_);
-        wubiExtension_ =
-            Dictionary::load(dictionaryPath(dataDirectory_, wubiExtensionFile(source)), Scheme::Wubi, wubiExtension_);
-    }
-
-    void refreshDictionary()
-    {
-        auto next = dictionaryFor(profile_.scheme, dataDirectory_, mergedDictionary_);
-        if (next == dictionary_)
-        {
-            return;
-        }
-        wubi_.reset();
-        dictionary_ = std::move(next);
-        if (dictionary_ && profile_.scheme == Scheme::Wubi)
-        {
-            const auto source = selectedSource(profile_.scheme, mergedDictionary_);
-            wubi_.emplace(*dictionary_, editFile(source));
-            refreshWubiExtension();
-        }
-    }
-
     bool horizontalCandidates() const
     {
         return profile_.scheme == Scheme::Pinyin ? settings_.horizontal : settings_.layout != 2;
@@ -898,26 +825,8 @@ class Service final : public ITfTextInputProcessorEx,
 
     void applySettings()
     {
-        if (profile_.scheme == Scheme::Pinyin)
-        {
-            chinese_ = !settings_.initialEnglish;
-            fullWidth_ = settings_.fullWidth;
-            chinesePunctuation_ = settings_.chinesePunctuation;
-            punctuationBeforeShift_.reset();
-            auxiliary_.clear();
-        }
-        if (!learning_.empty())
-        {
-            if (profile_.scheme == Scheme::Pinyin)
-            {
-                learning_.front().association.configure(settings_);
-            }
-            else
-            {
-                learning_.front().association.useUserDictionary(!settings_.noUserDictionary);
-                refreshWubiExtension();
-            }
-        }
+        auxDirectory_ = auxiliaryDirectory();
+        configure(learning_.empty() ? nullptr : &learning_.front().association);
     }
 
     void reloadSettings()
@@ -967,39 +876,12 @@ class Service final : public ITfTextInputProcessorEx,
 
     bool selects(WPARAM key) const
     {
-        return !settings_.noShiftSelection &&
-               (isCtrl(key) ? settings_.selectionKey == 1
-                            : settings_.selectionKey == 0 || settings_.selectionKey == 3) &&
-               !code_.empty() && pageRows()[modifierRow(key)];
+        return selectModifier(isCtrl(key), modifierRow(key));
     }
 
     bool switches(WPARAM key) const
     {
-        if (settings_.switchKey >= 3)
-        {
-            constexpr WPARAM sides[]{VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL};
-            return key == sides[settings_.switchKey - 3];
-        }
-        return settings_.switchKey == (isCtrl(key) ? 1 : 0);
-    }
-
-    void setLanguage(bool chinese, bool viaShift = false)
-    {
-        if (chinese_ == chinese)
-        {
-            return;
-        }
-        if (punctuationBeforeShift_)
-        {
-            chinesePunctuation_ = *punctuationBeforeShift_;
-            punctuationBeforeShift_.reset();
-        }
-        else if (viaShift)
-        {
-            punctuationBeforeShift_ = chinesePunctuation_;
-            chinesePunctuation_ = chinese;
-        }
-        chinese_ = chinese;
+        return switchModifier(isCtrl(key), modifierRow(key) == 2);
     }
 
     static char digitKey(WPARAM key)
@@ -1042,34 +924,10 @@ class Service final : public ITfTextInputProcessorEx,
         return std::nullopt;
     }
 
-    bool startsEnglish(wchar_t c) const
-    {
-        return code_.empty() &&
-               ((settings_.quickEnglish && c == L';') || (settings_.capitalEnglish && c >= L'A' && c <= L'Z'));
-    }
-
-    bool englishCode(std::string_view code) const
-    {
-        return (settings_.vEnglish && code.starts_with('v')) || (wubi_ && code.starts_with(';'));
-    }
-
     static bool letter(WPARAM key)
     {
         return key >= 'A' && key <= 'Z' && !shortcuts() && !(GetKeyState(VK_SHIFT) & 0x8000) &&
                !(GetKeyState(VK_CAPITAL) & 1);
-    }
-
-    static wchar_t wideAscii(wchar_t value)
-    {
-        if (value == L' ')
-        {
-            return L'\u3000';
-        }
-        if (value >= L'!' && value <= L'~')
-        {
-            return value + 0xfee0;
-        }
-        return value;
     }
 
     static wchar_t asciiCharacter(WPARAM key, LPARAM flags)
@@ -1099,64 +957,6 @@ class Service final : public ITfTextInputProcessorEx,
         return value[0];
     }
 
-    wchar_t directCharacter(wchar_t ascii) const
-    {
-        if (!ascii)
-        {
-            return 0;
-        }
-        if ((afterDigit_ || numberComposition()) &&
-            (settings_.afterNumber == 1 || (settings_.afterNumber == 2 && ascii == L'.')) && iswpunct(ascii))
-        {
-            return ascii;
-        }
-        if (chinesePunctuation_)
-        {
-            constexpr std::wstring_view english = L"!(),.:;?[]\\^_`<>";
-            constexpr std::wstring_view chinese = L"！（），。：；？【】、…—·《》";
-            const auto index = english.find(ascii);
-            if (index != english.npos)
-            {
-                return chinese[index];
-            }
-            if (ascii == L'"')
-            {
-                return doubleQuoteOpen_ ? L'”' : L'“';
-            }
-            if (ascii == L'\'')
-            {
-                return singleQuoteOpen_ ? L'’' : L'‘';
-            }
-        }
-        return fullWidth_ ? wideAscii(ascii) : 0;
-    }
-
-    void recordPunctuation(wchar_t character)
-    {
-        if (character == L'“' || character == L'”')
-        {
-            doubleQuoteOpen_ = character == L'“';
-        }
-        if (character == L'‘' || character == L'’')
-        {
-            singleQuoteOpen_ = character == L'‘';
-        }
-    }
-
-    std::wstring rawCode() const
-    {
-        if (wubi_ && englishCode(code_))
-        {
-            return std::wstring(code_.begin() + 1, code_.end());
-        }
-        std::wstring raw(code_.begin(), code_.end());
-        if (fullWidth_)
-        {
-            std::ranges::transform(raw, raw.begin(), wideAscii);
-        }
-        return raw;
-    }
-
     void resetHistory()
     {
         if (!learning_.empty())
@@ -1172,16 +972,9 @@ class Service final : public ITfTextInputProcessorEx,
         composition_.Reset();
         cancelEraseText_.reset();
         context_.Reset();
-        code_.clear();
-        segments_.clear();
-        normal_.clear();
-        predicted_.clear();
+        clearInput();
         preeditCaret_.Reset();
-        selected_ = 0;
-        page_ = 0;
         pendingModifier_ = 0;
-        auxReady_ = false;
-        singleOnly_ = false;
         hideCandidates();
     }
 
@@ -1267,30 +1060,6 @@ class Service final : public ITfTextInputProcessorEx,
             clearComposition();
         }
         return retryCancellations();
-    }
-
-    struct Segment
-    {
-        std::wstring text;
-        size_t end;
-    };
-
-    static std::wstring selectedText(const std::vector<Segment>& segments)
-    {
-        std::wstring text;
-        for (const auto& segment : segments)
-        {
-            text += segment.text;
-        }
-        return text;
-    }
-
-    static std::wstring preedit(std::string_view code, const std::vector<Segment>& segments)
-    {
-        auto text = selectedText(segments);
-        code.remove_prefix(segments.empty() ? 0 : segments.back().end);
-        text.append(code.begin(), code.end());
-        return text;
     }
 
     HRESULT setComposition(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::wstring_view text)
@@ -1405,454 +1174,6 @@ class Service final : public ITfTextInputProcessorEx,
         return hr;
     }
 
-    size_t candidatesPerPage() const
-    {
-        return settings_.noDigitSelection ? 3 : settings_.candidatesPerPage;
-    }
-
-    size_t subsequentCapacity() const
-    {
-        return settings_.noDigitSelection ? 3 : settings_.otherPage;
-    }
-
-    size_t pageCount() const
-    {
-        if (normal_.size() <= candidatesPerPage())
-        {
-            return 1;
-        }
-        return 2 + (normal_.size() - candidatesPerPage() - 1) / subsequentCapacity();
-    }
-
-    std::array<const Candidate*, pageSize + 3> pageRows() const
-    {
-        return pageRows(page_);
-    }
-
-    std::array<const Candidate*, pageSize + 3> pageRows(size_t page) const
-    {
-        std::array<const Candidate*, pageSize + 3> rows{};
-        const auto capacity = page == 0 ? candidatesPerPage() : subsequentCapacity();
-        const size_t first = page == 0 ? 0 : candidatesPerPage() + (page - 1) * capacity;
-        for (size_t i = first; i < std::min(first + capacity, normal_.size()); ++i)
-        {
-            if (!normal_[i].text.empty())
-            {
-                rows[i - first] = &normal_[i];
-            }
-        }
-        if (page == 0 && !settings_.noDigitSelection)
-        {
-            size_t index = capacity;
-            const size_t end = std::min(rows.size(), capacity + 3);
-            if (index == end)
-            {
-                return rows;
-            }
-            bool hasLearned = false;
-            for (const auto& prediction : predicted_)
-            {
-                if (std::ranges::find(normal_, prediction.text, &Candidate::text) != normal_.end())
-                {
-                    continue;
-                }
-                if (index < end)
-                {
-                    rows[index++] = &prediction;
-                    hasLearned |= prediction.learnedPrediction;
-                }
-                else if (prediction.learnedPrediction)
-                {
-                    rows[end - 1] = &prediction;
-                    break;
-                }
-                if (index == end && hasLearned)
-                {
-                    break;
-                }
-            }
-        }
-        return rows;
-    }
-
-    bool numberComposition() const
-    {
-        return !code_.empty() && code_.front() >= '0' && code_.front() <= '9';
-    }
-
-    bool fourCodeFrequency(std::string_view code) const
-    {
-        return profile_.scheme == Scheme::Wubi && settings_.fourCodeFrequency && code.size() == 4;
-    }
-
-    HRESULT choose(TfEditCookie cookie, const Candidate& candidate)
-    {
-        auto context = context_;
-        const auto code = code_.substr(0, code_.find(';'));
-        if (profile_.scheme == Scheme::Pinyin && !candidate.spelling.empty())
-        {
-            auto segments = segments_;
-            const auto offset = segments.empty() ? 0 : segments.back().end;
-            segments.push_back({candidate.text, offset + candidate.spelling.size()});
-            return refresh(context.Get(), nullptr, cookie, code, std::move(segments));
-        }
-        // finish clears the candidate lists on success.
-        auto item = candidate;
-        const bool composed = !segments_.empty() || (profile_.scheme == Scheme::Pinyin && item.custom);
-        for (auto it = segments_.rbegin(); it != segments_.rend(); ++it)
-        {
-            item.text.insert(0, it->text);
-            item.tokens.insert(item.tokens.begin(), it->text);
-        }
-        const bool number = numberComposition();
-        const bool repeat = segments_.empty() && settings_.repeatSymbols && !symbolGroup(code_).empty();
-        const HRESULT hr = finish(cookie, item.text);
-        if (SUCCEEDED(hr) && repeat)
-        {
-            auto caret = selection(context.Get(), cookie);
-            if (caret)
-            {
-                refresh(context.Get(), caret.Get(), cookie, code);
-            }
-            return hr;
-        }
-        if (SUCCEEDED(hr) && !number && !learning_.empty())
-        {
-            try
-            {
-                learning_.front().association.commit(item.text, code, item.tokens, item.prediction,
-                                                     fourCodeFrequency(code), composed);
-                if (settings_.undoWord && item.text.size() > 1)
-                {
-                    undoUntil_ = GetTickCount64() + 3000;
-                }
-            }
-            catch (...)
-            {
-                resetHistory();
-            }
-        }
-        return hr;
-    }
-
-    void loadAuxiliary()
-    {
-        auto read = [&](const std::filesystem::path& path, bool custom)
-        {
-            std::error_code error;
-            if (std::filesystem::file_size(path, error) > 4 * 1024 * 1024 || error)
-            {
-                return;
-            }
-            std::ifstream input(path);
-            std::string line;
-            while (std::getline(input, line))
-            {
-                if (line.starts_with("\xef\xbb\xbf"))
-                {
-                    line.erase(0, 3);
-                }
-                wchar_t ch{};
-                if (line.size() < 4 ||
-                    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line.data(), 3, &ch, 1) != 1 || ch < 0x3400 ||
-                    ch > 0x9fff)
-                {
-                    continue;
-                }
-                auto& entry = auxiliary_[ch];
-                if (!custom)
-                {
-                    auto last = line.rfind('\t');
-                    if (last == line.npos)
-                    {
-                        continue;
-                    }
-                    entry.strokes = line.substr(last + 1);
-                    if (!settings_.customAux && last > 4)
-                    {
-                        entry.radicals.push_back(line.substr(4, last - 4));
-                    }
-                }
-                else
-                {
-                    std::istringstream codes(line.substr(3));
-                    std::string value;
-                    while (entry.radicals.size() < 16 && codes >> value)
-                    {
-                        if (value.size() <= 16 && value.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == value.npos)
-                        {
-                            entry.radicals.push_back(value);
-                        }
-                    }
-                }
-            }
-        };
-        read(dataDirectory_ / L"pinyin-aux.txt", false);
-        if (settings_.customAux && !auxiliaryDirectory().empty())
-        {
-            read(auxiliaryDirectory() / settings_.auxFile, true);
-        }
-    }
-
-    bool matchesAuxiliary(std::wstring_view word, std::string_view code) const
-    {
-        if (word.size() > 1 && code.size() > word.size())
-        {
-            return false;
-        }
-        for (size_t i = 0; i < code.size(); ++i)
-        {
-            auto it = auxiliary_.find(word[i]);
-            if (it == auxiliary_.end())
-            {
-                return false;
-            }
-            const auto& entry = it->second;
-            auto part = word.size() == 1 ? code : code.substr(i, 1);
-            auto strokes = std::string(part);
-            bool digits = false;
-            for (auto& ch : strokes)
-            {
-                const auto index = std::string_view("67890").find(ch);
-                if (index != std::string_view::npos)
-                {
-                    digits = true;
-                    ch = "hspdz"[index];
-                }
-                else if (ch == 'n')
-                {
-                    ch = 'd';
-                }
-            }
-            if ((settings_.noStrokes || !entry.strokes.starts_with(strokes)) &&
-                (digits || std::ranges::none_of(entry.radicals,
-                                                [part](const auto& radical)
-                                                {
-                                                    return radical.starts_with(part);
-                                                })))
-            {
-                return false;
-            }
-            if (word.size() == 1)
-            {
-                break;
-            }
-        }
-        return true;
-    }
-
-    std::wstring_view symbolGroup(std::string_view code) const
-    {
-        if (!settings_.symbolGroups || profile_.scheme != Scheme::Pinyin)
-        {
-            return {};
-        }
-        if (code == "osz")
-        {
-            return L"①②③④⑤⑥⑦⑧⑨⑩";
-        }
-        if (code == "osx")
-        {
-            return L"±×÷≈≠≤≥∞∑√∫";
-        }
-        if (code == "ojt")
-        {
-            return L"←↑→↓↔↕↖↗↘↙";
-        }
-        if (code == "obd")
-        {
-            return L"，。！？；：“”‘’、…—";
-        }
-        return {};
-    }
-
-    void arrange(std::vector<Candidate>& items, std::string_view code, std::string_view aux, bool singleOnly)
-    {
-        if (!aux.empty() && auxiliary_.empty())
-        {
-            loadAuxiliary();
-        }
-        size_t longCount = 0;
-        std::erase_if(items,
-                      [&](const Candidate& item)
-                      {
-                          if ((singleOnly || (settings_.auxSingle && !aux.empty())) && item.text.size() != 1)
-                          {
-                              return true;
-                          }
-                          if (!aux.empty() && !matchesAuxiliary(item.text, aux))
-                          {
-                              return true;
-                          }
-                          return item.longWord && settings_.longCount && ++longCount > settings_.longCount;
-                      });
-        auto ordinary = std::stable_partition(items.begin(), items.end(),
-                                              [](const Candidate& item)
-                                              {
-                                                  return !item.longWord;
-                                              });
-        auto position = items.begin() + std::min<ptrdiff_t>(ordinary - items.begin(), settings_.longPosition - 1);
-        std::rotate(position, ordinary, items.end());
-        if (settings_.symbols && aux.empty() && !singleOnly)
-        {
-            static constexpr std::pair<std::string_view, wchar_t> symbols[]{
-                {"jh", L'。'},  {"dh", L'，'},     {"wh", L'？'}, {"th", L'！'}, {"fh", L'；'},
-                {"mh", L'：'},  {"dunhao", L'、'}, {"slh", L'…'}, {"pzh", L'—'}, {"du", L'°'},
-                {"rmb", L'￥'}, {"dg", L'√'},      {"ch", L'×'}};
-            for (auto [name, symbol] : symbols)
-            {
-                if (code == name)
-                {
-                    items.insert(items.begin() + std::min<ptrdiff_t>(1, items.size()),
-                                 Candidate{std::wstring(1, symbol)});
-                }
-            }
-        }
-        if (settings_.limitPages || settings_.separate)
-        {
-            const auto limit = candidatesPerPage() + (settings_.phrasePages - 1) * subsequentCapacity();
-            size_t count = 0;
-            if (settings_.limitPages)
-            {
-                std::erase_if(items,
-                              [&](const Candidate& item)
-                              {
-                                  return item.text.size() > 1 && ++count > limit;
-                              });
-            }
-            if (settings_.separate)
-            {
-                auto first = std::stable_partition(items.begin(), items.end(),
-                                                   [](const Candidate& item)
-                                                   {
-                                                       return item.text.size() > 1;
-                                                   });
-                const auto phrases = static_cast<size_t>(first - items.begin());
-                if (phrases && first != items.end())
-                {
-                    const auto padding =
-                        phrases <= candidatesPerPage()
-                            ? candidatesPerPage() - phrases
-                            : (subsequentCapacity() - (phrases - candidatesPerPage()) % subsequentCapacity()) %
-                                  subsequentCapacity();
-                    items.insert(first, padding, Candidate{});
-                }
-            }
-        }
-    }
-
-    HRESULT refresh(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string code)
-    {
-        return refresh(context, initial, cookie, std::move(code), segments_);
-    }
-
-    HRESULT refresh(ITfContext* context, ITfRange* initial, TfEditCookie cookie, std::string code,
-                    std::vector<Segment> segments)
-    {
-        if (!mergedDictionary_.empty())
-        {
-            refreshDictionary();
-        }
-        if (!dictionary_ || learning_.empty())
-        {
-            return S_FALSE;
-        }
-        const bool number = code.front() >= '0' && code.front() <= '9';
-        const auto split = code.find(';');
-        const auto offset = segments.empty() ? 0 : segments.back().end;
-        const bool changingSegment = segments.size() != segments_.size();
-        const auto spelling = std::string_view(code).substr(0, split).substr(offset);
-        const auto aux = split == code.npos ? std::string_view{} : std::string_view(code).substr(split + 1);
-        const auto group = symbolGroup(code);
-        std::vector<Candidate> candidates;
-        std::vector<Candidate> predictions;
-        if (number)
-        {
-            candidates = chineseNumberCandidates(code);
-            if (settings_.arabicFirst)
-            {
-                candidates.insert(candidates.begin(), Candidate{std::wstring(code.begin(), code.end())});
-            }
-        }
-        else if (!group.empty())
-        {
-            for (auto ch : group)
-            {
-                candidates.push_back({std::wstring(1, ch)});
-            }
-        }
-        else if (englishCode(code))
-        {
-            candidates.push_back({std::wstring(code.begin() + 1, code.end())});
-        }
-        else
-        {
-            auto& association = learning_.front().association;
-            if (wubi_ && code_.empty())
-            {
-                wubi_->reload();
-            }
-            candidates = wubi_ ? wubi_->decode(spelling, settings_.charset, settings_, wubiExtension_.get())
-                               : dictionary_->decode(spelling, settings_.charset, settings_);
-            association.rerank(spelling, candidates, candidatesPerPage(), fourCodeFrequency(spelling));
-            if (profile_.scheme == Scheme::Pinyin)
-            {
-                arrange(candidates, spelling, aux, singleOnly_ && !changingSegment);
-            }
-            else if (wubi_)
-            {
-                wubi_->arrange(spelling, candidates, settings_);
-            }
-            if (segments.empty() && !settings_.noDigitSelection && !singleOnly_ && split == code.npos &&
-                candidatesPerPage() < 9 && (!wubi_ || settings_.phrases))
-            {
-                predictions = code_.empty() ? association.predictions() : predicted_;
-                if (code_.empty())
-                {
-                    std::erase_if(predictions,
-                                  [&](const Candidate& candidate)
-                                  {
-                                      return !inCharacterSet(candidate.text, settings_.charset);
-                                  });
-                }
-            }
-        }
-        const auto display = std::string_view(code).substr(wubi_ && englishCode(code) && code.size() > 1 ? 1 : 0);
-        const HRESULT hr = setComposition(context, initial, cookie, preedit(display, segments));
-        if (FAILED(hr))
-        {
-            return hr;
-        }
-        code_ = std::move(code);
-        if (changingSegment)
-        {
-            singleOnly_ = auxReady_ = false;
-        }
-        segments_ = std::move(segments);
-        normal_ = std::move(candidates);
-        predicted_ = std::move(predictions);
-        if (candidateElement_)
-        {
-            candidateElement_->sourcePages.clear();
-        }
-        page_ = selected_ = 0;
-        if (normal_.empty() && !predicted_.empty())
-        {
-            selected_ = candidatesPerPage();
-        }
-        const bool collision = settings_.collisionSound && normal_.size() > 1 && normal_[1].spelling == code_;
-        if (collision || (normal_.empty() && predicted_.empty() && !settings_.muteErrors && !code_.ends_with('\'')))
-        {
-            if (!settings_.wave || !PlaySoundW(collision ? L"SystemAsterisk" : L"SystemExclamation", nullptr,
-                                               SND_ALIAS | SND_ASYNC | SND_NODEFAULT))
-            {
-                MessageBeep(collision ? MB_ICONASTERISK : MB_ICONWARNING);
-            }
-        }
-        show(context, cookie);
-        return S_OK;
-    }
-
     HRESULT keyDown(ITfContext* context, WPARAM key, LPARAM flags, TfEditCookie cookie)
     {
         auto caret = selection(context, cookie);
@@ -1888,293 +1209,104 @@ class Service final : public ITfTextInputProcessorEx,
             resetHistory();
         }
 
-        undoUntil_ = 0;
-        const bool number = numberComposition();
-        const auto ascii = asciiCharacter(key, flags);
-        const wchar_t character = directCharacter(ascii);
-        afterDigit_ = false;
+        Editor editor{[&](TextView text)
+                      {
+                          return setComposition(context, caret.Get(), cookie, text);
+                      },
+                      [&](TextView text)
+                      {
+                          return finish(cookie, text);
+                      },
+                      [&](Unit character) -> HRESULT
+                      {
+                          ComPtr<ITfInsertAtSelection> insertion;
+                          const HRESULT hr = context->QueryInterface(IID_PPV_ARGS(&insertion));
+                          if (FAILED(hr))
+                          {
+                              return hr;
+                          }
+
+                          ComPtr<ITfRange> inserted;
+                          const HRESULT written = insertion->InsertTextAtSelection(cookie, 0, &character, 1, &inserted);
+                          if (written == S_OK && inserted)
+                          {
+                              ComPtr<ITfRange> end;
+                              setCaret(context, inserted.Get(), cookie, end);
+                          }
+                          return written;
+                      },
+                      [&]
+                      {
+                          caret = selection(context, cookie);
+                          return caret.Get() != nullptr;
+                      },
+                      [&]
+                      {
+                          resetHistory();
+                      },
+                      [&]
+                      {
+                          show(context, cookie);
+                      },
+                      [&]
+                      {
+                          if (!mergedDictionary_.empty())
+                          {
+                              refreshDictionary();
+                          }
+                      },
+                      [&]
+                      {
+                          if (candidateElement_)
+                          {
+                              candidateElement_->sourcePages.clear();
+                          }
+                      },
+                      [&](bool collision)
+                      {
+                          if (!settings_.wave || !PlaySoundW(collision ? L"SystemAsterisk" : L"SystemExclamation",
+                                                             nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT))
+                          {
+                              MessageBeep(collision ? MB_ICONASTERISK : MB_ICONWARNING);
+                          }
+                      },
+                      [&]
+                      {
+                          return learning_.empty() ? nullptr : &learning_.front().association;
+                      },
+                      GetTickCount64()};
         if (key == VK_LSHIFT || key == VK_RSHIFT || isCtrl(key))
         {
-            if (!selects(key))
-            {
-                return S_FALSE;
-            }
-            return choose(cookie, *pageRows()[modifierRow(key)]);
+            undoUntil_ = 0;
+            afterDigit_ = false;
+            return selects(key) ? choose(editor, *pageRows()[modifierRow(key)]) : S_FALSE;
         }
-        if (chinese_ && wubi_ && startsEnglish(ascii))
+        int logical = key >= '0' && key <= 'Z' ? static_cast<int>(key) : 0;
+        switch (key)
         {
-            std::string code = ";";
-            if (ascii != L';')
-            {
-                code += static_cast<char>(ascii);
-            }
-            return refresh(context, caret.Get(), cookie, std::move(code));
+        case VK_PRIOR:
+            logical = KeyEvent::previous;
+            break;
+        case VK_NEXT:
+            logical = KeyEvent::next;
+            break;
+        case VK_UP:
+            logical = KeyEvent::up;
+            break;
+        case VK_DOWN:
+            logical = KeyEvent::down;
+            break;
+        case VK_BACK:
+        case VK_TAB:
+        case VK_RETURN:
+        case VK_ESCAPE:
+        case VK_SPACE:
+            logical = static_cast<int>(key);
+            break;
         }
-        if (wubi_ && !number && !code_.empty() && !englishCode(code_) && (GetKeyState(VK_CONTROL) & 0x8000) &&
-            !altOrWinDown() && key >= '1' && key <= '9')
-        {
-            const size_t index =
-                page_ ? candidatesPerPage() + (page_ - 1) * subsequentCapacity() + key - '1' : key - '1';
-            if (!(flags & (1L << 30)) && index && index < normal_.size() && pageRows()[key - '1'] == &normal_[index] &&
-                normal_[index].spelling == code_)
-            {
-                if (wubi_->promote(code_, normal_, index, settings_.moveOne))
-                {
-                    return refresh(context, caret.Get(), cookie, code_);
-                }
-                if (!settings_.muteErrors)
-                {
-                    MessageBeep(MB_ICONWARNING);
-                }
-            }
-            return S_OK;
-        }
-        if (englishCode(code_) && !shortcuts())
-        {
-            if (key == VK_RETURN || (key == VK_SPACE && !settings_.vSpaces))
-            {
-                resetHistory();
-                return finish(cookie, std::wstring(code_.begin() + 1, code_.end()));
-            }
-            if (ascii)
-            {
-                if (code_.size() >= 64)
-                {
-                    return S_OK;
-                }
-                return refresh(context, caret.Get(), cookie, code_ + static_cast<char>(ascii));
-            }
-        }
-        if (profile_.scheme == Scheme::Pinyin && !code_.empty() && !number && !shortcuts())
-        {
-            const auto digit = digitKey(key);
-            const bool plain = !(GetKeyState(VK_SHIFT) & 0x8000);
-            const auto stroke = std::string_view("67890").find(digit);
-            const bool direct =
-                plain && settings_.strokeDigits && !settings_.noStrokes && stroke != std::string_view::npos;
-            if (direct || (auxReady_ && letter(key)))
-            {
-                auto code = code_;
-                if (!code.contains(';'))
-                {
-                    code += ';';
-                }
-                if (code.size() >= 64)
-                {
-                    return S_OK;
-                }
-                code += direct ? digit : static_cast<char>(key - 'A' + 'a');
-                return refresh(context, caret.Get(), cookie, std::move(code));
-            }
-            if ((plain && digit == '0' && settings_.zeroAux) ||
-                (key == VK_TAB && plain && settings_.tabSingle && !singleOnly_))
-            {
-                singleOnly_ = true;
-                auxReady_ = true;
-                return refresh(context, caret.Get(), cookie, code_);
-            }
-            if (ascii == L'\'' && !settings_.punctuationSelection && !code_.contains(';'))
-            {
-                if (code_.size() >= 64 || code_.back() == '\'')
-                {
-                    return S_OK;
-                }
-                return refresh(context, caret.Get(), cookie, code_ + '\'');
-            }
-        }
-        if (const char digit = digitKey(key); digit && chinese_ && settings_.chineseNumbers &&
-                                              (code_.empty() || number) && !shortcuts() &&
-                                              !(GetKeyState(VK_SHIFT) & 0x8000))
-        {
-            if (code_.size() == 64)
-            {
-                return S_OK;
-            }
-            if (code_.empty())
-            {
-                resetHistory();
-            }
-            return refresh(context, caret.Get(), cookie, code_ + digit);
-        }
-        if (chinese_ && letter(key))
-        {
-            const size_t maxLength = profile_.scheme == Scheme::Wubi ? 4 : 64;
-            if (number || code_.size() == maxLength)
-            {
-                HRESULT hr;
-                if (!number && !normal_.empty() && (profile_.scheme == Scheme::Pinyin || normal_.front().score >= 1))
-                {
-                    hr = choose(cookie, normal_.front());
-                }
-                else
-                {
-                    hr = finish(cookie, rawCode());
-                    resetHistory();
-                }
-                if (FAILED(hr))
-                {
-                    return hr;
-                }
-                caret = selection(context, cookie);
-                if (!caret)
-                {
-                    return S_FALSE;
-                }
-            }
-            auto code = code_;
-            code.push_back(static_cast<char>(key - 'A' + 'a'));
-            return refresh(context, caret.Get(), cookie, std::move(code));
-        }
-        if (code_.empty())
-        {
-            if (!character)
-            {
-                return S_FALSE;
-            }
-            ComPtr<ITfInsertAtSelection> insertion;
-            const HRESULT hr = context->QueryInterface(IID_PPV_ARGS(&insertion));
-            if (FAILED(hr))
-            {
-                return hr;
-            }
-            resetHistory();
-            ComPtr<ITfRange> inserted;
-            const HRESULT written = insertion->InsertTextAtSelection(cookie, 0, &character, 1, &inserted);
-            if (written == S_OK)
-            {
-                recordPunctuation(character);
-                if (inserted)
-                {
-                    ComPtr<ITfRange> end;
-                    setCaret(context, inserted.Get(), cookie, end);
-                }
-            }
-            return written;
-        }
-        if (!shortcuts())
-        {
-            const auto rows = pageRows();
-            const auto digit = digitKey(key);
-            const bool shifted = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-            if (!number && !shifted && !settings_.noDigitSelection && digit >= '1' && digit <= '9')
-            {
-                if (const auto* candidate = rows[digit - '1'])
-                {
-                    if (settings_.selectAux && !auxReady_ && !code_.contains(';') && symbolGroup(code_).empty())
-                    {
-                        selected_ = digit - '1';
-                        auxReady_ = true;
-                        show(context, cookie);
-                        return S_OK;
-                    }
-                    return choose(cookie, *candidate);
-                }
-            }
-            if ((settings_.punctuationSelection && (ascii == L';' || ascii == L'\'')) ||
-                (!number && settings_.commaSelection && (ascii == L',' || ascii == L'.')))
-            {
-                if (const auto* candidate = rows[ascii == L';' || ascii == L',' ? 1 : 2])
-                {
-                    return choose(cookie, *candidate);
-                }
-            }
-            const bool previousPage = key == VK_PRIOR || (settings_.tabPages && key == VK_TAB && shifted) ||
-                                      (settings_.brackets && ascii == L'[') ||
-                                      (settings_.minusEquals && ascii == L'-') ||
-                                      (settings_.commaPeriod && ascii == L',');
-            const bool nextPage = key == VK_NEXT || (settings_.tabPages && key == VK_TAB && !shifted) ||
-                                  (settings_.brackets && ascii == L']') || (settings_.minusEquals && ascii == L'=') ||
-                                  (settings_.commaPeriod && ascii == L'.');
-            if ((previousPage || nextPage) && !number)
-            {
-                auxReady_ = profile_.scheme == Scheme::Pinyin && (key == VK_TAB || settings_.pageAux);
-                if (nextPage && page_ + 1 < pageCount())
-                {
-                    ++page_;
-                }
-                if (previousPage && page_ > 0)
-                {
-                    --page_;
-                }
-                selected_ = normal_.empty() && !predicted_.empty() ? candidatesPerPage() : 0;
-                show(context, cookie);
-                return S_OK;
-            }
-            switch (key)
-            {
-            case VK_ESCAPE:
-                return finish(cookie, L"");
-            case VK_RETURN:
-            {
-                if (!settings_.enterCode && !number)
-                {
-                    return rows[selected_] ? choose(cookie, *rows[selected_]) : finish(cookie, L"");
-                }
-                const HRESULT hr = finish(cookie, rawCode());
-                resetHistory();
-                return hr;
-            }
-            case VK_SPACE:
-                if (rows[selected_])
-                {
-                    return choose(cookie, *rows[selected_]);
-                }
-                break;
-            case VK_BACK:
-                if (singleOnly_ && !code_.contains(';'))
-                {
-                    singleOnly_ = auxReady_ = false;
-                    return refresh(context, caret.Get(), cookie, code_);
-                }
-                auxReady_ = false;
-                if (!segments_.empty() && !code_.contains(';'))
-                {
-                    auto segments = segments_;
-                    segments.pop_back();
-                    return refresh(context, caret.Get(), cookie, code_, std::move(segments));
-                }
-                if (code_.size() == 1 || (wubi_ && englishCode(code_) && code_.size() == 2))
-                {
-                    return finish(cookie, L"");
-                }
-                {
-                    const bool lastAux = !englishCode(code_) && code_[code_.size() - 2] == ';';
-                    return refresh(context, caret.Get(), cookie, code_.substr(0, code_.size() - (lastAux ? 2 : 1)));
-                }
-            case VK_UP:
-            case VK_DOWN:
-                for (auto i = static_cast<int>(selected_) + (key == VK_UP ? -1 : 1);
-                     i >= 0 && i < static_cast<int>(rows.size()); i += key == VK_UP ? -1 : 1)
-                {
-                    if (rows[i])
-                    {
-                        selected_ = i;
-                        break;
-                    }
-                }
-                show(context, cookie);
-                return S_OK;
-            }
-        }
-        auto raw = rawCode();
-        if (settings_.pushPunctuation && iswpunct(ascii))
-        {
-            if (auto selected = pageRows()[selected_]; selected && (wubi_ || selected->spelling.empty()))
-            {
-                raw = selectedText(segments_) + selected->text;
-            }
-        }
-        if (character)
-        {
-            raw += character;
-        }
-        const HRESULT hr = finish(cookie, raw);
-        if (hr == S_OK)
-        {
-            recordPunctuation(character);
-        }
-        resetHistory();
-        return character ? hr : S_FALSE;
+        return process(editor, {logical, asciiCharacter(key, flags), digitKey(key), letter(key),
+                                (GetKeyState(VK_SHIFT) & 0x8000) != 0, (GetKeyState(VK_CONTROL) & 0x8000) != 0,
+                                altOrWinDown(), (flags & (1L << 30)) != 0});
     }
 
     LONG modeBits() const
@@ -2565,20 +1697,8 @@ class Service final : public ITfTextInputProcessorEx,
         }
         HWND owner = nullptr;
         view->GetWnd(&owner);
-        auto text = preedit(code_, segments_);
-        if (wubi_ && englishCode(code_))
-        {
-            text = L"英文  " + text.substr(1);
-        }
-        if (!settings_.hideTips && auxReady_ && !code_.contains(';'))
-        {
-            text += L"  辅助码";
-        }
-        if (!settings_.hideTips && pageCount() > 1)
-        {
-            text += std::format(L"  {}/{}", page_ + 1, pageCount());
-        }
-        std::vector<SkinLine> lines{{std::move(text), SkinText::Code}};
+        const bool duckling = skin_.duckling();
+        std::vector<SkinLine> lines{{candidateTitle(!duckling), SkinText::Code}};
         for (size_t i = 0; i < rows.size(); ++i)
         {
             const auto* candidate = rows[i];
@@ -2587,30 +1707,23 @@ class Service final : public ITfTextInputProcessorEx,
                 continue;
             }
             auto role = i == selected_ ? SkinText::Selected : SkinText::Normal;
+            if (duckling)
+            {
+                auto parts = candidateParts(i, *candidate);
+                lines.push_back({std::move(parts.word), role, std::move(parts.sequence), std::move(parts.hint)});
+                continue;
+            }
             if (candidate->prediction)
             {
                 role = SkinText::Prediction;
             }
             const auto marker = !settings_.hideMarker && i == selected_ ? L'▶' : L' ';
-            auto label = settings_.noDigitSelection || numberComposition()
-                             ? std::format(L"{} {}", marker, candidate->text)
-                             : std::format(L"{} {}. {}", marker, i + 1, candidate->text);
-            if (settings_.highlightShort && !candidate->shortCode.empty())
-            {
-                label += L" ◆";
-            }
-            if (settings_.codeHints)
-            {
-                const auto& hint = candidate->shortCode.empty() ? candidate->spelling : candidate->shortCode;
-                if (!hint.empty() && hint != code_)
-                {
-                    label += L" [" + std::wstring(hint.begin(), hint.end()) + L"]";
-                }
-            }
+            auto label = std::wstring{marker, L' '} + candidateLabel(i, *candidate);
             lines.push_back({std::move(label), role});
         }
         skin_.showCandidates(owner, caret, lines, horizontalCandidates(), immersive_ || settings_.followCaret,
-                             !immersive_ && settings_.topmost, settings_.layout == 0, settings_.fontSize);
+                             !immersive_ && settings_.topmost, settings_.layout == 0, settings_.fontSize,
+                             {fullWidth_, chinesePunctuation_, page_ > 0, page_ + 1 < pageCount()});
     }
 
     ModuleReference moduleReference_;
@@ -2644,36 +1757,8 @@ class Service final : public ITfTextInputProcessorEx,
     bool keysAdvised_{};
     bool threadFocused_{};
     bool foreground_{};
-    bool chinese_{true};
-    bool fullWidth_{};
-    bool chinesePunctuation_{true};
-    std::optional<bool> punctuationBeforeShift_;
-    bool doubleQuoteOpen_{};
-    bool singleQuoteOpen_{};
     bool showingSettings_{};
-    InputSettings settings_;
-    std::filesystem::path dataDirectory_;
-    std::filesystem::path mergedDictionary_;
-    std::shared_ptr<const Dictionary> dictionary_;
-    std::shared_ptr<const Dictionary> wubiExtension_;
-    std::optional<WubiTable> wubi_;
     std::list<LearningSession> learning_;
-    std::string code_;
-    std::vector<Segment> segments_;
-    std::vector<Candidate> normal_;
-    std::vector<Candidate> predicted_;
-    size_t selected_{};
-    size_t page_{};
-    bool afterDigit_{};
-    bool auxReady_{};
-    bool singleOnly_{};
-    ULONGLONG undoUntil_{};
-    struct AuxCodes
-    {
-        std::string strokes;
-        std::vector<std::string> radicals;
-    };
-    std::map<wchar_t, AuxCodes> auxiliary_;
     WPARAM pendingModifier_{};
     SkinWindows skin_;
     std::filesystem::path skinDirectory_;

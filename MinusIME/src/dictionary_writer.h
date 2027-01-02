@@ -1,4 +1,5 @@
 #pragma once
+#include "text.h"
 
 #include <cstdint>
 #include <iosfwd>
@@ -12,7 +13,7 @@ enum class Scheme;
 struct SourceEntry
 {
     std::string code;
-    std::wstring word;
+    Text word;
     double score;
     uint64_t requiredLetters;
 };

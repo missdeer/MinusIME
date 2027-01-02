@@ -1,4 +1,5 @@
 #pragma once
+#include "text.h"
 
 #include <array>
 #include <compare>
@@ -30,7 +31,7 @@ enum class CharacterSet
     GB18030,
     Common
 };
-bool inCharacterSet(std::wstring_view text, CharacterSet charset);
+bool inCharacterSet(TextView text, CharacterSet charset);
 
 struct InputSettings
 {
@@ -114,16 +115,16 @@ struct InputSettings
     bool hideTips{};
     bool horizontal{};
     bool keepFocus{true};
-    std::wstring auxFile;
+    Text auxFile;
     bool operator==(const InputSettings&) const = default;
 };
 
 struct Candidate
 {
-    std::wstring text;
+    Text text;
     double score{};
     bool prediction{};
-    std::vector<std::wstring> tokens;
+    std::vector<Text> tokens;
     bool learnedPrediction{};
     bool longWord{};
     std::string spelling;
@@ -139,6 +140,7 @@ namespace detail
 struct Unmap
 {
     void* file{};
+    size_t length{};
     void operator()(const void* view) const noexcept;
 };
 using MappedView = std::unique_ptr<const char, Unmap>;
@@ -163,7 +165,7 @@ class Dictionary
     static bool compileWubiExtension(const std::filesystem::path& source, const std::filesystem::path& codes,
                                      const std::filesystem::path& destination);
     static bool merge(const std::filesystem::path& base, const std::filesystem::path& destination, Scheme scheme,
-                      const std::vector<std::pair<std::string, std::wstring>>& additions);
+                      const std::vector<std::pair<std::string, Text>>& additions);
     std::vector<Candidate> decode(std::string_view code, CharacterSet charset = CharacterSet::Unrestricted,
                                   const InputSettings& options = {}) const;
 
@@ -172,7 +174,7 @@ class Dictionary
     struct Entry
     {
         std::string_view code;
-        std::wstring_view word;
+        TextView word;
         double score{};
         uint64_t requiredLetters{};
     };
@@ -199,7 +201,7 @@ class Association
                 uint8_t dictionarySize = 0);
     void configure(const InputSettings& settings);
     void undoNewWord();
-    void commit(std::wstring_view text, std::string_view code, const std::vector<std::wstring>& words, bool prediction,
+    void commit(TextView text, std::string_view code, const std::vector<Text>& words, bool prediction,
                 bool fourCodeFrequency = false, bool composed = false);
     void resetContext();
     void useUserDictionary(bool use);
@@ -212,8 +214,8 @@ class Association
     struct Key
     {
         int kind{};
-        std::wstring prefix;
-        std::wstring word;
+        Text prefix;
+        Text word;
         auto operator<=>(const Key&) const = default;
     };
     struct Count
@@ -224,11 +226,11 @@ class Association
         void add(double increment, int today);
     };
     using UserTable = std::map<Key, Count>;
-    using Followers = std::map<std::wstring, double>;
-    using StaticTable = std::map<std::wstring, Followers, std::less<>>;
+    using Followers = std::map<Text, double>;
+    using StaticTable = std::map<Text, Followers, std::less<>>;
     struct Ranked
     {
-        std::wstring word;
+        Text word;
         double count{};
     };
     struct ContextCache
@@ -257,8 +259,8 @@ class Association
     UserTable pending_;
     std::array<size_t, 2> userSizes_{};
     std::array<size_t, 2> pendingSizes_{};
-    std::array<std::wstring, 2> context_;
-    std::wstring lastCommit_;
+    std::array<Text, 2> context_;
+    Text lastCommit_;
     std::optional<ContextCache> cache_;
     double threshold_;
     bool useUserDictionary_{true};

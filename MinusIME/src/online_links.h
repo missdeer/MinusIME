@@ -1,13 +1,24 @@
 #pragma once
-
-#include "engine.h"
-
-#include <windows.h>
 #include <algorithm>
-#include <stop_token>
-
+#include <optional>
+#include <string>
+#include <string_view>
 namespace ime::online
 {
+inline constexpr wchar_t baiduClicks[] = LR"JS(
+if (window === top && location.origin === 'https://shurufa.baidu.com') {
+    window.addEventListener('click', event => {
+        const a = event.target.closest('a[dict-innerid], a[href^="/skin_download?"]');
+        if (!a || !event.isTrusted) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const id = a.getAttribute('dict-innerid');
+        if (id === null) location.href = a.href;
+        else if (/^[0-9]{1,10}$/.test(id)) location.href = '/dict_innerid_download?innerid=' + id;
+    }, true);
+}
+)JS";
+
 using View = std::wstring_view;
 
 inline constexpr const wchar_t* home[][3]{
@@ -61,6 +72,29 @@ struct Package
         return L"「" + title + L"」";
     }
 };
+
+// Only interpolate the vendor and numeric ID from package()'s generated filename.
+inline std::wstring skinTitleScript(const Package& item)
+{
+    return L"(() => { const [vendor, id] = '" + item.name + LR"JS('.split(/[.-]/);
+    const find = selector => document.querySelector(selector);
+    let title;
+    if (vendor === 'qq' && location.origin === 'https://skin.qq.pinyin.cn') {
+        const button = find(`.download-link-btn[skinid="${id}"]`);
+        title = button?.closest('.skin-item, .skin-basic-info')
+            ?.querySelector('.skin-name-link, .item-right-author, .sdb-title')?.textContent;
+    } else if (vendor === 'sogou' && location.origin === 'https://pinyin.sogou.com') {
+        const path = `/d/skins/download.php?skin_id=${id}`;
+        const button = find(`a[href*="${path}&"], a[href$="${path}"]`);
+        const link = button?.closest('.skin_dl, .skin_down')?.querySelector('.skindl1, .skin_name');
+        title = link?.title || link?.textContent || (button?.closest('#skin_dl_btn') && find('#skin_title')?.textContent);
+    } else if (vendor === 'baidu' && location.origin === 'https://shurufa.baidu.com') {
+        title = find(`a[skinid="${id}"][skinname]`)?.getAttribute('skinname');
+    }
+    return title?.replace(/\s+/g, ' ').trim();
+})()
+)JS";
+}
 
 inline bool digits(View id)
 {
@@ -171,20 +205,4 @@ inline std::wstring qqRedirect(View url)
     return L"https://" + std::wstring(url);
 }
 
-inline constexpr UINT applying = WM_APP + 1;
-inline constexpr UINT finished = WM_APP + 2;
-inline constexpr UINT progress = WM_APP + 4;
-
-constexpr int downloadPercent(DWORD total, DWORD expected)
-{
-    return expected ? static_cast<int>(100ULL * total / expected) : -1;
-}
-
-struct DownloadResult
-{
-    const wchar_t* message{};
-    bool success{};
-};
-DownloadResult applyDictionary(const std::filesystem::path& file, const std::filesystem::path& local, Scheme scheme);
-DownloadResult download(const std::stop_token& stop, HWND window, const Package& item, Scheme scheme, bool dict);
 } // namespace ime::online

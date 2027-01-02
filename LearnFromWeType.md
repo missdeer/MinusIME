@@ -9,6 +9,6 @@
 | 来源限额和个人词典（§4.4、§4.9） | 静态与个人来源先过置信门槛，再按 8／4／8 的来源限额参与合并。前三条可见联想都没有个人词对时，第三条允许由合格个人词对补位。字符集和普通候选同文过滤依然适用。 |
 | 候选分数与评分（§3.1、§4.2–§4.3） | 普通候选使用解码分数及一次有界加权。联想使用合并分数相对首项的指数值。各路计数经过同一打分公式，继续按合并分数排序。 |
 
-段索引直接从可随项目分发的联想语料生成，采用两个或更多词元拼接的行内前缀。末段回退基于本输入法上屏内容，最多匹配 100 个 UTF-16 代码单元内的完整末段，仅供静态联想。原有光标、焦点、直接输入标点和敏感字段边界继续清除上下文。样例语料共 20 条，段召回覆盖受语料限制。[engine.cpp · 索引和查询](MinusIME/src/engine.cpp#L705) · [service.cpp · 候选显示](MinusIME/src/service.cpp#L1048) · [association.txt](MinusIME/data/association.txt)
+段索引直接从可随项目分发的联想语料生成，采用两个或更多词元拼接的行内前缀。末段回退基于本输入法上屏内容，最多匹配 100 个 UTF-16 代码单元内的完整末段，仅供静态联想。原有光标、焦点、直接输入标点和敏感字段边界继续清除上下文。样例语料共 20 条，段召回覆盖受语料限制。[engine.cpp · 索引和查询](MinusIME/src/engine.cpp) · [composition.cpp · 候选排序](MinusIME/src/composition.cpp) · [association.txt](MinusIME/data/association.txt)
 
 WeType 的三条个人候选是来源上限。MinusIME 的单个保留位是针对三条可见槽作出的选择。WeType 的模型兜底值、评分标志和缓存预算属于模型路径。单独的文本后缀词典和神经网络需要独立、可分发的数据及排序约定。现有编码补全和简拼仍由解码器提供。[WeTypeWordPrediction.md · 去重、限额与顺序](WeTypeWordPrediction.md#49-去重限额与顺序) · [WeTypeWordPrediction.md · 验证程度与风险](WeTypeWordPrediction.md#8-验证程度与风险)

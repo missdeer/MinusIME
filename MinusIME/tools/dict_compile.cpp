@@ -3,22 +3,26 @@
 #include <cstdio>
 #include <cwchar>
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv)
+#else
+int main(int argc, char** argv)
+#endif
 {
     if (argc != 4 && argc != 5)
     {
         return 2;
     }
-    const std::wstring_view scheme = argv[3];
-    if (scheme == L"wubi-extension" && argc == 5)
+    const auto scheme = std::filesystem::path(argv[3]).string();
+    if (scheme == "wubi-extension" && argc == 5)
     {
         return ime::Dictionary::compileWubiExtension(argv[1], argv[4], argv[2]) ? 0 : 1;
     }
-    if (scheme == L"recode-wubi" && argc == 5)
+    if (scheme == "recode-wubi" && argc == 5)
     {
         return ime::Dictionary::recodeWubi(argv[1], argv[4], argv[2]) ? 0 : 1;
     }
-    if (scheme != L"pinyin" && scheme != L"wubi")
+    if (scheme != "pinyin" && scheme != "wubi")
     {
         return 2;
     }
@@ -26,12 +30,12 @@ int wmain(int argc, wchar_t** argv)
     auto format = Dictionary::SourceFormat::Rime;
     if (argc == 5)
     {
-        const std::wstring_view source = argv[4];
-        if (source == L"tsv")
+        const auto source = std::filesystem::path(argv[4]).string();
+        if (source == "tsv")
         {
             format = Dictionary::SourceFormat::Tsv;
         }
-        else if (source == L"priority-tsv")
+        else if (source == "priority-tsv")
         {
             format = Dictionary::SourceFormat::PriorityTsv;
         }
@@ -40,9 +44,9 @@ int wmain(int argc, wchar_t** argv)
             return 2;
         }
     }
-    if (!Dictionary::compile(argv[1], argv[2], scheme == L"pinyin" ? ime::Scheme::Pinyin : ime::Scheme::Wubi, format))
+    if (!Dictionary::compile(argv[1], argv[2], scheme == "pinyin" ? ime::Scheme::Pinyin : ime::Scheme::Wubi, format))
     {
-        std::fwprintf(stderr, L"Could not compile dictionary %ls\n", argv[1]);
+        std::fputs("Could not compile dictionary\n", stderr);
         return 1;
     }
     return 0;

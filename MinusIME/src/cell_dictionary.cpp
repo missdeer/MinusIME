@@ -2,7 +2,7 @@
 #include "engine.h"
 #include "miniz.h"
 
-#include <windows.h>
+#include "storage.h"
 
 #include <algorithm>
 #include <array>
@@ -16,8 +16,7 @@ namespace ime
 namespace
 {
 
-using Entries = std::vector<std::pair<std::string, std::wstring>>;
-using Handle = std::unique_ptr<void, decltype(&CloseHandle)>;
+using Entries = std::vector<std::pair<std::string, Text>>;
 
 constexpr uint32_t maxSourceSize = 64 * 1024 * 1024;
 constexpr uint32_t maxSourceBytes = 128 * 1024 * 1024;
@@ -54,14 +53,14 @@ class Reader
         return value;
     }
 
-    std::wstring text(size_t size)
+    Text text(size_t size)
     {
-        if (size == 0 || size % sizeof(wchar_t))
+        if (size == 0 || size % sizeof(Unit))
         {
             throw InvalidData{};
         }
         const auto bytes = take(size);
-        std::wstring word(size / sizeof(wchar_t), L'\0');
+        Text word(size / sizeof(Unit), u'\0');
         std::memcpy(word.data(), bytes.data(), bytes.size());
         return word;
     }
@@ -80,7 +79,7 @@ template <class T> T field(std::span<const char> data, size_t offset)
     return Reader(data.subspan(offset)).number<T>();
 }
 
-bool tryAddEntry(Entries& entries, const std::string& pinyin, std::wstring word)
+bool tryAddEntry(Entries& entries, const std::string& pinyin, Text word)
 {
     if (entries.size() >= maxEntries)
     {
@@ -89,12 +88,11 @@ bool tryAddEntry(Entries& entries, const std::string& pinyin, std::wstring word)
     const auto spaces = std::ranges::count(pinyin, ' ');
     if (pinyin.empty() || pinyin.size() - spaces > 64 || word.size() > 64 ||
         std::ranges::any_of(word,
-                            [](wchar_t ch)
+                            [](Unit ch)
                             {
-                                return ch < L' ';
+                                return ch < u' ';
                             }) ||
-        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, word.data(), static_cast<int>(word.size()), nullptr, 0,
-                             nullptr, nullptr))
+        utf8(word).empty())
     {
         return false;
     }
@@ -102,7 +100,7 @@ bool tryAddEntry(Entries& entries, const std::string& pinyin, std::wstring word)
     return true;
 }
 
-void addEntry(Entries& entries, const std::string& pinyin, std::wstring word)
+void addEntry(Entries& entries, const std::string& pinyin, Text word)
 {
     if (!tryAddEntry(entries, pinyin, std::move(word)))
     {
@@ -144,11 +142,11 @@ void parseDcs(std::span<const char> data, Entries& entries)
         std::string syllable;
         for (const auto ch : text)
         {
-            if (ch >= L'A' && ch <= L'Z')
+            if (ch >= u'A' && ch <= u'Z')
             {
-                syllable += static_cast<char>(ch - L'A' + 'a');
+                syllable += static_cast<char>(ch - u'A' + 'a');
             }
-            else if (ch >= L'a' && ch <= L'z')
+            else if (ch >= u'a' && ch <= u'z')
             {
                 syllable += static_cast<char>(ch);
             }
@@ -284,7 +282,7 @@ void parseBaidu(std::span<const char> data, Entries& entries)
             pinyin += (final == 19 || final == 20) ? (onset.empty() ? "er" : "ua") : finals[final];
         }
         // A complete record can contain an unusable word without invalidating the next record.
-        tryAddEntry(entries, pinyin, reader.text(count * sizeof(wchar_t)));
+        tryAddEntry(entries, pinyin, reader.text(count * sizeof(Unit)));
     }
     if (mainCount && records != mainCount)
     {
@@ -301,24 +299,24 @@ void parseBaidu(std::span<const char> data, Entries& entries)
         {
             throw InvalidData{};
         }
-        const auto spelling = text.text((plain + separated) * sizeof(wchar_t));
+        const auto spelling = text.text((plain + separated) * sizeof(Unit));
         if (!length)
         {
             continue;
         }
-        auto word = text.text(length * sizeof(wchar_t));
+        auto word = text.text(length * sizeof(Unit));
         std::string pinyin;
         for (const auto ch : spelling)
         {
-            if (ch >= L'A' && ch <= L'Z')
+            if (ch >= u'A' && ch <= u'Z')
             {
-                pinyin += static_cast<char>(ch - L'A' + 'a');
+                pinyin += static_cast<char>(ch - u'A' + 'a');
             }
-            else if (ch >= L'a' && ch <= L'z')
+            else if (ch >= u'a' && ch <= u'z')
             {
                 pinyin += static_cast<char>(ch);
             }
-            else if (ch == L'\'' && !pinyin.empty() && pinyin.back() != ' ')
+            else if (ch == u'\'' && !pinyin.empty() && pinyin.back() != ' ')
             {
                 pinyin += ' ';
             }
@@ -366,7 +364,7 @@ void parseQpyd(std::span<const char> data, Entries& entries)
     }
 
     const auto pool = std::span<const char>(raw);
-    size_t nextRecord = count * 10;
+    size_t nextRecord = static_cast<size_t>(count) * 10;
     for (uint32_t i = 0; i < count; ++i)
     {
         const auto entry = pool.subspan(static_cast<size_t>(i) * 10, 10);
@@ -406,7 +404,7 @@ void parseQpyd(std::span<const char> data, Entries& entries)
 
 struct Source
 {
-    std::wstring name;
+    Text name;
     std::vector<char> bytes;
 };
 
@@ -424,62 +422,22 @@ struct SourceMetadata
 
 static_assert(sizeof(SourceFooter) == 12);
 
-Handle openFile(const std::filesystem::path& file, DWORD access, DWORD share, DWORD disposition)
+SourceMetadata readMetadata(void* file)
 {
-    const auto handle = CreateFileW(file.c_str(), access, share, nullptr, disposition, FILE_ATTRIBUTE_NORMAL, nullptr);
-    return {handle == INVALID_HANDLE_VALUE ? nullptr : handle, CloseHandle};
-}
-
-void readBytes(HANDLE file, void* data, uint32_t size)
-{
-    DWORD read = 0;
-    if (!ReadFile(file, data, size, &read, nullptr) || read != size)
-    {
-        throw InvalidData{};
-    }
-}
-
-void seekFile(HANDLE file, LONGLONG offset, DWORD origin)
-{
-    LARGE_INTEGER distance;
-    distance.QuadPart = offset;
-    if (!SetFilePointerEx(file, distance, nullptr, origin))
-    {
-        throw InvalidData{};
-    }
-}
-
-Handle openSources(const std::filesystem::path& merged)
-{
-    auto file = openFile(merged, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING);
-    if (!file)
-    {
-        const auto error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
-        {
-            return file;
-        }
-        throw InvalidData{};
-    }
-    return file;
-}
-
-SourceMetadata readMetadata(HANDLE file)
-{
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file, &size) || size.QuadPart < sizeof(SourceFooter))
+    const auto size = fileSize(file);
+    if (size < static_cast<int64_t>(sizeof(SourceFooter)))
     {
         throw InvalidData{};
     }
     SourceFooter footer;
-    seekFile(file, -static_cast<LONGLONG>(sizeof(footer)), FILE_END);
+    seekFile(file, -static_cast<int64_t>(sizeof(footer)), true);
     readBytes(file, &footer, sizeof(footer));
     uint32_t selection = 0;
-    LONGLONG trailerSize = sizeof(footer);
+    int64_t trailerSize = sizeof(footer);
     if (footer.magic == selectedSourceMagic)
     {
         trailerSize += sizeof(selection);
-        seekFile(file, -trailerSize, FILE_END);
+        seekFile(file, -trailerSize, true);
         readBytes(file, &selection, sizeof(selection));
     }
     else if (footer.magic != sourceMagic)
@@ -487,11 +445,11 @@ SourceMetadata readMetadata(HANDLE file)
         throw InvalidData{};
     }
     if (selection >= static_cast<uint32_t>(BaseDictionarySource::Count) || footer.byteCount > maxSourceBytes ||
-        footer.byteCount > size.QuadPart - trailerSize)
+        footer.byteCount > size - trailerSize)
     {
         throw InvalidData{};
     }
-    seekFile(file, -trailerSize - footer.byteCount, FILE_END);
+    seekFile(file, -trailerSize - footer.byteCount, true);
     return {static_cast<BaseDictionarySource>(selection), footer.byteCount};
 }
 
@@ -517,7 +475,7 @@ std::vector<Source> readSources(const std::filesystem::path& merged, bool includ
         readBytes(file.get(), lengths.data(), sizeof(lengths));
         remaining -= sizeof(lengths);
         const auto [nameLength, dataSize] = lengths;
-        const auto nameBytes = nameLength * sizeof(wchar_t);
+        const auto nameBytes = nameLength * sizeof(Unit);
         if (!nameLength || nameLength > 255 || nameBytes > remaining || !dataSize || dataSize > maxSourceSize ||
             dataSize > remaining - nameBytes)
         {
@@ -533,37 +491,11 @@ std::vector<Source> readSources(const std::filesystem::path& merged, bool includ
         }
         else
         {
-            seekFile(file.get(), dataSize, FILE_CURRENT);
+            seekFile(file.get(), dataSize, false);
         }
         remaining -= static_cast<uint32_t>(nameBytes) + dataSize;
     }
     return sources;
-}
-
-bool publish(const std::filesystem::path& temporary, const std::filesystem::path& merged)
-{
-    {
-        const auto output = openFile(temporary, GENERIC_WRITE, 0, OPEN_EXISTING);
-        if (!output || !FlushFileBuffers(output.get()))
-        {
-            return false;
-        }
-    }
-    const auto file = openFile(temporary, DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, OPEN_EXISTING);
-    if (!file)
-    {
-        return false;
-    }
-    const auto destination = std::filesystem::absolute(merged).native();
-    const auto nameBytes = destination.size() * sizeof(wchar_t);
-    auto buffer = std::make_unique<std::byte[]>(sizeof(FILE_RENAME_INFO) + nameBytes);
-    auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.get());
-    // An already mapped dictionary must remain readable until its host reloads it.
-    info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
-    info->FileNameLength = static_cast<DWORD>(nameBytes);
-    std::memcpy(buffer.get() + offsetof(FILE_RENAME_INFO, FileName), destination.data(), nameBytes);
-    return SetFileInformationByHandle(file.get(), FileRenameInfoEx, info,
-                                      static_cast<DWORD>(sizeof(FILE_RENAME_INFO) + nameBytes)) != FALSE;
 }
 
 bool rebuild(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
@@ -573,7 +505,7 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
     uint32_t size = 0;
     for (const auto& source : sources)
     {
-        const auto bytes = sizeof(std::array<uint32_t, 2>) + source.name.size() * sizeof(wchar_t) + source.bytes.size();
+        const auto bytes = sizeof(std::array<uint32_t, 2>) + source.name.size() * sizeof(Unit) + source.bytes.size();
         if (bytes > maxSourceBytes - size)
         {
             return false;
@@ -600,13 +532,14 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
     }
 
     auto temporary = merged;
-    temporary += L".tmp";
+    temporary += IME_TEXT(".tmp");
     struct Cleanup
     {
         const std::filesystem::path& temporary;
         ~Cleanup()
         {
-            DeleteFileW(temporary.c_str());
+            std::error_code error;
+            std::filesystem::remove(temporary, error);
         }
     } cleanup{temporary};
 
@@ -626,7 +559,7 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
     {
         const std::array lengths{static_cast<uint32_t>(name.size()), static_cast<uint32_t>(bytes.size())};
         output.write(reinterpret_cast<const char*>(lengths.data()), sizeof(lengths));
-        output.write(reinterpret_cast<const char*>(name.data()), name.size() * sizeof(wchar_t));
+        output.write(reinterpret_cast<const char*>(name.data()), name.size() * sizeof(Unit));
         output.write(bytes.data(), bytes.size());
     }
     const bool hasSelection = selection != BaseDictionarySource::Rime;
@@ -641,9 +574,9 @@ bool rebuild(const std::filesystem::path& base, const std::filesystem::path& mer
     return output && publish(temporary, merged);
 }
 
-Handle lockDictionary(const std::filesystem::path& merged)
+FileHandle lockDictionary(const std::filesystem::path& merged)
 {
-    Handle unavailable(nullptr, CloseHandle);
+    FileHandle unavailable;
     if (merged.empty())
     {
         return unavailable;
@@ -655,12 +588,12 @@ Handle lockDictionary(const std::filesystem::path& merged)
         return unavailable;
     }
     auto lockPath = merged;
-    lockPath += L".lock";
-    return openFile(lockPath, GENERIC_WRITE, 0, OPEN_ALWAYS);
+    lockPath += IME_TEXT(".lock");
+    return lockFile(lockPath, false);
 }
 
 CellDictionaryResult update(const std::filesystem::path& base, const std::filesystem::path& merged, Scheme scheme,
-                            std::wstring_view name, const std::filesystem::path* source, BaseDictionarySource selection)
+                            TextView name, const std::filesystem::path* source, BaseDictionarySource selection)
 {
     const auto lock = lockDictionary(merged);
     if (!lock)
@@ -673,13 +606,11 @@ CellDictionaryResult update(const std::filesystem::path& base, const std::filesy
     {
         return CellDictionaryResult::Unavailable;
     }
-    const auto found = std::ranges::find_if(
-        sources,
-        [name](const Source& item)
-        {
-            return CompareStringOrdinal(item.name.c_str(), static_cast<int>(item.name.size()), name.data(),
-                                        static_cast<int>(name.size()), TRUE) == CSTR_EQUAL;
-        });
+    const auto found = std::ranges::find_if(sources,
+                                            [name](const Source& item)
+                                            {
+                                                return sameName(item.name, name);
+                                            });
     if (source)
     {
         if (name.empty() || name.size() > 255)
@@ -696,7 +627,7 @@ CellDictionaryResult update(const std::filesystem::path& base, const std::filesy
         {
             return CellDictionaryResult::InvalidSource;
         }
-        auto& item = sources.emplace_back(Source{std::wstring(name), std::vector<char>(static_cast<size_t>(size))});
+        auto& item = sources.emplace_back(Source{Text(name), std::vector<char>(static_cast<size_t>(size))});
         if (!input.seekg(0).read(item.bytes.data(), size))
         {
             return CellDictionaryResult::InvalidSource;
@@ -722,10 +653,10 @@ CellDictionaryResult update(const std::filesystem::path& base, const std::filesy
 
 } // namespace
 
-std::optional<std::vector<std::wstring>> listCellDictionaries(const std::filesystem::path& merged)
+std::optional<std::vector<Text>> listCellDictionaries(const std::filesystem::path& merged)
 try
 {
-    std::vector<std::wstring> names;
+    std::vector<Text> names;
     BaseDictionarySource selection;
     for (auto& source : readSources(merged, false, selection))
     {
@@ -773,7 +704,7 @@ CellDictionaryResult importCellDictionary(const std::filesystem::path& base, con
                                           BaseDictionarySource selection)
 try
 {
-    return update(base, merged, scheme, source.filename().native(), &source, selection);
+    return update(base, merged, scheme, fileName(source), &source, selection);
 }
 catch (...)
 {
@@ -781,7 +712,7 @@ catch (...)
 }
 
 CellDictionaryResult removeCellDictionary(const std::filesystem::path& base, const std::filesystem::path& merged,
-                                          Scheme scheme, std::wstring_view name, BaseDictionarySource selection)
+                                          Scheme scheme, TextView name, BaseDictionarySource selection)
 try
 {
     return update(base, merged, scheme, name, nullptr, selection);

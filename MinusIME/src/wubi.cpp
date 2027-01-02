@@ -1,9 +1,10 @@
 #include "wubi.h"
 
-#include <windows.h>
+#include "storage.h"
 #include <algorithm>
 #include <cwctype>
 #include <fstream>
+#include <format>
 #include <limits>
 #include <ranges>
 #include <unordered_set>
@@ -14,12 +15,12 @@ namespace
 {
 namespace fs = std::filesystem;
 
-bool single(std::wstring_view text)
+bool single(TextView text)
 {
-    return text.size() == 1 || (text.size() == 2 && IS_SURROGATE_PAIR(text[0], text[1]));
+    return text.size() == 1 || (text.size() == 2 && highSurrogate(text[0]) && lowSurrogate(text[1]));
 }
 
-bool symbol(std::wstring_view text)
+bool symbol(TextView text)
 {
     // Skip prefixes such as U in U盘, keeping units like nm and labels like (符号)z as symbols.
     while (!text.empty() && text.front() < 128 && std::iswalnum(text.front()))
@@ -32,7 +33,7 @@ bool symbol(std::wstring_view text)
     }
     const auto c = text.front();
     return !(c >= 0x3400 && c <= 0x9fff) && !(c >= 0xf900 && c <= 0xfaff) && !(c >= 0xd840 && c <= 0xd88f) &&
-           c != L'〇';
+           c != u'〇';
 }
 
 bool valid(std::string_view code)
@@ -72,15 +73,12 @@ bool readRows(const fs::path& path, auto add)
         auto split = line.find('\t');
         const auto text = line.substr(0, split);
         const auto code = split == line.npos ? std::string{} : line.substr(split + 1);
-        wchar_t buffer[64];
-        const auto size =
-            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), buffer, 64);
-        std::wstring word(buffer, size);
-        if (!size ||
+        auto word = utf16(text);
+        if (word.empty() || word.size() > 64 ||
             std::ranges::any_of(word,
-                                [](wchar_t c)
+                                [](Unit c)
                                 {
-                                    return c < L' ';
+                                    return c < u' ';
                                 }) ||
             !add(code, word))
         {
@@ -90,16 +88,15 @@ bool readRows(const fs::path& path, auto add)
     return input.eof() && !input.bad();
 }
 
-void append(std::string& bytes, std::wstring_view word, std::string_view code = {})
+void append(std::string& bytes, TextView word, std::string_view code = {})
 {
-    char text[256];
-    const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, word.data(), static_cast<int>(word.size()), text,
-                                      256, nullptr, nullptr);
+    const auto text = utf8(word);
+    const auto n = text.size();
     if (!n || bytes.size() + n + code.size() + 2 > maxFile)
     {
         throw std::runtime_error("Invalid or oversized Wubi list");
     }
-    bytes.append(text, n);
+    bytes.append(text);
     if (!code.empty())
     {
         bytes.append("\t").append(code);
@@ -107,24 +104,6 @@ void append(std::string& bytes, std::wstring_view word, std::string_view code = 
     bytes += '\n';
 }
 
-bool publish(const fs::path& file, const std::string& bytes, bool replace)
-{
-    const fs::path tmp = file.native() + L".tmp";
-    HANDLE handle = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE)
-    {
-        return false;
-    }
-    DWORD written{};
-    const bool ok = WriteFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
-                    written == bytes.size() && FlushFileBuffers(handle);
-    if (CloseHandle(handle) && ok && MoveFileExW(tmp.c_str(), file.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0))
-    {
-        return true;
-    }
-    DeleteFileW(tmp.c_str());
-    return false;
-}
 } // namespace
 
 WubiTable::WubiTable(const Dictionary& dictionary, fs::path file) : dictionary_(dictionary), file_(std::move(file))
@@ -147,7 +126,7 @@ try
     Changes next;
     if (time != fs::file_time_type{} &&
         !readRows(file_,
-                  [&](std::string key, const std::wstring& word)
+                  [&](std::string key, const Text& word)
                   {
                       if (key.empty())
                       {
@@ -159,11 +138,11 @@ try
                       {
                           next.common.insert(word);
                       }
-                      else if (kind == 'D' && key.empty() && word == L"words")
+                      else if (kind == 'D' && key.empty() && word == IME_TEXT("words"))
                       {
                           next.hideWords = true;
                       }
-                      else if (kind == 'D' && key.empty() && word == L"symbols")
+                      else if (kind == 'D' && key.empty() && word == IME_TEXT("symbols"))
                       {
                           next.hideSymbols = true;
                       }
@@ -213,11 +192,11 @@ try
     std::string bytes;
     if (next.hideWords)
     {
-        append(bytes, L"words", "D");
+        append(bytes, IME_TEXT("words"), "D");
     }
     if (next.hideSymbols)
     {
-        append(bytes, L"symbols", "D");
+        append(bytes, IME_TEXT("symbols"), "D");
     }
     for (const auto& word : next.common)
     {
@@ -237,13 +216,13 @@ try
     write(next.triple, 'T');
     write(next.manual, 'M');
     // Serialize writers and reject stale dialog snapshots.
-    HANDLE lock = CreateFileW((file_.native() + L".lock").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                              FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (lock == INVALID_HANDLE_VALUE)
+    auto path = file_;
+    path += ".lock";
+    const auto guard = lockFile(path, true);
+    if (!guard)
     {
         return false;
     }
-    std::unique_ptr<void, decltype(&CloseHandle)> guard(lock, CloseHandle);
     if ((fs::exists(file_) ? fs::last_write_time(file_) : fs::file_time_type{}) != modified_ ||
         !publish(file_, bytes, true))
     {
@@ -272,7 +251,7 @@ try
     }
     bool any = false;
     if (!readRows(source,
-                  [&](const std::string& code, const std::wstring& word)
+                  [&](const std::string& code, const Text& word)
                   {
                       any = true;
                       if (list == WubiList::Common)
@@ -413,7 +392,7 @@ void WubiTable::visit(std::string_view prefix, bool complete, F action, const Di
     }
 }
 
-bool WubiTable::included(std::wstring_view word, CharacterSet charset) const
+bool WubiTable::included(TextView word, CharacterSet charset) const
 {
     return charset == CharacterSet::Common && !changes_.common.empty() ? changes_.common.contains(word)
                                                                        : inCharacterSet(word, charset);
@@ -430,7 +409,7 @@ const WubiTable::Words& WubiTable::triples() const
         return generated_;
     }
     // Keep existing two-key characters first, then fill vacant slots by frequency.
-    std::map<std::string, std::vector<std::pair<double, std::wstring_view>>> groups;
+    std::map<std::string, std::vector<std::pair<double, TextView>>> groups;
     for (size_t i = 0; i < dictionary_.count_; ++i)
     {
         const auto row = dictionary_.entryAt(i);
@@ -479,7 +458,7 @@ try
     }
     else
     {
-        std::set<std::pair<std::string, std::wstring>> rows;
+        std::set<std::pair<std::string, Text>> rows;
         if (list == WubiList::Common && !changes_.common.empty())
         {
             for (const auto& word : changes_.common)
@@ -490,7 +469,7 @@ try
         else
         {
             visit("", true,
-                  [&](std::string_view code, std::wstring_view word, double, bool)
+                  [&](std::string_view code, TextView word, double, bool)
                   {
                       if (list == WubiList::Common)
                       {
@@ -517,13 +496,25 @@ catch (...)
     return false;
 }
 
+Text WubiStats::summary() const
+{
+    const auto rate = [](size_t count, size_t distinct)
+    {
+        return count ? 100.0 * (count - distinct) / count : 0.0;
+    };
+    return utf16(std::format(
+        "字数 {}　词数 {}\r\n字编码数 {}　词编码数 {}　总编码数 {}\r\n重码率　字 {:.1f}%　词 {:.1f}%　总 {:.1f}%",
+        characters, phrases, characterCodes, phraseCodes, codes, rate(characters, characterCodes),
+        rate(phrases, phraseCodes), rate(characters + phrases, codes)));
+}
+
 WubiStats WubiTable::stats(CharacterSet charset) const
 {
     WubiStats s;
     std::unordered_set<std::string_view> chars, phrases, all;
-    std::set<std::pair<std::string_view, std::wstring_view>> seen;
+    std::set<std::pair<std::string_view, TextView>> seen;
     visit("", true,
-          [&](std::string_view code, std::wstring_view word, double, bool)
+          [&](std::string_view code, TextView word, double, bool)
           {
               if (symbol(word) || !seen.emplace(code, word).second)
               {
@@ -561,7 +552,7 @@ std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet cha
     struct Match
     {
         std::string_view code;
-        std::wstring_view word;
+        TextView word;
         double score;
         bool custom;
         bool extension{};
@@ -581,7 +572,7 @@ std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet cha
         }
     }
     bool supplement = false;
-    const auto collect = [&](std::string_view spelling, std::wstring_view word, double score, bool custom)
+    const auto collect = [&](std::string_view spelling, TextView word, double score, bool custom)
     {
         if (custom && options.noUserDictionary)
         {
@@ -654,14 +645,14 @@ std::vector<Candidate> WubiTable::decode(std::string_view code, CharacterSet cha
         }
     }
     std::vector<Candidate> result;
-    std::unordered_set<std::wstring_view> seen;
+    std::unordered_set<TextView> seen;
     for (auto& m : matches)
     {
         if (!seen.insert(m.word).second)
         {
             continue;
         }
-        std::wstring word(m.word);
+        Text word(m.word);
         Candidate item{word, m.score, false, {word}};
         item.spelling = m.code;
         if (auto it = shortCodes_.find(m.word); it != shortCodes_.end() && it->second.size() < m.code.size())
