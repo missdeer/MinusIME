@@ -1,4 +1,5 @@
 import InputMethodKit
+import Metal
 
 let app = NSApplication.shared
 Engine.dataDirectory = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -186,14 +187,75 @@ final class TestClient: TextTarget {
     }
 }
 
+// Read back the same Metal pass as the window, without relying on a visible drawable.
+func metalFrame(_ view: Surface, time: Double) throws -> CGImage {
+    let scale = view.window?.backingScaleFactor ?? 1
+    let width = Int(ceil(view.bounds.width * scale))
+    let height = Int(ceil(view.bounds.height * scale))
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .renderTarget
+    descriptor.storageMode = .private
+    let stride = (width * 4 + 255) & ~255
+    guard let device = view.device, let target = device.makeTexture(descriptor: descriptor),
+        let bytes = device.makeBuffer(length: stride * height, options: .storageModeShared),
+        let command = view.encodeFrame(to: target, time: time), let blit = command.makeBlitCommandEncoder()
+    else { throw CocoaError(.coderInvalidValue) }
+    blit.copy(
+        from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+        sourceSize: MTLSize(width: width, height: height, depth: 1), to: bytes, destinationOffset: 0,
+        destinationBytesPerRow: stride, destinationBytesPerImage: stride * height)
+    blit.endEncoding()
+    command.commit()
+    command.waitUntilCompleted()
+    if let error = command.error { throw error }
+    let data = Data(bytes: bytes.contents(), count: bytes.length)
+    guard let provider = CGDataProvider(data: data as CFData),
+        let image = CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(
+                rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    else { throw CocoaError(.fileReadCorruptFile) }
+    return image
+}
+
+private func comparePanel(_ image: CGImage, _ reference: CGImage, name: String) throws {
+    let width = image.width
+    let height = image.height
+    precondition(width == reference.width && height == reference.height && width > 1 && height > 1)
+    func pixels(_ frame: CGImage) throws -> Data {
+        guard
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let bytes = context.data
+        else { throw CocoaError(.fileReadCorruptFile) }
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return Data(bytes: bytes, count: width * height * 4)
+    }
+    let gpu = try pixels(image)
+    let cpu = try pixels(reference)
+    var error = 0
+    for i in gpu.indices { error += abs(Int(gpu[i]) - Int(cpu[i])) }
+    precondition(error < 12 * gpu.count, "Metal output differs from Core Graphics for " + name)
+    if name == "Skin-A01-gg-vertical" {
+        let offsets = stride(from: 0, to: gpu.count, by: 4)
+        precondition(offsets.contains { Int(gpu[$0]) > Int(gpu[$0 + 1]) + 70 }, "Missing red selection")
+        precondition(offsets.contains { Int(gpu[$0 + 2]) > Int(gpu[$0]) + 100 }, "Missing blue composition")
+    }
+}
+
 func renderPanels(_ prefix: String) throws {
     let views = NSApp.windows.filter { $0.isVisible }.compactMap { $0.contentView as? Surface }
     precondition(views.count == 2)
     for view in views {
         view.draw()
-        guard let image = view.renderFrame(), image.width > 1, image.height > 1 else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
+        let image = try metalFrame(view, time: 0)
+        guard let reference = view.renderFrame(time: 0) else { throw CocoaError(.fileReadCorruptFile) }
+        // Keep the same animation phase. Allow small differences in sampling and font smoothing.
+        try comparePanel(image, reference, name: prefix + "-" + view.section)
         if let folder = ProcessInfo.processInfo.environment["MINUS_TEST_SNAPSHOT_DIR"] {
             let file = URL(fileURLWithPath: folder).appendingPathComponent("\(prefix)-\(view.section).png")
             try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)

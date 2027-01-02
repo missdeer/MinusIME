@@ -5,7 +5,7 @@
 **拼音减减**（Pinyin--）和 **五笔减减**（Wubi--）共用 [C++23 输入核心](src/composition.cpp)，包括按键处理、分段组词、候选选择、翻页、解码和联想。词库、五笔码表和皮肤格式处理也由两端共用。
 
 - [Windows](src/win32/) 使用 TSF、Win32 和 Direct2D，可单独安装两套输入法，也可安装合并版。
-- [macOS](src/macOS/) 使用 Swift 和 InputMethodKit，可构建合并版或独立版。候选窗和状态栏采用 AppKit、Core Text、Core Image 和 MetalKit，在线资源窗口在独立进程中使用 WebKit。[桥接接口](src/macOS/Bridge.h) 将 Swift 输入会话连接到共享核心。
+- [macOS](src/macOS/) 使用 Swift 和 InputMethodKit，可构建合并版或独立版。候选窗和状态栏使用 Core Text 排版，通过 [Metal 渲染器](src/macOS/PanelRenderer.swift) 绘制皮肤、字形和控件。在线资源窗口在独立进程中使用 WebKit。[桥接接口](src/macOS/Bridge.h) 将 Swift 输入会话连接到共享核心。
 
 ## macOS 构建和安装
 
@@ -19,7 +19,7 @@ ctest --test-dir build-mac --output-on-failure
 
 构建结果位于 `build-mac/MinusIME.app`，内含编译后的码表、联想数据、许可文件和旧词库转换工具 `Contents/Helpers/dict_convert`。CMake 使用本机临时签名（ad hoc），未做 Developer ID 签名或公证。构建与测试不会自动启用输入源。
 
-`engine` 检查共享核心，[mac_input](tests/macOS/main.swift) 使用模拟文本客户端检查键盘事件、跨客户端状态、选词、隔离模式、设置和码表管理，并[检查输入源图标、IMK 菜单回调和 NSTextView 中的光标跟随](tests/macOS/Integration.swift)，`skin` 导入样例并绘制横排、竖排和状态窗口，`mac_signature` 校验应用及转换工具的签名。内置测试使用百度、搜狗、QQ 皮肤和[合成的小鸭五笔皮肤](tests/macOS/Duckling.swift)。可在仓库根目录的 `input-method-skins/` 放置更多皮肤样例。当仓库根目录的 `Skins/` 有小鸭五笔官方样本时，两个平台还会注册 `skin_duckling`。macOS 会用拼音横排、竖排与五笔单行、双行、多行分别绘制每份样本，检查透明像素和按钮位置。对 `Skin-A01.skn` 还会检查候选窗渐变、分隔线、光标、按钮状态和分段文字着色。设置下方的截图目录后，`Skin-A01-gg-vertical.png` 记录真实输入，`Skin-A01-reference.png` 使用固定的五行示例比较排版。Windows 的专项测试使用 11 份完整样本。测试皮肤不会随应用打包。要保存渲染结果，可执行以下命令。
+`engine` 检查共享核心，[mac_input](tests/macOS/main.swift) 使用模拟文本客户端检查键盘事件、跨客户端状态、选词、隔离模式、设置和码表管理，并[检查输入源图标、IMK 菜单回调和 NSTextView 中的光标跟随](tests/macOS/Integration.swift)，`skin` 导入样例并对照 Core Graphics 检查横排、竖排和状态窗口的 Metal 渲染结果，`mac_signature` 校验应用及转换工具的签名。内置测试使用百度、搜狗、QQ 皮肤和[合成的小鸭五笔皮肤](tests/macOS/Duckling.swift)。可在仓库根目录的 `input-method-skins/` 放置更多皮肤样例。当仓库根目录的 `Skins/` 有小鸭五笔官方样本时，两个平台还会注册 `skin_duckling`。macOS 会用拼音横排、竖排与五笔单行、双行、多行分别绘制每份样本，检查透明像素和按钮位置。对 `Skin-A01.skn` 还会检查候选窗渐变、分隔线、光标、按钮状态和分段文字着色。设置下方的截图目录后，`Skin-A01-gg-vertical.png` 记录真实输入，`Skin-A01-reference.png` 使用固定的五行示例比较排版。Windows 的专项测试使用 11 份完整样本。测试皮肤不会随应用打包。要保存渲染结果，可执行以下命令。
 
 ```sh
 mkdir -p build-mac/snapshots
@@ -60,6 +60,8 @@ cmake --build build-mac --target mac_packages
 系统输入源菜单的「基础码表…」打开「设置 → 基础码表」。点击「皮肤…」后，五笔打开「设置 → 界面设置」中的「界面风格」，拼音打开「设置 → 皮肤」。两者均可预览、选择和导入皮肤，查看来源、作者和缺失字体。「设置 → 词库管理」可导入和移除细胞词库。「五笔减减设置 → 第一码表」可切换常用字、GBK、GB18030 和全部范围，分别查看单字、词组和整体统计。导入、移除、恢复和删除操作即时生效，取消设置不会撤销。变更码表前请先导出备份。
 
 [输入控制器](src/macOS/Controller.swift) 通过 InputMethodKit 响应模式、预编辑和候选查询，处理候选高亮和选择，并在系统安全输入或密码模式下停止处理按键。InputMethodKit 的客户端协议没有 Windows TSF 的完整输入范围、宿主接管标志和沉浸模式通知。普通数字框、电话框和 PIN 框是否绕过输入法取决于宿主暴露的状态。中英文、全半角及标点可从菜单、状态栏和快捷键切换。需要隔离时，可从输入源菜单手动启用「隔离模式」。该模式不会读取用户合并词库或写入学习数据库，会话结束后释放临时引擎。
+
+应用首次使用时从包内加载并编译 [Panels.metal](src/macOS/Panels.metal)，两个窗口共享渲染管线和字形图集。字形首次使用时由 Core Graphics 栅格化。Metal 管线初始化或资源分配失败时，保留原来的位图绘制和 Core Image 合成路径。
 
 应用从包内的 `Contents/Resources/data` 读取只读数据。拼音和五笔选项分别保存在 UserDefaults。学习记录、用户词库、皮肤和辅助码分别位于 `~/Library/Application Support/MinusIME/` 下的 `assoc`、`dictionaries`、`skins` 和 `fzm`。卸载时先切换到其他输入源并移除对应输入源，再从安装目录删除对应的应用。用户数据会保留。
 

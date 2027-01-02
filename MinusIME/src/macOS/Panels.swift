@@ -8,6 +8,8 @@ private final class Art {
     let source: CGImageSource
     let count: Int
     let delay: Double
+    // Reuse decoded animation frames while the texture cache retains them.
+    private lazy var frames = NSMapTable<NSNumber, NSImage>.strongToWeakObjects()
     var current: Int = -1
     var cached: NSImage?
     let key: UInt32?
@@ -40,6 +42,11 @@ private final class Art {
     func frame(_ time: Double) -> NSImage? {
         let index = Int(time / delay) % count
         if index == current { return cached }
+        if count > 1, let frame = frames.object(forKey: NSNumber(value: index)) {
+            cached = frame
+            current = index
+            return frame
+        }
         guard var image = CGImageSourceCreateImageAtIndex(source, index, nil) else { return nil }
         if let key, image.bitsPerComponent == 8, image.colorSpace?.model == .rgb {
             let rgb = [16, 8, 0].flatMap { shift -> [CGFloat] in
@@ -50,6 +57,7 @@ private final class Art {
         }
         current = index
         cached = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        if count > 1 { frames.setObject(cached, forKey: NSNumber(value: index)) }
         return cached
     }
 }
@@ -185,8 +193,7 @@ final class Skin {
         let font = NSFont(name: family, size: points * scale) ?? NSFont.systemFont(ofSize: points * scale)
         return bold ? NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) : font
     }
-    func background(_ section: String, _ bounds: NSRect, _ time: Double) {
-        let fallback = NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9)
+    func background(_ section: String, _ bounds: NSRect, _ time: Double, pass: PanelPass? = nil) {
         if let bg = image(section, section: section, time: time) {
             var cuts = values(section, "slice", [0, 0, 0, 0]).map { max(0, $0) }
             if sections["skin"]?["source"] == "bps", sections[section]?["slice"] != nil {
@@ -208,8 +215,13 @@ final class Skin {
             let dx: [CGFloat] = [0, left, bounds.width - right, bounds.width]
             let dy: [CGFloat] = [0, top, bounds.height - bottom, bounds.height]
             if sections[section]?["fill"] != nil && bitmaps[section] == nil {
-                color(section, "fill", .clear).setFill()
-                bounds.fill()
+                let fill = color(section, "fill", .clear)
+                if let pass {
+                    pass.fill(bounds, fill)
+                } else {
+                    fill.setFill()
+                    bounds.fill()
+                }
             }
             for j in 0...2 where dy[j + 1] > dy[j] {
                 for i in 0...2 where dx[i + 1] > dx[i] {
@@ -220,9 +232,17 @@ final class Skin {
                     let tileY = j == 1 && sections[section]?["tile_y"] == "1" && src.height > 1
                     let stepX = tileX ? src.width : dest.width
                     let stepY = tileY ? src.height : dest.height
+                    let tile = (dest.width / stepX) * (dest.height / stepY) < 1024
+                    if let pass {
+                        let source = NSRect(x: sx[i], y: sy[j], width: src.width, height: src.height)
+                        pass.image(
+                            bg, in: dest, source: source, repeatX: tile ? dest.width / stepX : 1,
+                            repeatY: tile ? dest.height / stepY : 1)
+                        continue
+                    }
                     NSGraphicsContext.saveGraphicsState()
                     dest.clip()
-                    if (dest.width / stepX) * (dest.height / stepY) < 1024 {
+                    if tile {
                         for y in stride(from: dest.minY, to: dest.maxY, by: stepY) {
                             for x in stride(from: dest.minX, to: dest.maxX, by: stepX) {
                                 bg.draw(
@@ -237,7 +257,11 @@ final class Skin {
                     NSGraphicsContext.restoreGraphicsState()
                 }
             }
+        } else if let pass {
+            pass.fill(bounds, .windowBackgroundColor, radius: 9)
+            pass.fill(bounds, .separatorColor, radius: 9, border: 0.5)
         } else {
+            let fallback = NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9)
             NSColor.windowBackgroundColor.setFill()
             fallback.fill()
             NSColor.separatorColor.setStroke()
@@ -258,20 +282,24 @@ final class Skin {
             let anchor = Int(spec[0])
             let x = (bounds.width - w) * CGFloat(anchor / 3) / 2 + (anchor / 3 == 2 ? -spec[1] : spec[1])
             let y = (bounds.height - h) * CGFloat(anchor % 3) / 2 + (anchor % 3 == 2 ? -spec[2] : spec[2])
-            img.draw(
-                in: NSRect(x: x, y: y, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1,
-                respectFlipped: true, hints: nil)
+            let box = NSRect(x: x, y: y, width: w, height: h)
+            if let pass {
+                pass.image(img, in: box)
+            } else {
+                img.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
         }
     }
 }
 
-// Text is measured by AppKit in points. Composite the backing image into the
-// Metal drawable at the current screen scale, including transparent corners.
+// Use the same layout for the Metal drawable and the software reference renderer.
 final class Surface: MTKView {
     static let gpu = MTLCreateSystemDefaultDevice()
-    static let queue = gpu?.makeCommandQueue()
-    static let renderer = gpu.map { CIContext(mtlDevice: $0) }
-    var paint: ((NSRect, Double) -> Void)?
+    static let renderer = gpu.flatMap(PanelRenderer.init)
+    private static let fallback = gpu.map { CIContext(mtlDevice: $0) }
+    private var nativeRendering: Bool?
+    private static let fallbackQueue = gpu?.makeCommandQueue()
+    var paint: ((NSRect, Double, PanelPass?) -> Void)?
     var hit: ((NSPoint) -> Void)?
     var status = false
     var section = "status"
@@ -324,7 +352,7 @@ final class Surface: MTKView {
     override func rightMouseDown(with event: NSEvent) {
         if let menu = InputSession.active?.buildMenu() { NSMenu.popUpContextMenu(menu, with: event, for: self) }
     }
-    func renderFrame() -> CGImage? {
+    func renderFrame(time: Double = ProcessInfo.processInfo.systemUptime) -> CGImage? {
         let scale = window?.backingScaleFactor ?? 1
         let w = Int(ceil(bounds.width * scale))
         let h = Int(ceil(bounds.height * scale))
@@ -337,21 +365,48 @@ final class Surface: MTKView {
         bitmap.scaleBy(x: scale, y: -scale)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
-        paint(bounds, ProcessInfo.processInfo.systemUptime)
+        paint(bounds, time, nil)
         NSGraphicsContext.restoreGraphicsState()
         return bitmap.makeImage()
     }
+    func encodeFrame(to target: MTLTexture, time: Double) -> MTLCommandBuffer? {
+        guard let paint, let renderer = Self.renderer, let buffer = renderer.queue.makeCommandBuffer() else {
+            return nil
+        }
+        let pass = PanelPass(renderer, buffer: buffer, scale: window?.backingScaleFactor ?? 1)
+        paint(bounds, time, pass)
+        return pass.encode(to: target) ? buffer : nil
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard let drawable = currentDrawable, let buffer = Self.queue?.makeCommandBuffer(), let context = Self.renderer
-        else {
-            paint?(bounds, ProcessInfo.processInfo.systemUptime)
+        guard paint != nil else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let drawable = currentDrawable else {
+            if device == nil { paint?(bounds, time, nil) }
             return
         }
-        guard let image = renderFrame() else { return }
-        let frame = CIImage(cgImage: image)
-        context.render(
-            frame, to: drawable.texture, commandBuffer: buffer, bounds: frame.extent,
-            colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let buffer: MTLCommandBuffer
+        let native = encodeFrame(to: drawable.texture, time: time)
+        if nativeRendering != (native != nil) {
+            nativeRendering = native != nil
+            if native == nil || ProcessInfo.processInfo.environment["MTL_DEBUG_LAYER"] == "1" {
+                NSLog(
+                    "MinusIME %@ rendering via %@", status ? "status" : "candidates",
+                    native == nil ? "Core Graphics fallback" : "Metal")
+            }
+        }
+        if let native {
+            buffer = native
+        } else {
+            guard let fallback = Self.fallback, let command = Self.fallbackQueue?.makeCommandBuffer(),
+                let image = renderFrame(time: time)
+            else { return }
+            buffer = command
+            let frame = CIImage(cgImage: image)
+            fallback.render(
+                frame, to: drawable.texture, commandBuffer: buffer, bounds: frame.extent,
+                colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        }
         buffer.present(drawable)
         buffer.commit()
         let pause = !(animated?() ?? false)
@@ -438,12 +493,16 @@ final class Panels {
             let logo = logos[e.wubi ? 1 : 0]
             let bar = status.surface
             bar.animated = { skin.animated("status") }
-            bar.paint = { [weak bar] bounds, t in
-                skin.background("status", bounds, t)
-                if !layout.logo.isEmpty {
-                    logo?.draw(
-                        in: layout.logo, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
-                        hints: nil)
+            bar.paint = { [weak bar] bounds, t, pass in
+                skin.background("status", bounds, t, pass: pass)
+                if !layout.logo.isEmpty, let logo {
+                    if let pass {
+                        pass.image(logo, in: layout.logo)
+                    } else {
+                        logo.draw(
+                            in: layout.logo, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                            hints: nil)
+                    }
                 }
                 for (i, box) in buttons.enumerated() {
                     let over = bar?.hover.map { box.contains($0) } ?? false
@@ -452,14 +511,23 @@ final class Panels {
                     if let icon = skin.image(key + String(frame), section: "status", time: t)
                         ?? skin.image(key + "0", section: "status", time: t)
                     {
+                        if let pass {
+                            pass.image(icon, in: box)
+                            continue
+                        }
                         icon.draw(
                             in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                     } else if let strip = skin.image(key + "strip", section: "status", time: t) {
                         let width = strip.size.width / 4
+                        let src = NSRect(x: width * CGFloat(frame), y: 0, width: width, height: strip.size.height)
+                        if let pass {
+                            pass.image(strip, in: box, source: src)
+                            continue
+                        }
                         strip.draw(
-                            in: box,
-                            from: NSRect(x: width * CGFloat(frame), y: 0, width: width, height: strip.size.height),
-                            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                            in: box, from: src, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                    } else if let pass {
+                        pass.button(i, modes[i], box, hot: over, pressed: frame == 2)
                     } else {
                         drawStatusButton(i, modes[i], box, hot: over, pressed: frame == 2)
                     }
@@ -497,7 +565,7 @@ final class Panels {
             let surface = candidate.surface
             surface.section = section
             surface.animated = nil
-            surface.paint = { [weak surface] _, _ in layout.draw(hover: surface?.hover) }
+            surface.paint = { [weak surface] _, _, pass in layout.draw(hover: surface?.hover, pass: pass) }
             surface.hit = { [weak controller] p in layout.click(p, controller: controller) }
             present(e, controller, rect, screen, layout.size.width, layout.size.height)
             return
@@ -542,6 +610,8 @@ final class Panels {
         let baseline = ceil(fonts.map { $0.ascender + max(0, $0.leading) }.max()!) + padding
         let lineHeight = baseline + ceil(fonts.map { -$0.descender }.max()!) + padding
         var items = [(Int, CTLine, NSRect)]()
+        let ellipsis = CTLineCreateWithAttributedString(
+            NSAttributedString(string: "…", attributes: [.font: fonts[0], .foregroundColor: NSColor.labelColor]))
         for (index, text, prediction) in [(-1, title, false)] + e.rows() {
             let code = index < 0
             let selected = index == state.selected
@@ -573,7 +643,8 @@ final class Panels {
             }
             let box = NSRect(x: x, y: y, width: width, height: height)
             if split && code { header = box.maxY + codePadding[3] }
-            items.append((index, line, box))
+            let visible = CTLineCreateTruncatedLine(line, Double(box.width - 10), .end, ellipsis) ?? line
+            items.append((index, visible, box))
             bottom = max(bottom, box.maxY)
             right = max(right, box.maxX)
             x = box.maxX + spaceX
@@ -583,33 +654,43 @@ final class Panels {
         let headerHeight = header
         candidate.surface.section = section
         candidate.surface.animated = { skin.animated(section) || (split && skin.animated("composition")) }
-        candidate.surface.paint = { bounds, t in
+        candidate.surface.paint = { bounds, t, pass in
             if headerHeight > 0 {
-                skin.background("composition", NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight), t)
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: headerHeight)
                 skin.background(
-                    section, NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - headerHeight), t)
-                NSGraphicsContext.restoreGraphicsState()
+                    "composition", NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight), t, pass: pass)
+                if let pass {
+                    pass.translateY(headerHeight)
+                } else {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: headerHeight)
+                }
+                skin.background(
+                    section, NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - headerHeight), t,
+                    pass: pass)
+                if let pass { pass.translateY(-headerHeight) } else { NSGraphicsContext.restoreGraphicsState() }
             } else {
-                skin.background(section, bounds, t)
+                skin.background(section, bounds, t, pass: pass)
             }
             for (index, line, box) in items {
                 if index == state.selected {
-                    NSColor.selectedContentBackgroundColor.withAlphaComponent(skin.folder == nil ? 1 : 0.2).setFill()
-                    NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
+                    let color = NSColor.selectedContentBackgroundColor.withAlphaComponent(skin.folder == nil ? 1 : 0.2)
+                    if let pass {
+                        pass.fill(box, color, radius: 5)
+                    } else {
+                        color.setFill()
+                        NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
+                    }
                 }
-                if let context = NSGraphicsContext.current?.cgContext {
+                if let pass {
+                    pass.text(line, at: CGPoint(x: box.minX + 6, y: box.minY + baseline), clip: box)
+                } else if let context = NSGraphicsContext.current?.cgContext {
                     context.saveGState()
                     context.clip(to: box)
                     context.translateBy(x: box.minX + 6, y: box.minY + baseline)
                     context.scaleBy(x: 1, y: -1)
                     context.textMatrix = .identity
                     context.textPosition = .zero
-                    let ellipsis = CTLineCreateWithAttributedString(
-                        NSAttributedString(
-                            string: "…", attributes: [.font: fonts[0], .foregroundColor: NSColor.labelColor]))
-                    CTLineDraw(CTLineCreateTruncatedLine(line, Double(box.width - 10), .end, ellipsis) ?? line, context)
+                    CTLineDraw(line, context)
                     context.restoreGState()
                 }
             }

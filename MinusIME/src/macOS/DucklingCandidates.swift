@@ -97,7 +97,8 @@ struct DucklingCandidates {
                 x = left
             }
             let box = NSRect(x: x, y: y, width: width, height: height)
-            items.append((row.index, line, box))
+            let visible = CTLineCreateTruncatedLine(line, Double(box.width), .end, nil) ?? line
+            items.append((row.index, visible, box))
             if title { cursor = NSRect(x: box.maxX + 1, y: top, width: 1, height: height) }
             extent = max(extent, box.maxX + reserve)
             x = box.maxX + (title ? gap * 2 : gap)
@@ -130,22 +131,31 @@ struct DucklingCandidates {
             }
     }
 
-    func draw(hover: NSPoint? = nil) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.scaleBy(x: unit, y: unit)
-        context.interpolationQuality = .none
-        context.setShouldSmoothFonts(false)
-        skin.background(section, frame, 0)
+    func draw(hover: NSPoint? = nil, pass: PanelPass? = nil) {
+        let context = pass == nil ? NSGraphicsContext.current?.cgContext : nil
+        context?.saveGState()
+        defer { context?.restoreGState() }
+        context?.scaleBy(x: unit, y: unit)
+        context?.interpolationQuality = .none
+        context?.setShouldSmoothFonts(false)
+        pass?.useBitmapUnits(unit)
+        skin.background(section, frame, 0, pass: pass)
+        func draw(_ image: NSImage, in box: NSRect, source: NSRect? = nil, copy: Bool = false) {
+            if let pass {
+                pass.image(image, in: box, source: source, copy: copy)
+            } else {
+                image.draw(
+                    in: box, from: source ?? .zero, operation: copy ? .copy : .sourceOver,
+                    fraction: 1, respectFlipped: true, hints: nil)
+            }
+        }
         func image(_ name: String) -> NSImage? { skin.image(name, section: section, time: 0) }
         if section == "vertical", !fill.isEmpty, let gradient = image("candidate-fill") {
             // Replace the center so the frame and gradient don't compound their opacity.
-            gradient.draw(in: fill, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+            draw(gradient, in: fill, copy: true)
         }
         if let divider = image(separator.width == 1 ? "separator-v" : "separator-h") {
-            divider.draw(
-                in: separator, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            draw(divider, in: separator)
         }
         let frames = [
             state.fullWidth ? 0 : 1, state.punctuation ? 2 : 3, state.page > 1 ? 4 : 5,
@@ -156,19 +166,31 @@ struct DucklingCandidates {
             guard let strip = (hot ? image("buttons-hot") : nil) ?? image("buttons") else { continue }
             let width = strip.size.width / 8
             let source = NSRect(x: CGFloat(frames[i]) * width, y: 0, width: width, height: strip.size.height)
-            strip.draw(in: box, from: source, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            draw(strip, in: box, source: source)
         }
-        skin.color(section, "caret", .black).setFill()
-        caret.fill()
+        let color = skin.color(section, "caret", .black)
+        if let pass {
+            pass.fill(caret, color)
+        } else {
+            color.setFill()
+            caret.fill()
+        }
         for (index, line, box) in lines {
-            context.saveGState()
             let offset: CGFloat = index < 0 ? 1 : 0
-            context.clip(to: box.offsetBy(dx: offset, dy: 0))
-            context.translateBy(x: box.minX + offset, y: box.minY + baseline + offset)
+            let clip = box.offsetBy(dx: offset, dy: 0)
+            let point = CGPoint(x: clip.minX, y: clip.minY + baseline + offset)
+            if let pass {
+                pass.text(line, at: point, clip: clip)
+                continue
+            }
+            guard let context else { return }
+            context.saveGState()
+            context.clip(to: clip)
+            context.translateBy(x: point.x, y: point.y)
             context.scaleBy(x: 1, y: -1)
             context.textMatrix = .identity
             context.textPosition = .zero
-            CTLineDraw(CTLineCreateTruncatedLine(line, Double(box.width), .end, nil) ?? line, context)
+            CTLineDraw(line, context)
             context.restoreGState()
         }
     }
